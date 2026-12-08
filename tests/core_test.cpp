@@ -7,7 +7,7 @@
 #include <unistd.h>
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 int main(int argc, char** argv) {
-  using namespace papers;
+  using namespace ballpaper;
   if (argc > 1 && std::string(argv[1]) == "--emit") { std::cout << argv[2]; return 0; }
   if (argc > 1 && std::string(argv[1]) == "--wait") { for (;;) pause(); }
   try {

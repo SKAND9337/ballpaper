@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <unistd.h>
-namespace papers {
+namespace ballpaper {
 bool validHex(const std::string& value) {
   return value.size() == 7 && value[0] == '#' && std::all_of(value.begin() + 1, value.end(),
     [](unsigned char c) { return std::isxdigit(c); });
@@ -35,7 +35,7 @@ namespace {
 struct PaletteTemporary {
   fs::path path;
   PaletteTemporary() {
-    std::string pattern = (fs::temp_directory_path() / "papers-palette-XXXXXX").string();
+    std::string pattern = (fs::temp_directory_path() / "ballpaper-palette-XXXXXX").string();
     if (!mkdtemp(pattern.data())) throw std::runtime_error("Cannot prepare palette workspace");
     path = pattern;
   }
@@ -93,7 +93,7 @@ void applyPalette(const Json& palette, const std::atomic_bool* alive) {
   const auto output = userDirectory("XDG_CACHE_HOME", ".cache") / "hellwal";
   fs::create_directories(output);
   PaletteTemporary temp;
-  const auto theme = temp.path / "papers.hellwal";
+  const auto theme = temp.path / "ballpaper.hellwal";
   std::ofstream file(theme);
   for (int i = 0; i < 16; ++i) {
     const auto role = "color" + std::to_string(i);
@@ -119,7 +119,7 @@ void applyPalette(const Json& palette, const std::atomic_bool* alive) {
     const auto source = palette.at("wallpaper").get<std::string>();
     for (std::size_t pos = 0; (pos = contents.find(theme.string(), pos)) != std::string::npos; pos += source.size())
       contents.replace(pos, theme.string().size(), source);
-    std::string staging = (output / ".papers-XXXXXX").string();
+    std::string staging = (output / ".ballpaper-XXXXXX").string();
     const int fd = mkstemp(staging.data());
     if (fd < 0) throw std::runtime_error("Cannot write Hellwal output");
     close(fd);

@@ -3,7 +3,7 @@
   nlohmann_json, libwebp, stb, fetchFromGitHub, autoAddDriverRunpath, makeWrapper,
   mpvpaper, ffmpeg-headless, hellwal, curl, wl-clipboard, xdg-utils }:
 stdenv.mkDerivation {
-  pname = "papers";
+  pname = "ballpaper";
   version = "0.1.0";
   src = lib.cleanSourceWith {
     src = ./..;
@@ -24,10 +24,10 @@ stdenv.mkDerivation {
   ];
   doCheck = true;
   postFixup = ''
-    wrapProgram $out/bin/papers --prefix PATH : ${lib.makeBinPath [ mpvpaper ffmpeg-headless hellwal wl-clipboard xdg-utils ]}
-    wrapProgram $out/bin/papersd --prefix PATH : ${lib.makeBinPath [ mpvpaper ffmpeg-headless ]}
-    wrapProgram $out/bin/papersctl --prefix PATH : ${lib.makeBinPath [ ffmpeg-headless hellwal ]}
+    wrapProgram $out/bin/ballpaper --prefix PATH : ${lib.makeBinPath [ mpvpaper ffmpeg-headless hellwal wl-clipboard xdg-utils ]}
+    wrapProgram $out/bin/ballpaperd --prefix PATH : ${lib.makeBinPath [ mpvpaper ffmpeg-headless ]}
+    wrapProgram $out/bin/ballpaperctl --prefix PATH : ${lib.makeBinPath [ ffmpeg-headless hellwal ]}
   '';
   meta = { description = "Native Wayland wallpaper browser"; license = lib.licenses.mit;
-    platforms = lib.platforms.linux; mainProgram = "papers"; };
+    platforms = lib.platforms.linux; mainProgram = "ballpaper"; };
 }

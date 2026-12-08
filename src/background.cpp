@@ -1,10 +1,13 @@
 #include "background.h"
+#include "layer_config.h"
+#include "core/deferred_call.h"
 #include "wlr-layer-shell-client-protocol.h"
 #include <algorithm>
 #include <stdexcept>
+#include <iostream>
 #include <wayland-client.h>
 
-namespace papers {
+namespace ballpaper {
 void BackgroundShell::onGlobal(wl_registry* registry, std::uint32_t name, std::string_view interface, std::uint32_t version) {
   if (interface == zwlr_layer_shell_v1_interface.name && !manager)
     manager = static_cast<zwlr_layer_shell_v1*>(wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, std::min(version, 4U)));
@@ -16,8 +19,8 @@ void BackgroundShell::releaseGlobals() {
     manager = nullptr;
   }
 }
-BackgroundSurface::BackgroundSurface(WaylandConnection& connection, wl_output* output, bool interactive)
-    : Surface(connection), output(output), interactive(interactive) {}
+BackgroundSurface::BackgroundSurface(WaylandConnection& connection, wl_output* output, bool interactive, bool foreground)
+    : Surface(connection), output(output), interactive(interactive), foreground(foreground) {}
 BackgroundSurface::~BackgroundSurface() {
   if (layer) zwlr_layer_surface_v1_destroy(layer);
   destroySurface();
@@ -31,8 +34,8 @@ bool BackgroundSurface::initialize() {
   }
   if (output) m_connection.registerSurfaceOutput(m_surface, output);
   layer = zwlr_layer_shell_v1_get_layer_surface(shell, m_surface, output,
-    interactive ? ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY : ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND,
-    interactive ? "papers-slices" : "papers");
+    (interactive || foreground) ? ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY : ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND,
+    interactive ? "ballpaper-slices" : foreground ? "ballpaper-transition" : "ballpaper");
   if (!layer) return false;
   static const zwlr_layer_surface_v1_listener listener{
     .configure = [](void* data, zwlr_layer_surface_v1* layer, std::uint32_t serial, std::uint32_t w, std::uint32_t h) {
@@ -53,82 +56,112 @@ bool BackgroundSurface::initialize() {
   zwlr_layer_surface_v1_set_keyboard_interactivity(layer, interactive
     ? ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE : ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
   if (!interactive) setInputRegion({});
-  setOpaque(!interactive); setRunning(true);
+  setOpaque(!interactive && !foreground); setRunning(true);
   wl_surface_commit(m_surface);
   return true;
 }
-Background::Background(Runtime& runtime, wl_output* output) : runtime(runtime), surface(runtime.connection, output) {
-  root.setStyle({.fill = rgbHex(0x101218)});
-  root.setClipChildren(true);
-  auto addGroup = [this](RectNode*& group, ImageNode*& child) {
-    auto node = std::make_unique<RectNode>(); group = node.get();
-    group->setStyle({.fill = rgbHex(0x101218)}); group->setClipChildren(true);
-    auto picture = std::make_unique<ImageNode>(); child = picture.get(); group->addChild(std::move(picture));
-    root.addChild(std::move(node));
-  };
-  addGroup(oldGroup, oldImage); addGroup(currentGroup, image); oldGroup->setOpacity(0);
-  surface.setRenderContext(&runtime.renderer);
-  surface.setSceneRoot(&root);
-  surface.holdFirstFrameUntil([this] { return texture.valid(); });
+struct Background::Presentation {
+  Node root;
+  TransitionNode* image = nullptr;
+  BackgroundSurface surface;
+  float elapsed = 0;
+  Presentation(Runtime& runtime, wl_output* output) : surface(runtime.connection, output, false, true) {
+    auto node = std::make_unique<TransitionNode>(); image = node.get(); root.addChild(std::move(node));
+    surface.setRenderContext(&runtime.renderer); surface.setSceneRoot(&root);
+    surface.setConfigureCallback([this](auto, auto) { layout(); });
+    surface.setScaleChangedCallback([this](float) { layout(); });
+  }
+  ~Presentation() { surface.setSceneRoot(nullptr); }
+  void layout() {
+    root.setSize(surface.width(), surface.height()); image->setSize(surface.width(), surface.height());
+    surface.requestRedraw();
+  }
+};
+Background::Background(Runtime& runtime, wl_output* output)
+    : runtime(runtime), output(output), player(runtime.textures), surface(runtime.connection, output) {
+  root.setStyle({.fill = rgbHex(0x101218)}); root.setClipChildren(true);
+  auto node = std::make_unique<TransitionNode>(); image = node.get(); root.addChild(std::move(node));
+  surface.setRenderContext(&runtime.renderer); surface.setSceneRoot(&root);
+  surface.holdFirstFrameUntil([this] { return player.ready(); });
   surface.setConfigureCallback([this](auto, auto) { layout(); });
   surface.setScaleChangedCallback([this](float) { layout(); });
-  surface.setFrameTickCallback([this](float dt) {
-    if (fade >= 1) return;
-    fade = std::min(1.0F, fade + std::max(dt, 1.0F) / 300.0F);
-    currentGroup->setOpacity(fade * fade * (3 - 2 * fade));
-    surface.requestRedraw();
-    if (fade < 1) surface.requestFrameTick();
-    else {
-      oldGroup->setOpacity(0); oldImage->setTextureId(TextureId{});
-      if (previous) { this->runtime.textures.release(*previous); previous.reset(); }
-      this->runtime.textures.trimUnused();
-    }
-  });
+  player.changed = [this] { paint(); };
+  surface.setFrameTickCallback([this](float dt) { if (!presentation) player.advance(dt); });
   if (!surface.initialize()) throw std::runtime_error("Compositor does not provide a usable background layer surface");
 }
-Background::~Background() {
-  subscription.disconnect();
-  surface.setSceneRoot(nullptr);
-  if (pending) runtime.textures.release(*pending);
-  if (active) runtime.textures.release(*active);
-  if (previous) runtime.textures.release(*previous);
-}
-void Background::apply(const std::string& path, const std::string& fit, std::function<void(bool)> completion) {
-  cancelPending();
-  pending = ImageDecodeRequest{.path = path, .targetSize = 0, .mipmap = true};
-  pending->generation = runtime.textures.generation(path);
-  runtime.textures.acquire(*pending);
-  subscription = runtime.textures.subscribeReady(*pending, [this, fit, completion = std::move(completion)](TextureHandle handle) {
-    if (!handle.valid()) {
-      runtime.textures.release(*pending); pending.reset(); completion(false); return;
+Background::~Background() { lifetime.reset(); presentation.reset(); player.changed = {}; surface.setSceneRoot(nullptr); }
+void Background::paint() {
+  if (presentation) {
+    // Install the final desktop immediately. Only the foreground copy animates,
+    // so fading it reveals the same image beneath the user's windows.
+    player.paint(*presentation->image);
+    if (image->current.id != presentation->image->current.id || image->mode != presentation->image->mode || image->progress != 1) {
+      player.paint(*image); image->progress = 1; image->previous = {}; image->config.effect = "instant";
+      // An occluded background may have a suspended frame callback. Commit its
+      // new image now, rather than waiting until the overlay reveals it.
+      surface.requestRedraw(); surface.renderNow();
     }
-    if (previous) { runtime.textures.release(*previous); previous.reset(); }
-    if (active) {
-      previous = std::move(active); oldTexture = texture; oldMode = mode;
-      oldImage->setTextureId(oldTexture.id); oldImage->setTextureSize(oldTexture.width, oldTexture.height);
-      oldGroup->setOpacity(1); fade = 0; currentGroup->setOpacity(0); surface.requestFrameTick();
-    } else { fade = 1; currentGroup->setOpacity(1); }
-    active = std::move(pending); pending.reset(); texture = handle; mode = fit;
-    image->setTextureId(texture.id); image->setTextureSize(texture.width, texture.height);
-    layout(); surface.requestRedraw(); completion(true);
+    presentation->surface.requestRedraw(); presentation->surface.requestFrameTick();
+  } else {
+    player.paint(*image); surface.requestRedraw();
+    if (player.animating()) surface.requestFrameTick();
+  }
+  if (!player.animating()) runtime.textures.trimUnused();
+}
+void Background::presentTransition() {
+  ++presentationSerial;
+  presentation = std::make_unique<Presentation>(runtime, output);
+  player.paint(*presentation->image);
+  presentation->image->opaqueStage = true;
+  const auto settings = presentation->image->config;
+  presentation->surface.setFrameTickCallback([this, settings](float dt) {
+    auto& p = *presentation;
+    p.elapsed += std::max(0.0F, dt);
+    player.advance(dt);
+    const float start = settings.duration * settings.revealStart / 100.0F;
+    const float t = std::clamp((p.elapsed - start) / settings.revealDuration, 0.0F, 1.0F);
+    p.root.setOpacity(1 - t * t * (3 - 2 * t));
+    p.surface.requestRedraw();
+    if (t < 1 || player.animating()) p.surface.requestFrameTick();
+    else {
+      const auto serial = presentationSerial;
+      DeferredCall::callLater([this, alive = std::weak_ptr<int>(lifetime), serial] {
+        if (alive.expired() || serial != presentationSerial) return;
+        presentation.reset(); runtime.textures.trimUnused();
+      });
+    }
+  });
+  if (!presentation->surface.initialize()) presentation.reset();
+}
+void Background::apply(const std::string& path, const std::string& fit, std::function<void(bool)> completion, const std::string& picker, bool present) {
+  TransitionConfig settings;
+  try {
+    settings = loadTransitionConfig();
+    if(!picker.empty()) {
+      const auto config=loadLayerConfig();const auto it=std::ranges::find(galleryIds,picker);
+      if(it!=galleryIds.end()) {
+        const auto& style=config.layouts[it-galleryIds.begin()];
+        if(style.transition!="global") {
+          settings.effect=style.transition;settings.duration=style.transitionDuration;
+          settings.direction=effectiveTransitionDirection(style.transition,style.transitionDirection);
+        }
+      }
+    }
+  }
+  catch (const std::exception& e) { std::cerr << "ballpaper: " << e.what() << "; using default transition\n"; }
+  // Restoring a saved assignment must not cover the user's windows at startup.
+  if (!present) settings.effect = "instant";
+  player.load(path, fit, settings, 0, [this, present, completion = std::move(completion)](bool success) {
+    if (success) {
+      if (present && player.animating()) presentTransition();
+      else { ++presentationSerial; presentation.reset(); }
+    }
+    completion(success);
   });
 }
-void Background::cancelPending() {
-  subscription.disconnect();
-  if (pending) { runtime.textures.release(*pending); pending.reset(); }
-}
+void Background::cancelPending() { player.cancelPending(); }
 void Background::layout() {
-  const float w = surface.width(), h = surface.height();
-  root.setSize(w, h); currentGroup->setSize(w, h); oldGroup->setSize(w, h);
-  auto fit = [&](ImageNode* node, const std::string& fitMode, TextureHandle handle) {
-    node->setPosition(0, 0); node->setSize(w, h);
-    node->setFitMode(fitMode == "cover" ? ImageFitMode::Cover : fitMode == "contain" ? ImageFitMode::Contain : ImageFitMode::Stretch);
-    if (fitMode == "center" && handle.valid()) {
-      const float iw = handle.width / surface.effectiveBufferScale(), ih = handle.height / surface.effectiveBufferScale();
-      node->setPosition((w - iw) / 2, (h - ih) / 2); node->setSize(iw, ih);
-    }
-  };
-  fit(image, mode, texture); fit(oldImage, oldMode, oldTexture);
+  root.setSize(surface.width(), surface.height()); image->setSize(surface.width(), surface.height());
   surface.requestRedraw();
 }
 }

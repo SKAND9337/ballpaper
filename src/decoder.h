@@ -2,7 +2,7 @@
 #include "render/core/image_decoder.h"
 #include <atomic>
 
-namespace papers {
+namespace ballpaper {
 class RasterDecoder final : public ImageDecoder {
 public:
   std::atomic_bool active = true;

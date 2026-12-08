@@ -1,0 +1,11 @@
+# Optional Umbriel PR #931 backdrop shader. Add this file to [include].files.
+# Native blur works without this preset; this adds gentle scene distortion.
+[effects.preset.ballpaper_glass]
+kind = "backdrop"
+shader = "ballpaper-glass.glsl"
+
+[[window_rule]]
+match.app_id = "^ballpaper$"
+backdrop_effect = "ballpaper_glass"
+# Honor Ballpaper's rounded button blur regions while they are non-empty.
+blur_client_requests = true

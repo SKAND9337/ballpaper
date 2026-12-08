@@ -71,7 +71,7 @@ try:
             runtime = artifacts / name; runtime.mkdir(mode=0o700)
             env = dict(base, XDG_RUNTIME_DIR=str(runtime), XDG_STATE_HOME=str(runtime / 'state'),
                        XDG_CONFIG_HOME=str(runtime / 'config'), XDG_CACHE_HOME=str(runtime / 'cache'),
-                       PAPERS_SOCKET=str(runtime / 'papers.sock'))
+                       BALLPAPER_SOCKET=str(runtime / 'ballpaper.sock'))
             before = set(); config = runtime / 'config-file'
             if name == 'umbriel':
                 config.write_text('[general]\nxwayland = false\nshow_cheatsheet = false\nautostart = []\n')
@@ -87,9 +87,9 @@ try:
                     config.write_text('monitor = ,preferred,auto,1\nmisc {\n disable_hyprland_logo = true\n disable_splash_rendering = true\n}\nxwayland {\n enabled = false\n}\n')
             compositor = start([binary, '-c', config], env, name)
             env['WAYLAND_DISPLAY'] = wait_for(lambda: next(iter(sockets(runtime) - before), None), 'Target compositor did not start')
-            daemon = start([args.bin / 'papersd'], env, name + '-daemon')
+            daemon = start([args.bin / 'ballpaperd'], env, name + '-daemon')
             def ctl(*command):
-                return json.loads(sp.check_output([str(args.bin / 'papersctl'), *map(str, command)], env=env, stderr=sp.DEVNULL))
+                return json.loads(sp.check_output([str(args.bin / 'ballpaperctl'), *map(str, command)], env=env, stderr=sp.DEVNULL))
             def output():
                 return ctl('status')['outputs'][0]
             row = wait_for(output, 'Service did not discover output')
@@ -110,7 +110,7 @@ try:
             wait_for(lambda: frame() != first, 'Video did not resume')
             ctl('apply', image)
             wait_for(lambda: output()['current']['path'] == str(image) and not output()['pending'], 'Image did not replace video')
-            picker = start([args.bin / 'papers', '--directory', args.library], env, name + '-picker')
+            picker = start([args.bin / 'ballpaper', '--directory', args.library], env, name + '-picker')
             time.sleep(2)
             assert picker.poll() is None, 'Picker exited before capture'
             sp.run(['grim', '-o', row['name'], str(artifacts / (name + '-picker.png'))], env=env, check=True)

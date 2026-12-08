@@ -6,6 +6,9 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <array>
+#include <mutex>
+#include <unistd.h>
 #include <limits>
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
@@ -14,10 +17,58 @@
 #include <stb/stb_image.h>
 #include <webp/decode.h>
 
-namespace papers {
+namespace ballpaper {
 namespace {
 constexpr std::size_t maxFile = 128 * 1024 * 1024;
 constexpr std::size_t maxImagePixels = 64 * 1024 * 1024;
+// Small raw RGBA thumbnails avoid decoding a multi-megapixel source on every
+// grid visit. Source metadata and decode options invalidate the cache naturally.
+fs::path thumbnailPath(const fs::path& source,int target,bool square) {
+  if(target<=0 || target>1024)return {};
+  std::string key=fs::absolute(source).string()+"|"+std::to_string(fs::file_size(source))+"|"
+    +std::to_string(fs::last_write_time(source).time_since_epoch().count())+"|"+std::to_string(target)+(square?"|square-v1":"|fit-v1");
+  std::uint64_t hash=14695981039346656037ULL;
+  for(unsigned char byte:key){hash^=byte;hash*=1099511628211ULL;}
+  return cachePath()/"thumbnails"/(std::to_string(hash)+".rgba");
+}
+std::optional<LoadedImageFile> readThumbnail(const fs::path& path,int limit) {
+  if(path.empty())return {};
+  std::ifstream file(path,std::ios::binary);std::array<std::uint32_t,5> header{};
+  if(!file.read(reinterpret_cast<char*>(header.data()),sizeof(header)) || header[0]!=0x50544831
+      || !header[1] || !header[2] || header[1]>static_cast<unsigned>(limit) || header[2]>static_cast<unsigned>(limit)
+      || !header[3] || !header[4] || header[3]>32768 || header[4]>32768)return {};
+  const auto size=static_cast<std::size_t>(header[1])*header[2]*4;
+  if(fs::file_size(path)!=sizeof(header)+size)return {};
+  LoadedImageFile result{{},static_cast<int>(header[1]),static_cast<int>(header[2]),static_cast<int>(header[3]),static_cast<int>(header[4])};
+  result.rgba.resize(size);
+  if(!file.read(reinterpret_cast<char*>(result.rgba.data()),size))return {};
+  std::error_code ignored;fs::last_write_time(path,fs::file_time_type::clock::now(),ignored);
+  return result;
+}
+void writeThumbnail(const fs::path& path,const LoadedImageFile& image) {
+  if(path.empty())return;
+  fs::create_directories(path.parent_path());
+  std::string temporary=path.string()+".tmp-XXXXXX";
+  int fd=mkstemp(temporary.data());if(fd<0)return;close(fd);
+  const std::array<std::uint32_t,5> header{0x50544831,static_cast<unsigned>(image.width),static_cast<unsigned>(image.height),static_cast<unsigned>(image.sourceWidth),static_cast<unsigned>(image.sourceHeight)};
+  {std::ofstream file(temporary,std::ios::binary);file.write(reinterpret_cast<const char*>(header.data()),sizeof(header));
+    file.write(reinterpret_cast<const char*>(image.rgba.data()),image.rgba.size());
+    if(!file){std::error_code ignored;fs::remove(temporary,ignored);return;}}
+  std::error_code error;fs::rename(temporary,path,error);
+  if(error){fs::remove(temporary,error);return;}
+  // Prune only our generated thumbnails, keeping a bounded disk cache.
+  static std::atomic_uint writes=0;static std::mutex pruning;
+  if(writes.fetch_add(1)%16)return;
+  std::unique_lock lock(pruning,std::try_to_lock);if(!lock)return;
+  struct Entry {fs::path path;fs::file_time_type time;std::uintmax_t size;};
+  std::vector<Entry> entries;std::uintmax_t bytes=0;
+  for(const auto& item:fs::directory_iterator(path.parent_path()))if(item.path().extension()==".rgba") {
+    const auto size=item.file_size();bytes+=size;entries.push_back({item.path(),item.last_write_time(),size});
+  }
+  std::sort(entries.begin(),entries.end(),[](const auto& a,const auto& b){return a.time<b.time;});
+  for(const auto& item:entries){if(bytes<=192*1024*1024)break;fs::remove(item.path,error);if(!error)bytes-=item.size;}
+}
+
 }
 std::expected<DecodedRasterImage, std::string>
 RasterDecoder::decode(const std::uint8_t* data, std::size_t size, std::size_t maxPixels) {
@@ -49,6 +100,9 @@ RasterDecoder::loadFile(const std::string& path, int targetSize, bool centerSqua
   fs::path source;
   try { source = path.starts_with("https://") ? wallhavenThumbnail(path, &active) : mediaPoster(path, &active); }
   catch (const std::exception& e) { return std::unexpected(e.what()); }
+  fs::path thumbnail;
+  try {thumbnail=thumbnailPath(source,targetSize,centerSquareCrop);if(auto image=readThumbnail(thumbnail,targetSize))return std::move(*image);}
+  catch(const fs::filesystem_error&) {thumbnail.clear();}
   std::ifstream file(source, std::ios::binary | std::ios::ate);
   if (!file) return std::unexpected("Cannot open image: " + path);
   const auto length = file.tellg();
@@ -76,6 +130,7 @@ RasterDecoder::loadFile(const std::string& path, int targetSize, bool centerSqua
     if (image.rgba.empty()) return std::unexpected("Image resize failed");
     image.width = extent.width; image.height = extent.height;
   }
+  try {writeThumbnail(thumbnail,image);}catch(const fs::filesystem_error&) {}
   return image;
 }
 }

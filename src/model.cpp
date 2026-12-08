@@ -7,25 +7,48 @@
 #include <system_error>
 #include <unistd.h>
 
-namespace papers {
+namespace ballpaper {
 static fs::path home() {
   const auto* value = std::getenv("HOME");
   if (!value || !*value) throw std::runtime_error("HOME is not set");
   return value;
 }
+// Copy the previous app's settings once. Keep originals and never replace newer settings.
+static fs::path migratedDirectory(const fs::path& base, std::initializer_list<const char*> files) {
+  const auto target = base / "ballpaper";
+  const auto legacy = base / "papers";
+  const auto marker = target / ".migrated-from-papers";
+  if (!fs::exists(marker) && fs::is_directory(legacy)) {
+    fs::create_directories(target);
+    for (const auto* file : files) {
+      if (!fs::is_regular_file(legacy / file)) continue;
+      fs::copy_file(legacy / file, target / file, fs::copy_options::skip_existing);
+    }
+    std::ofstream done(marker);
+    if (!done) throw std::runtime_error("Could not finish Ballpaper settings migration");
+  }
+  return target;
+}
+fs::path configDirectory() {
+  const auto* base = std::getenv("XDG_CONFIG_HOME");
+  return migratedDirectory(base && *base ? fs::path(base) : home() / ".config",
+    {"layer.json", "appearance.json", "transitions.json", "picker.json"});
+}
 fs::path statePath() {
   const auto* base = std::getenv("XDG_STATE_HOME");
-  return (base && *base ? fs::path(base) : home() / ".local/state") / "papers/state.json";
+  return migratedDirectory(base && *base ? fs::path(base) : home() / ".local/state",
+    {"state.json", "palette.json"}) / "state.json";
 }
 fs::path cachePath() {
   const auto* base = std::getenv("XDG_CACHE_HOME");
-  return (base && *base ? fs::path(base) : home() / ".cache") / "papers";
+  return (base && *base ? fs::path(base) : home() / ".cache") / "ballpaper";
 }
 bool isVideo(const fs::path& path) {
   const auto ext = lower(path.extension().string());
   return ext == ".mp4" || ext == ".mkv" || ext == ".webm" || ext == ".mov" || ext == ".m4v";
 }
 fs::path socketPath() {
+  if (const auto* path = std::getenv("BALLPAPER_SOCKET"); path && *path) return path;
   if (const auto* path = std::getenv("PAPERS_SOCKET"); path && *path) return path;
   const auto* runtime = std::getenv("XDG_RUNTIME_DIR");
   if (!runtime || !*runtime) throw std::runtime_error("XDG_RUNTIME_DIR is not set");
@@ -34,7 +57,7 @@ fs::path socketPath() {
   // Stable hash also separates absolute Wayland socket paths without allowing path traversal.
   std::uint64_t hash = 14695981039346656037ULL;
   for (unsigned char c : name) { hash ^= c; hash *= 1099511628211ULL; }
-  return fs::path(runtime) / ("papers-" + std::to_string(hash) + ".sock");
+  return fs::path(runtime) / ("ballpaper-" + std::to_string(hash) + ".sock");
 }
 fs::path defaultLibrary() { return home() / "Pictures/Wallpapers"; }
 bool validMode(const std::string& mode) {
@@ -69,7 +92,7 @@ Json readState(const fs::path& path) {
   std::ifstream stream(path);
   auto state = Json::parse(stream);
   if (state.value("version", 0) != 1 || !state.contains("outputs") || !state["outputs"].is_object())
-    throw std::runtime_error("Unsupported Papers state format");
+    throw std::runtime_error("Unsupported Ballpaper state format");
   for (const auto& item : state["outputs"].items()) {
     const auto& entry = item.value();
     if (!entry.is_object() || !entry.contains("path") || !entry["path"].is_string()

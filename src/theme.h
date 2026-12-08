@@ -1,6 +1,6 @@
 #pragma once
 #include "process.h"
-namespace papers {
+namespace ballpaper {
 bool validHex(const std::string& value);
 Json generatePalette(const fs::path& image, const std::string& scheme, const std::atomic_bool* alive = nullptr);
 void selectPaletteMode(Json& palette, const std::string& mode);

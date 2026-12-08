@@ -1,13 +1,22 @@
-# Papers
+# Ballpaper
 
 A standalone native Wayland wallpaper application, based on the product and
 interaction design of **[skwd-wall by liixini](https://github.com/liixini/skwd-wall)**.
-Papers targets Umbriel, Niri and Hyprland. It runs inside an existing session;
+Ballpaper targets Umbriel, Niri and Hyprland. It runs inside an existing session;
 there is no compositor fork, Noctalia service or replacement session to launch.
 
 This is a working development preview. The full scope remains in [DESIGN.md](DESIGN.md).
 
 ## Run
+
+Repository: [barrulus/ballpaper](https://github.com/barrulus/ballpaper).
+
+The app was previously called Papers. Installed `papers`, `papersctl` and
+`papersd` commands remain compatibility aliases. On first use, Ballpaper copies
+saved settings and wallpaper state from the old `papers` XDG directories into
+`ballpaper`, preserving the originals and any existing Ballpaper settings.
+Thumbnail caches regenerate as needed. Update compositor window/blur rules to
+match the new app ID, `ballpaper`.
 
 With Nix, from this directory:
 
@@ -15,116 +24,319 @@ With Nix, from this directory:
 nix run path:. -- --directory "$HOME/Pictures/Wallpapers"
 ```
 
-For a fullscreen wallpaper-only layer on the active display:
+### Main wallpaper picker
+
+`ballpaper` opens a fullscreen shader canvas with eight interchangeable views:
+
+| View | Layout |
+| --- | --- |
+| Slices | Expanding slice carousel; uses the configured slice angle |
+| Depth | Perspective stack with distance and opacity falloff |
+| Wall | Scrolling rectangular grid |
+| Hex | Scrolling honeycomb with hexagonal hit areas |
+| Sandy | Wallpaper cards orbiting a ring of sand particles |
+| Hand | Overlapping cards fanned around the selection |
+| Collection | Tilted, layered wallpaper spread |
+| Fan | Tapered wallpaper cards radiating from a shared focal point |
+
+Click a view tab, use **1–8**, or press **G/Tab** to cycle. Switching keeps the
+selected wallpaper, search and display target. The last view is saved in
+`~/.config/ballpaper/picker.json`. `ballpaper --view depth` chooses a view on launch;
+other IDs are `slices`, `wall` (or `grid`), `hex`, `sandy`, `hand`, `collection`, `fan`.
+
+Hover or use arrows/wheel to browse; **click/Enter** applies. **Space** or Preview
+shows the whole selected image without cropping; Escape returns to the layout.
+Cards include photo/video badges, selection marks and hover colour samples from
+the actual image. Videos use poster previews; applying plays the video on the
+desktop, with Pause/Mute/Volume controls in the picker. Broken thumbnails show an
+error mark while other cards remain usable. Image decoding and the cache are
+bounded to nearby cards, and settled layouts do not animate while idle.
+
+Wall and Hex scroll smoothly by rows with the wheel or touchpad. Scrolling stops
+at the start/end of the library rather than wrapping. Nearby rows are prefetched,
+and grid thumbnails are sized for their cells. Generated thumbnails are reused
+across launches in `~/.cache/ballpaper/thumbnails`, invalidated when the source file
+changes, and pruned toward a 192 MiB disk budget. Original wallpapers are untouched.
+
+
+**F11** or the expand/restore button toggles fullscreen. `ballpaper --windowed`
+starts in a normal window; all layouts support the 720×540 minimum size.
+
+### Wallpaper-only layer
+
+All eight layouts are also available as a wallpaper-only layer on the active display:
 
 ```sh
 nix run path:. -- --layer
+# Launch a specific layout for this invocation:
+nix run path:. -- --layer --view hand
 # Choose a specific display or folder:
 nix run path:. -- --layer --output DP-1 --directory "$HOME/Pictures/Wallpapers"
 ```
 
-Open **Settings → Selector** in the app (or press **F2**, or run `papers --settings`).
-Set the band's height and vertical position, slice gaps, angle, corner radius,
-border width and border colour. Zero radius gives straight corners; zero border
-width disables borders. Sizes are logical pixels, height is a percentage of the
-screen, and position runs from 0% (top) to 100% (bottom). The slice edges lean
-while the wallpaper stays upright. Transparent gaps and space outside the band
-show the desktop underneath.
+Open **Settings → Selector** in the app (or press **F2**, or run `ballpaper --settings`).
+Choose **Layout** to save Slices, Depth, Wall, Hex, Sandy, Hand, Collection or Fan for
+your usual `ballpaper --layer` hotkey. **1–8** or **G/Tab** switches and remembers the
+layout directly in the layer without applying a wallpaper. `--view` overrides
+the saved choice for that invocation. Hover/arrows/wheel browse; click/Enter
+applies and closes; Escape cancels. The layer has no toolbar, badges or labels.
+
+Each layout has its **own controls and saved style in the app**. Use the Layout
+arrows or **1–8/G** in Selector settings to choose which one to edit. Use the page
+arrows, mouse wheel or Page Up/Down to reach more controls in a small window.
+
+| Layout | Controls in addition to its own band and borders |
+| --- | --- |
+| Slices | Gap, slice angle, corner radius |
+| Depth | Card width/height, spacing, perspective angle, depth falloff, corners |
+| Wall | Rows, columns, cell gap, corners |
+| Hex | Rows, columns, cell gap; hexagonal outlines |
+| Sandy | Card width/height, ring width/height, card tilt, corners |
+| Hand | Card width/height, spacing, curve angle, top/bottom/left/right edge, corners |
+| Collection | Card width/height, spacing, tilt, corners |
+| Fan | Spread, wallpaper count, gap, screen edge, four focus distances, centre opening |
+
+Every layout also has a **Default transition** control, with its own duration
+and supported directions. **Global setting** follows the Effects page; choosing
+an effect overrides it only when applying from that picker (main app or layer).
+This does not change the global effect or another picker's saved choice. Image
+transitions apply to still wallpapers; video playback is unchanged.
+
+**Reset** restores only the layout being edited. Wall and Hex default to a
+full-screen multi-row grid, independently of the Slices band. Depth and Sandy
+start with larger cards. Sandy keeps a complete ring throughout rotation.
+Existing Slices settings are preserved when upgrading; other layouts start with
+their own defaults.
+
+**Fan** is layout **8** (`ballpaper --layer --view fan`). Every wallpaper is a
+radial sector of the same circle. Widths, taper and reach are automatic, so there
+are no independent angles or widths to match. The default 360° spread fills the
+canvas from any focal point; the viewport clips the part outside the screen.
+**Wallpaper count** divides that spread into equal sectors. **Gap = 0** joins
+neighbouring sectors, including while browsing; positive values add an explicit
+pixel gap. **Centre opening = 0** lets all sectors meet at the focal point.
+At 360°, the ring uses complete slices with no fixed clipping seam. New library
+items blend into a whole rear slice during movement; settled slices show one image.
+For Fan, hovering highlights/selects the visible slice without rotating the ring.
+Click or Enter applies it. Arrows and the mouse wheel rotate the ring one step at
+a time from its current position, independently of which slice was hovered.
+
+**Distance from top/bottom/left/right** positions that point. Opposite controls
+describe the same coordinate, so they change together. Negative distances move
+it outside the canvas. **Screen edge** rotates the fan and its focus, while
+**Spread** can limit it to a semicircle or a smaller arc if desired.
+Old taper, length, corner and angle settings are ignored automatically; saved
+focus, edge, borders and transition preferences are retained. Fan still has its
+own default transition, and Hand is unchanged.
+
+Zero corner radius gives straight corners; zero border width disables borders.
+Card sizes and bands use percentages; gaps, radii and borders use logical pixels.
+Hand's width follows the selected edge and its height extends inward from that
+edge. Transparent gaps and space outside a layout's band show the desktop.
 
 **Save** persists the style and current library. **Save & try layer** saves and
 opens the selector; Escape closes it and returns to settings. The selector has no
-controls or decoration. Hover, arrows and wheel browse; the expanded selection
-always occupies the centre and neighbouring slices move around it. Hover selects
+controls or decoration. Hover, arrows and wheel browse. In Slices, wallpapers glide through
+a continuous carousel and expand into the centre; shared moving edges preserve
+the configured spacing during rapid input, reversals and wrapping. Neighbouring
+images are prefetched ahead of travel at a resolution matched to the band; if
+decoding falls behind, movement eases towards a loaded slice. Holding an arrow
+browses continuously without queuing moves; releasing it settles on the nearest
+wallpaper. Individual arrow taps still advance one wallpaper each. Hover selects
 once per slot entry, avoiding repeated advances as images move under the pointer.
 **Enter or left click** applies the selection to that display and closes;
 **Escape** cancels. Clicking a gap does not apply anything. Videos use still
 thumbnails while browsing. An empty/unreadable library reports an error in the
 terminal. The regular window remains available for search, Wallhaven and colours.
 
-Settings are stored in `$XDG_CONFIG_HOME/papers/layer.json` (normally
-`~/.config/papers/layer.json`). They are read on each launch; existing open layers
+Settings are stored in `$XDG_CONFIG_HOME/ballpaper/layer.json` (normally
+`~/.config/ballpaper/layer.json`). They are read on each launch; existing open layers
 keep their current settings. `--directory` overrides the saved library for that
 invocation. Defaults preserve the original full-height, gapless, straight slices.
 
 ### Glass and app transparency
 
-Open **Settings → Appearance** or press **F3**. The app uses NoTaker-inspired
-glass buttons with tinted gradients, soft reflections, fine rims and hover/press
-feedback. Switch **Button finish** to **Flat** if preferred.
+Open **Settings → Appearance**, press **F3**, or run `ballpaper --appearance`.
+From the fullscreen slice selector, F3 closes the layer and opens Appearance;
+F2 opens Selector settings. Neither shortcut applies the selected wallpaper. Glass buttons are translucent,
+with rounded rims and crisp text. Switch **Button finish** to **Flat** if preferred.
 
-Drag **Background opacity**, use its minus/plus buttons, or press Left/Right
-for five-percentage-point steps. Home/End select 0%/100%. Changes preview live;
-**Save** (Ctrl+S) keeps them and **Revert** restores your last save. Backgrounds
-start at 75% opacity; text, controls, colour swatches and wallpapers remain opaque.
-This affects the main app, not wallpaper rendering or the wallpaper-only layer.
-Settings live in `$XDG_CONFIG_HOME/papers/appearance.json`.
+**Backdrop → Desktop** requests real desktop blur inside the rounded buttons
+using `ext-background-effect-v1`. This optional protocol is supported by Umbriel,
+[Niri 26.04+](https://github.com/niri-wm/niri/wiki/Window-Effects), and
+[current Hyprland](https://github.com/hyprwm/Hyprland/blob/main/src/protocols/BackgroundEffect.cpp).
+Ballpaper detects support instead of checking a compositor name. Older or unsupported
+compositors retain translucent buttons; their own window rules may still supply blur.
+Appearance reports whether client blur is advertised, which is not a guarantee
+that compositor policy permits it for Ballpaper.
 
-Like NoTaker, Papers supplies transparency; desktop blur is supplied by the
-compositor. Where supported, configure its blur rule for app ID `papers`.
-No compositor configuration is changed automatically.
+**Frosting** is configurable from 0–100% with a slider, minus/plus, or Up/Down.
+In Desktop mode, zero clears Ballpaper's blur request; nonzero requests blur and
+adjusts the glass veil. The compositor controls the actual blur radius and passes:
+the protocol does not provide a client strength setting. Flat buttons and Wallpaper
+mode clear the request too. Umbriel must allow `appearance.blur.client_requests`
+and have blur enabled. Requests are updated with the app layout and rounded corners.
+
+**Backdrop → Wallpaper** draws the selected local wallpaper inside Ballpaper. Here,
+Frosting directly controls Ballpaper's blur kernel, and the lens shader bends the image
+near each button's rim on any compositor. Images are supported; unavailable images
+and videos fall back to the normal panels. Ballpaper's own shader cannot sample the
+live desktop; native desktop blur and compositor shaders operate below the app.
+
+#### Optional Umbriel desktop distortion
+
+[Umbriel PR #931](https://github.com/noctalia-dev/umbriel/pull/931) adds backdrop
+shaders that run before client content, preserving text. An optional preset is
+installed at `share/ballpaper/umbriel/ballpaper-glass.toml`, next to its GLSL shader.
+Add that TOML path to your existing Umbriel `[include].files` to enable it for
+app ID `ballpaper`. It adds gentle scene distortion and a custom blur kernel.
+The constants in `ballpaper-glass.glsl` control its strength; the app slider does
+not control this compositor preset. No compositor configuration is changed automatically.
+
+This is a window-level Umbriel enhancement, not a portable per-button lens API.
+Umbriel clips the preset to non-empty client blur regions when it honors those
+requests. With an empty request (zero frosting, Flat, or Wallpaper), PR #931 can
+apply the preset across the translucent window instead. Remove the preset rule
+or set `backdrop_effect = "off"` to disable that compositor-owned effect. Normal
+client-requested blur needs no custom preset and is the portable default.
+
+Drag **Background opacity**, use minus/plus, or press Left/Right for five-point
+steps. Home/End select 0%/100%; G changes finish and B changes backdrop.
+Changes preview live; **Save** (Ctrl+S) keeps them and **Revert** restores the
+last save. Backgrounds start at 75% opacity. Text, colour swatches and gallery
+images stay opaque; glass buttons transmit the backdrop. Settings live in
+`$XDG_CONFIG_HOME/ballpaper/appearance.json`. These controls affect the main app,
+not wallpaper rendering or the wallpaper-only selector layer.
 
 ### Launch from a hotkey
 
-Bind `papers --layer` in your compositor. The main window need not be running.
+Bind `ballpaper --layer` in your compositor. The main window need not be running.
 Use the installed executable or an absolute path such as
-`/home/barrulus/dev/papers/result/bin/papers`. Choose an unused shortcut; these
+`/home/barrulus/dev/ballpaper/result/bin/ballpaper`. Choose an unused shortcut; these
 examples use **Super+Shift+W** and do not modify your compositor configuration.
 
 Umbriel, in its existing `[keybinds]` table:
 
 ```toml
-"Mod+Shift+W" = { action = "spawn papers --layer", repeat = false }
+"Mod+Shift+W" = { action = "spawn ballpaper --layer", repeat = false }
 ```
 
 Niri, inside its existing `binds` block ([upstream binding examples](https://github.com/YaLTeR/niri/blob/main/resources/default-config.kdl)):
 
 ```kdl
-Mod+Shift+W repeat=false { spawn "papers" "--layer"; }
+Mod+Shift+W repeat=false { spawn "ballpaper" "--layer"; }
 ```
 
 Hyprland, matching the Lua configuration used by the test VM:
 
 ```lua
-hl.bind("SUPER + SHIFT + W", hl.dsp.exec_cmd("papers --layer"))
+hl.bind("SUPER + SHIFT + W", hl.dsp.exec_cmd("ballpaper --layer"))
 ```
 
 Older Hyprland configurations using `.conf` syntax use:
 
 ```ini
-bind = SUPER SHIFT, W, exec, papers --layer
+bind = SUPER SHIFT, W, exec, ballpaper --layer
 ```
 
 Or build an installable package, then run its picker:
 
 ```sh
 nix build path:.
-./result/bin/papers
+./result/bin/ballpaper
 ```
 
-The picker starts `papersd` when you first apply a wallpaper. Closing the picker
+The picker starts `ballpaperd` when you first apply a wallpaper. Closing the picker
 leaves the service and wallpaper running. No login configuration is changed.
-Stop Papers' wallpapers with `./result/bin/papersctl stop`; this clears saved
-assignments but keeps the service available. Terminating `papersd` preserves its
+Stop Ballpaper's wallpapers with `./result/bin/ballpaperctl stop`; this clears saved
+assignments but keeps the service available. Terminating `ballpaperd` preserves its
 assignments, which it restores on its next start.
 
-An existing wallpaper provider can cover Papers' background surfaces. Disable
-that provider in its own configuration for testing; Papers does not terminate
+An existing wallpaper provider can cover Ballpaper's background surfaces. Disable
+that provider in its own configuration for testing; Ballpaper does not terminate
 another application's services. See [the VM checklist](docs/VM_TESTING.md) for
 the existing desktop test VM.
 
+### Wallpaper transition effects
+
+Open **Settings → Effects**, press **F4** in the app or selector, or run
+`ballpaper --effects`. The preview cycles through the images in your current local
+library (and current local search), starting with the selected image. There are
+no built-in demo wallpapers. From Wallhaven, Effects opens the local library;
+it never downloads remote originals just to preview an effect.
+
+Choose **Instant, Crossfade, Slide, Wipe or Dissolve**. Slide and Wipe use the
+direction control. Set transition duration from 100–5000 ms and the settled
+hold between preview changes from 0.5–30 seconds. Effect changes update the
+running preview immediately. **Previous/Next** or Left/Right browse the library,
+wrapping at its ends; **Play/Pause** or Space controls automatic cycling. Pause
+also freezes an active transition; manual browsing still plays one transition.
+Unreadable images are skipped. A single image remains still.
+
+The effect menu also includes three **skwd Studio** transitions from the
+[reference animation](https://github.com/user-attachments/assets/5c082aa5-d946-4b7d-b613-488ee1afcb64):
+**Sunlit arcade** (camera movement through lit columns), **Spinning slats**
+(a rotating three-dimensional assembly), and **Photo cutout** (a scalloped mask,
+monochrome stage and colour reveal). Click the effect name for the menu, or use
+the adjacent arrows / E to cycle effects. Choosing a Studio effect loads its
+original timing: 3.1 seconds for Arcade, 3.4 seconds for Slats/Cutout; duration
+remains editable. These effects follow their own choreography rather than the
+Slide/Wipe direction control. They use adapted MIT-licensed skwd shaders and
+lighting resources, with attribution in `THIRD_PARTY.md`; no Rust is required.
+
+The menu's bottom arrows switch between **Basic & Studio** and three
+**Community** pages. These add 22 MIT-licensed workspace transitions adapted
+from the community Umbriel shader collection: Iris, Burn, Shatter, Tile Gravity,
+Glitch Phase, Dust Cloud, Wipe, Transporter, VHS Ripple, CRT Scanline, Melt,
+Noctalia Wave, Sand Collapse, Venetian Blinds, The Anomaly, Blood Sweep,
+Fractal Iris, Ghostly Tear, Rangoli Iris, Vampire Blood Wash, Vine Plait and
+Witching Hour. Selecting one loads its original duration (still editable).
+Community effects start with vertical navigation (Transporter beams rise; the
+others default down). Blood Sweep, Vine Plait, CRT Scanline, Noctalia Wave,
+Transporter and Venetian Blinds offer only Up/Down; Vampire Blood Wash offers
+its two original diagonals. Shatter, Tile Gravity and Sand Collapse retain
+downward gravity. Radial and directionless effects show Fixed motion. Burn,
+Melt, Witching Hour, Workspace wipe and VHS Ripple support all four directions. All render inside
+Ballpaper, including on other layer-shell compositors; Umbriel is not required.
+The preview continues to use your own library.
+
+**Save** (Ctrl+S) stores the desktop default in
+`$XDG_CONFIG_HOME/ballpaper/transitions.json`. **Revert** restores the last save;
+**Reset** previews the original 300 ms crossfade. Previewing and saving never
+apply a wallpaper or start desktop rotation. The preview hold time is only for
+the app. Each subsequent image application from the app, slicer or `ballpaperctl`
+reads the saved effect, direction and duration without a daemon restart.
+
+Applying a still wallpaper plays the effect **above your open windows**, then
+fades away to reveal those windows with the new wallpaper already behind them.
+In **Settings → Effects → Window reveal**, set **Reveal starts** (0–100% through
+the effect) and **Fade duration** (100–5000 ms). The defaults start the reveal at
+70% and fade over 900 ms, overlapping the end of the effect. Save applies this
+timing to every picker, including those with their own transition. Reset and
+Revert on this page affect only the window timing. The library preview remains
+an effect preview; try a wallpaper change to see the windows return.
+The temporary `ballpaper-transition` layer takes no keyboard focus
+and lets clicks through. Instant changes and startup restoration stay in the
+background; Effects previews stay inside the app. This uses standard layer-shell
+surfaces on Umbriel, Niri and Hyprland.
+
+The app preview and desktop use the same native GPU renderer. This first set
+supports image-to-image transitions; videos are excluded from the effect
+preview, and image/video handoffs retain their existing cut behaviour.
+
 ## Available in this preview
 
-- Native Slices and paged grid views, folder selection by path, recursive local
-  browsing, asynchronous thumbnails, name search and keyboard navigation.
+- Eight native shader picker views, folder selection by path, recursive local
+  browsing, asynchronous thumbnails, name search, hover and keyboard navigation.
 - PNG, JPEG and WebP images, per-display assignments, cover/contain/stretch/centre
-  fitting, a 300 ms image crossfade, reconnect handling and restart restoration.
+  fitting, 30 configurable image transition effects, reconnect handling and restart restoration.
 - Local MP4, MKV, WebM, MOV and M4V video through supervised **mpvpaper/libmpv**;
   looping, thumbnails, per-display pause/resume, mute and volume. Videos start
   muted. Image/video handoffs do not yet crossfade.
 - Wallhaven SFW search, paged results, thumbnail caching and full-resolution
   downloads to the chosen library's `Wallhaven/` directory. Each download has a
   `.source.json` companion containing its source links. Wallpaper artwork retains
-  its original rights; it is not covered by Papers' MIT licence.
+  its original rights; it is not covered by Ballpaper's MIT licence.
 - Hellwal generation with comfort, classic, neon and monochrome styles, 16
   editable colour slots, separate light/dark edits, a live sample and saved
   palettes. **Apply theme** exports your edited colours through Hellwal templates.
@@ -133,7 +345,8 @@ the existing desktop test VM.
   atomic private state files and cancellation of helper work on shutdown.
 
 Keyboard: **Ctrl+L** edits the folder, **Ctrl+F** searches, **arrows** select,
-**Enter** applies, **G** switches gallery layout, **C** opens Colours, **W** opens
+**Enter** applies, **1–8/G** switches gallery layout, **Space** previews,
+**F11** toggles fullscreen, **C** opens Colours, **W** opens
 Wallhaven and **Ctrl+A/Ctrl+V** replaces or pastes text in editable fields. **Escape** dismisses the current editor/view or closes the picker.
 Wallhaven searches run on Enter. In Colours, **Page Up/Down** changes the role
 page, **Enter** edits the first visible role, **L** toggles light/dark, **G**
@@ -141,26 +354,26 @@ generates a new palette and **Ctrl+S** saves. Click any swatch to edit that role
 
 ## Command line
 
-Start `papersd` in a terminal when diagnosing service errors. `papersctl apply`
-queues a load; `papersctl status` reports completion or a per-output error.
+Start `ballpaperd` in a terminal when diagnosing service errors. `ballpaperctl apply`
+queues a load; `ballpaperctl status` reports completion or a per-output error.
 
 ```sh
-papersd
-papersctl outputs
-papersctl apply /absolute/path/image.jpg --output DP-1 --mode cover
-papersctl apply /absolute/path/movie.mp4 --output DP-1
-papersctl pause DP-1
-papersctl resume DP-1
-papersctl unmute DP-1
-papersctl volume 30 DP-1
-papersctl status
-papersctl stop DP-1
+ballpaperd
+ballpaperctl outputs
+ballpaperctl apply /absolute/path/image.jpg --output DP-1 --mode cover
+ballpaperctl apply /absolute/path/movie.mp4 --output DP-1
+ballpaperctl pause DP-1
+ballpaperctl resume DP-1
+ballpaperctl unmute DP-1
+ballpaperctl volume 30 DP-1
+ballpaperctl status
+ballpaperctl stop DP-1
 
-papersctl colors generate /absolute/path/image.jpg neon
-papersctl colors set color4 '#b5c7ff'
-papersctl colors mode light
-papersctl colors show
-papersctl colors apply
+ballpaperctl colors generate /absolute/path/image.jpg neon
+ballpaperctl colors set color4 '#b5c7ff'
+ballpaperctl colors mode light
+ballpaperctl colors show
+ballpaperctl colors apply
 ```
 
 Omitting an output targets all current displays. Colour commands do not require
@@ -173,19 +386,19 @@ Hellwal templates belong in `$XDG_CONFIG_HOME/hellwal/templates/` (normally
 Background aliases `color0`; foreground, cursor and border alias `color15`.
 The editor/export currently covers the 16 slots and these aliases, not Hellwal's
 additional comfort-mode special variables. Applications must be configured to
-consume the exported files; Papers does not run reload scripts or change terminal
+consume the exported files; Ballpaper does not run reload scripts or change terminal
 colours. Existing Matugen palettes remain readable but must be regenerated with
 Hellwal before export; Matugen template syntax is not compatible.
 
-State lives in `$XDG_STATE_HOME/papers/` (normally `~/.local/state/papers/`).
+State lives in `$XDG_STATE_HOME/ballpaper/` (normally `~/.local/state/ballpaper/`).
 `state.json` stores wallpaper assignments; `palette.json` stores both colour modes.
-Cache files live in `$XDG_CACHE_HOME/papers/` (normally `~/.cache/papers/`).
+Cache files live in `$XDG_CACHE_HOME/ballpaper/` (normally `~/.cache/ballpaper/`).
 The control socket is private to the user and keyed by `WAYLAND_DISPLAY` under
-`XDG_RUNTIME_DIR`. `PAPERS_SOCKET` can override it for isolated tests.
+`XDG_RUNTIME_DIR`. `BALLPAPER_SOCKET` can override it for isolated tests.
 
 ## Build without Nix
 
-Papers uses C++23, Meson, Ninja, Wayland/EGL/GLES, Cairo/Pango,
+Ballpaper uses C++23, Meson, Ninja, Wayland/EGL/GLES, Cairo/Pango,
 FreeType/HarfBuzz/Fontconfig, GLib/GIO, xkbcommon, libwebp, libcurl,
 nlohmann/json and stb (including `stb_image_resize2.h`). Install the Wayland
 scanner and protocol development files too. These are not GTK or Qt widgets.
@@ -203,7 +416,7 @@ For development with the pinned Nix dependencies:
 nix develop path:.
 meson setup build --buildtype=debugoptimized
 meson compile -C build
-./build/papers
+./build/ballpaper
 ```
 
 The Nix package includes runtime paths for mpvpaper, FFmpeg and Hellwal. Other
@@ -211,11 +424,11 @@ packaging must put these helpers on `PATH`. Image browsing/rendering works
 without them; videos need mpvpaper and FFmpeg, and colour generation needs
 Hellwal 1.0.9 or newer. Clipboard paste uses `wl-paste` from wl-clipboard; source links use
 `xdg-open`. The Nix package uses headless FFmpeg to avoid SDL player dependencies.
-`papers-helper` is an internal launcher and must be installed beside
+`ballpaper-helper` is an internal launcher and must be installed beside
 the executables. It ensures supervised helpers die if their owning process dies.
 
 The native UI library is vendored at a pinned revision from Noctalia. No sibling
-checkout or installed shell is needed to build or run Papers. Original Papers
+checkout or installed shell is needed to build or run Ballpaper. Original Ballpaper
 code is MIT licensed; see [THIRD_PARTY.md](THIRD_PARTY.md) for source ancestry,
 asset notices and the separately distributed helpers' licences.
 
@@ -225,7 +438,15 @@ asset notices and the separately distributed helpers' licences.
 nix develop path:. --command meson test -C build --print-errorlogs
 nix develop path:. --command python3 tests/integration.py
 nix develop path:. --command python3 tests/slices.py
+nix develop path:. --command python3 tests/gallery.py
+nix develop path:. --command python3 tests/layer_views.py
+nix develop path:. --command python3 tests/selector_profiles.py
+nix develop path:. --command python3 tests/grid_scroll.py
+nix develop path:. --command python3 tests/picker_transitions.py
 nix develop path:. --command python3 tests/appearance.py
+nix develop path:. --command python3 tests/transitions.py
+nix develop path:. --command python3 tests/transitions.py --community
+nix develop path:. --command python3 tests/sand_collapse.py
 nix develop path:. --command python3 tests/integration.py --online
 ```
 
@@ -235,7 +456,7 @@ fractional scale, pixel output, load failures, reconnect/restart restoration,
 video frames and controls, real Hellwal template output, picker interaction and
 small-window screenshots. The optional online run tests real Wallhaven search,
 thumbnail loading, download and application. Reports and screenshots are printed
-under `/tmp/papers-integration-*`. Set `PAPERS_TEST_BIN` to an installed package
+under `/tmp/ballpaper-integration-*`. Set `BALLPAPER_TEST_BIN` to an installed package
 bin directory to test it instead of `build/`. `tests/compositors.py` accepts
 explicit target-compositor binaries for private Umbriel/Niri/Hyprland sessions.
 
@@ -249,7 +470,7 @@ manual checks. Synthetic video tests do not prove codec or hardware-decoder
 coverage.
 
 Wallpaper Engine scenes/properties, Workshop discovery, playlists/schedules,
-additional picker layouts, richer metadata/favourites, colour preset management,
+richer metadata/favourites, colour preset management,
 advanced effects and broader transition support remain work to do. The current
 preview is not full skwd parity. See [scene-renderer evaluation](docs/SCENES.md)
 for the dependency and compatibility work needed before enabling scenes.

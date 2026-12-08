@@ -4,11 +4,11 @@
 #include <iostream>
 
 int main(int argc, char** argv) {
-  using namespace papers;
-  const std::string help = "Usage: papersctl status | outputs | stop [OUTPUT]\n"
-    "       papersctl apply FILE [--output NAME] [--mode cover|contain|stretch|center]\n"
-    "       papersctl pause|resume|mute|unmute [OUTPUT]\n       papersctl volume 0..100 [OUTPUT]\n"
-    "       papersctl colors generate FILE [comfort|classic|neon|monochrome] | show | mode dark|light | set ROLE '#RRGGBB' | apply\n";
+  using namespace ballpaper;
+  const std::string help = "Usage: ballpaperctl status | outputs | stop [OUTPUT]\n"
+    "       ballpaperctl apply FILE [--output NAME] [--mode cover|contain|stretch|center]\n"
+    "       ballpaperctl pause|resume|mute|unmute [OUTPUT]\n       ballpaperctl volume 0..100 [OUTPUT]\n"
+    "       ballpaperctl colors generate FILE [comfort|classic|neon|monochrome] | show | mode dark|light | set ROLE '#RRGGBB' | apply\n";
   try {
     if (argc < 2 || std::string(argv[1]) == "--help") { std::cout << help; return argc < 2 ? 1 : 0; }
     Json message{{"command", argv[1]}};
@@ -62,5 +62,5 @@ int main(int argc, char** argv) {
     auto response = request(message);
     std::cout << response.dump(2) << '\n';
     return response.value("ok", false) ? 0 : 1;
-  } catch (const std::exception& e) { std::cerr << "papersctl: " << e.what() << '\n'; return 1; }
+  } catch (const std::exception& e) { std::cerr << "ballpaperctl: " << e.what() << '\n'; return 1; }
 }

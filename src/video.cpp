@@ -5,9 +5,9 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-namespace papers {
+namespace ballpaper {
 Video::Video(const std::string& output, const Json& assignment) {
-  std::string temp = (fs::temp_directory_path() / "papers-player-XXXXXX").string();
+  std::string temp = (fs::temp_directory_path() / "ballpaper-player-XXXXXX").string();
   if (!mkdtemp(temp.data())) throw std::runtime_error("Cannot create video workspace");
   directory = temp; socket = directory / "mpv.sock";
   const auto mode = assignment.value("mode", "cover");

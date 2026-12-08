@@ -3,7 +3,4 @@
 *.log
 __pycache__/
 *.pyc
-DESIGN.md
-docs/
-vendor/
 

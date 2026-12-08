@@ -3,12 +3,15 @@
 #include <webp/encode.h>
 #include <iostream>
 #include <fstream>
+#include <filesystem>
 #include <unistd.h>
 
 void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 int main() {
-  papers::RasterDecoder decoder;
+  ballpaper::RasterDecoder decoder;
   try {
+    char cache[]="/tmp/ballpaper-thumbnails-test-XXXXXX";check(mkdtemp(cache),"Cannot create cache fixture");
+    setenv("XDG_CACHE_HOME",cache,1);
     std::vector<std::uint8_t> png;
     auto* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 12, 8);
     auto* context = cairo_create(surface); cairo_set_source_rgb(context, 0.8, 0.2, 0.4); cairo_paint(context);
@@ -26,12 +29,20 @@ int main() {
     const auto length = WebPEncodeLosslessRGBA(decoded->pixels.data(), 12, 8, 48, &webp);
     const auto image = decoder.decode(webp, length, 1000); WebPFree(webp);
     check(image && image->pixels == decoded->pixels, "Lossless WebP pixels changed");
-    char path[] = "/tmp/papers-image-XXXXXX"; const int fd = mkstemp(path); check(fd >= 0, "Cannot create fixture"); close(fd);
+    char path[] = "/tmp/ballpaper-image-XXXXXX"; const int fd = mkstemp(path); check(fd >= 0, "Cannot create fixture"); close(fd);
     { std::ofstream file(path, std::ios::binary); file.write(reinterpret_cast<const char*>(png.data()), png.size()); }
     const auto small = decoder.loadFile(path, 4, false);
-    const auto square = decoder.loadFile(path, 4, true); unlink(path);
+    const auto square = decoder.loadFile(path, 4, true);
     check(small && small->width == 4 && small->height == 3 && small->sourceWidth == 12, "Thumbnail bounds or source dimensions lost");
     check(square && square->width == 4 && square->height == 4, "Square crop failed");
+    auto warm=decoder.loadFile(path,4,false);
+    check(warm && warm->rgba==small->rgba && warm->sourceWidth==12,"Cached thumbnail changed pixels or dimensions");
+    for(const auto& entry:std::filesystem::directory_iterator(std::filesystem::path(cache)/"ballpaper/thumbnails"))
+      std::ofstream(entry.path())<<"damaged cache";
+    warm=decoder.loadFile(path,4,false);check(warm && warm->rgba==small->rgba,"Damaged thumbnail did not regenerate");
+    {std::ofstream file(path);file<<"corrupt replacement image";}
+    check(!decoder.loadFile(path,4,false),"Changed source reused a stale thumbnail");
+    unlink(path);std::filesystem::remove_all(cache);
     std::cout << "raster decoder checks passed\n"; return 0;
   } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

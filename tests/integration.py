@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Isolated Wayland smoke test. Run via nix develop --command python3 tests/integration.py.
-Creates a headless Sway session and never connects Papers to the user's compositor.
+Creates a headless Sway session and never connects Ballpaper to the user's compositor.
 """
 import json
 import math
@@ -16,8 +16,8 @@ import time
 import zlib
 
 ROOT = Path(__file__).resolve().parent.parent
-BIN = Path(os.environ.get('PAPERS_TEST_BIN', ROOT / 'build'))
-ARTIFACTS = Path(tempfile.mkdtemp(prefix='papers-integration-', dir='/tmp'))
+BIN = Path(os.environ.get('BALLPAPER_TEST_BIN', ROOT / 'build'))
+ARTIFACTS = Path(tempfile.mkdtemp(prefix='ballpaper-integration-', dir='/tmp'))
 RUNTIME = ARTIFACTS / 'runtime'
 RUNTIME.mkdir(mode=0o700)
 LIBRARY = ARTIFACTS / 'library'
@@ -74,11 +74,11 @@ def stop(proc):
 def main():
     env = dict(os.environ, XDG_RUNTIME_DIR=str(RUNTIME), XDG_STATE_HOME=str(ARTIFACTS / 'state'), XDG_CONFIG_HOME=str(ARTIFACTS / 'config'), XDG_CACHE_HOME=str(ARTIFACTS / 'cache'),
                WLR_BACKENDS='headless', WLR_HEADLESS_OUTPUTS='2', WLR_RENDERER='pixman',
-               LIBGL_ALWAYS_SOFTWARE='1', PAPERS_SOCKET=str(RUNTIME / 'papers.sock'))
+               LIBGL_ALWAYS_SOFTWARE='1', BALLPAPER_SOCKET=str(RUNTIME / 'ballpaper.sock'))
     env.pop('WAYLAND_DISPLAY', None)
     env.pop('DISPLAY', None)
-    if 'PAPERS_TEST_BIN' in os.environ:
-        env.pop('PAPERS_LIBRARY_ASSETS_DIR', None)
+    if 'BALLPAPER_TEST_BIN' in os.environ:
+        env.pop('BALLPAPER_LIBRARY_ASSETS_DIR', None)
     config = ARTIFACTS / 'sway.conf'
     config.write_text('output HEADLESS-1 mode 1440x1000 position 0 0\n'
                       'output HEADLESS-2 mode 1920x1080 scale 1.5 transform 90 position 1440 0\n'
@@ -90,7 +90,7 @@ def main():
     env['SWAYSOCK'] = str(next(RUNTIME.glob('sway-ipc.*.sock')))
 
     def ctl(*args):
-        return json.loads(subprocess.check_output([str(BIN / 'papersctl'), *map(str, args)], env=env, stderr=subprocess.DEVNULL))
+        return json.loads(subprocess.check_output([str(BIN / 'ballpaperctl'), *map(str, args)], env=env, stderr=subprocess.DEVNULL))
 
     def status():
         return {entry['name']: entry for entry in ctl('status')['outputs']}
@@ -118,7 +118,7 @@ def main():
             t = y / 420
             return (int(130 + 80 * t), int(80 + 90 * t), int(160 + 20 * t))
         png(LIBRARY / f'{i:02} Landscape study.png', 640, 420, landscape)
-    daemon = start([str(BIN / 'papersd')], env, 'daemon')
+    daemon = start([str(BIN / 'ballpaperd')], env, 'daemon')
     wait_for(lambda: len(status()) == 2, 'Service did not discover both outputs')
     assert ctl('apply', red, '--output', 'HEADLESS-1')['queued']
     assert ctl('apply', blue, '--output', 'HEADLESS-2')['queued']
@@ -151,7 +151,7 @@ def main():
     subprocess.run(['swaymsg', 'output HEADLESS-2 enable'], env=env, check=True, stdout=subprocess.DEVNULL)
     wait_for(lambda: settled('HEADLESS-2', blue), 'Output assignment did not restore after reconnect')
     stop(daemon)
-    daemon = start([str(BIN / 'papersd')], env, 'daemon-restored')
+    daemon = start([str(BIN / 'ballpaperd')], env, 'daemon-restored')
     wait_for(lambda: settled('HEADLESS-1', red) and settled('HEADLESS-2', blue), 'Assignments did not survive daemon restart')
 
     # Local video uses a separately supervised C/libmpv helper, then returns to images.
@@ -184,7 +184,7 @@ def main():
         except FileNotFoundError:
             return True
     wait_for(lambda: all(child_exited(pid) for pid in children), 'Video helper survived its owner')
-    daemon = start([str(BIN / 'papersd')], env, 'daemon-video-restored')
+    daemon = start([str(BIN / 'ballpaperd')], env, 'daemon-video-restored')
     wait_for(lambda: settled('HEADLESS-1', video), 'Video assignment did not restore', timeout=25)
     assert status()['HEADLESS-1']['current']['paused'] and status()['HEADLESS-1']['current']['volume'] == 30
     time.sleep(0.3); paused = screen('HEADLESS-1'); time.sleep(0.4)
@@ -216,8 +216,8 @@ def main():
 
     # Smoke the actual UI, input, resize, and independent picker/service lifetimes.
     subprocess.run(['swaymsg', 'focus output HEADLESS-1'], env=env, check=True, stdout=subprocess.DEVNULL)
-    picker = start([str(BIN / 'papers'), '--directory', str(LIBRARY)], env, 'picker')
-    wait_for(lambda: '"app_id": "papers"' in subprocess.check_output(['swaymsg', '-t', 'get_tree'], env=env).decode(),
+    picker = start([str(BIN / 'ballpaper'), '--directory', str(LIBRARY)], env, 'picker')
+    wait_for(lambda: '"app_id": "ballpaper"' in subprocess.check_output(['swaymsg', '-t', 'get_tree'], env=env).decode(),
              'Picker did not map a window')
     time.sleep(1)
     subprocess.run(['grim', '-o', 'HEADLESS-1', str(ARTIFACTS / 'picker-slices.png')], env=env, check=True)
@@ -228,7 +228,7 @@ def main():
     subprocess.run(['wtype', '-s', '200', '-M', 'ctrl', 'f', '-m', 'ctrl', '-k', 'BackSpace', '-k', 'Return', '-s', '200'], env=env, check=True)
     subprocess.run(['wtype', '-s', '300', '-k', 'Right', '-s', '200', '-k', 'Return', '-s', '200'], env=env, check=True)
     wait_for(lambda: settled('HEADLESS-1', blue), 'Picker apply did not reach the background service')
-    subprocess.run(['wtype', '-s', '200', 'g', '-s', '200'], env=env, check=True)
+    subprocess.run(['wtype', '-s', '200', '-k', '3', '-s', '200'], env=env, check=True)
     time.sleep(0.4)
     subprocess.run(['grim', '-o', 'HEADLESS-1', str(ARTIFACTS / 'picker-grid.png')], env=env, check=True)
     subprocess.run(['wtype', '-s', '200', '-M', 'ctrl', 'f', '-m', 'ctrl', 'Landscape', '-s', '200'], env=env, check=True)
@@ -240,8 +240,22 @@ def main():
     subprocess.run(['wtype', '-s', '200', '-k', 'Return', '#654321', '-k', 'Return', '-M', 'ctrl', 's', '-m', 'ctrl', '-s', '200'], env=env, check=True)
     wait_for(lambda: ctl('colors', 'show')['colors']['color0']['dark']['color'] == '#654321',
              'Colour editor did not save its edited role')
-    subprocess.run(['swaymsg', '[app_id="papers"] floating enable, resize set width 720 px height 540 px'], env=env,
+    subprocess.run(['wtype', '-k', 'F11', '-s', '200'], env=env, check=True)
+    def picker_window():
+        tree = json.loads(subprocess.check_output(['swaymsg', '-t', 'get_tree'], env=env))
+        def find(node):
+            if node.get('app_id') == 'ballpaper':
+                return node
+            for child in node.get('nodes', []) + node.get('floating_nodes', []):
+                if result := find(child):
+                    return result
+        return find(tree)
+    wait_for(lambda: picker_window() and not picker_window()['fullscreen_mode'],
+             'F11 did not leave fullscreen before resizing the colour editor')
+    subprocess.run(['swaymsg', '[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px'], env=env,
                    check=True, stdout=subprocess.DEVNULL)
+    wait_for(lambda: picker_window()['rect']['height'] == 540,
+             'Compositor did not resize the colour editor')
     time.sleep(0.3)
     subprocess.run(['grim', '-o', 'HEADLESS-1', str(ARTIFACTS / 'picker-compact-colours.png')], env=env, check=True)
     subprocess.run(['wtype', '-s', '200', '-k', 'Page_Down', '-k', 'Return', '#456789', '-k', 'Return',
@@ -254,10 +268,10 @@ def main():
     assert daemon.poll() is None, 'Closing picker stopped service'
     wait_for(lambda: screen('HEADLESS-1') == (35, 95, 210), 'Wallpaper did not remain after picker closed')
     if '--online' in sys.argv:
-        picker = start([str(BIN / 'papers'), '--directory', str(LIBRARY)], env, 'picker-online')
+        picker = start([str(BIN / 'ballpaper'), '--directory', str(LIBRARY)], env, 'picker-online')
         time.sleep(1)
         subprocess.run(['wtype', '-s', '300', 'w', '-s', '200'], env=env, check=True)
-        wait_for(lambda: len(list((ARTIFACTS / 'cache/papers/wallhaven').glob('*.jpg'))) >= 5,
+        wait_for(lambda: len(list((ARTIFACTS / 'cache/ballpaper/wallhaven').glob('*.jpg'))) >= 5,
                  'Wallhaven thumbnails did not load', timeout=35)
         time.sleep(0.5)
         subprocess.run(['grim', '-o', 'HEADLESS-1', str(ARTIFACTS / 'picker-wallhaven.png')], env=env, check=True)

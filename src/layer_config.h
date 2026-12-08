@@ -1,9 +1,11 @@
 #pragma once
 #include "model.h"
-namespace papers {
+#include "layout_style.h"
+namespace ballpaper {
 struct LayerConfig {
   float height = 100, position = 50, gap = 0, angle = 0, radius = 0, borderWidth = 0;
-  std::string borderColor = "#ffffff", directory;
+  std::string borderColor = "#ffffff", directory, view = "slices";
+  std::array<LayoutStyle,galleryIds.size()> layouts=defaultLayoutStyles();
 };
 fs::path layerConfigPath();
 LayerConfig loadLayerConfig();

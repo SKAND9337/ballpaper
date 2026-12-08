@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Papers
+Name=Ballpaper
 Comment=Browse and apply wallpapers
-Exec=papers
-Icon=papers
+Exec=ballpaper
+Icon=ballpaper
 Terminal=false
 Categories=Utility;Graphics;
 Keywords=wallpaper;background;
@@ -12,8 +12,8 @@ Actions=Layer;Settings;
 
 [Desktop Action Layer]
 Name=Open wallpaper selector
-Exec=papers --layer
+Exec=ballpaper --layer
 
 [Desktop Action Settings]
 Name=Configure wallpaper selector
-Exec=papers --settings
+Exec=ballpaper --settings

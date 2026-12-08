@@ -2,7 +2,7 @@
 #include "render/backend/render_backend.h"
 #include "render/core/shader_program.h"
 #include <algorithm>
-namespace papers {
+namespace ballpaper {
 namespace {
 class SliceProgram final : public RenderExtension {
 public:

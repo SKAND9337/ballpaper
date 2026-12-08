@@ -8,12 +8,31 @@
 
 void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 int main() {
-  using namespace papers;
-  char temporary[] = "/tmp/papers-model-XXXXXX";
+  using namespace ballpaper;
+  char temporary[] = "/tmp/ballpaper-model-XXXXXX";
   const auto* created = mkdtemp(temporary);
   if (!created) return 1;
   const fs::path dir(created);
   try {
+    setenv("XDG_CONFIG_HOME", (dir / "config").c_str(), 1);
+    setenv("XDG_STATE_HOME", (dir / "state").c_str(), 1);
+    fs::create_directories(dir / "config/papers");
+    fs::create_directories(dir / "state/papers");
+    for (const auto* file : {"layer.json", "appearance.json", "transitions.json", "picker.json"})
+      writeState(dir / "config/papers" / file, {{"legacy", true}});
+    writeState(dir / "state/papers/state.json", {{"version", 1}, {"outputs", Json::object()}});
+    writeState(dir / "state/papers/palette.json", {{"colour", "#123456"}});
+    writeState(dir / "config/ballpaper/appearance.json", {{"newer", true}});
+    const auto config = configDirectory();
+    check(config == dir / "config/ballpaper", "Wrong renamed config directory");
+    for (const auto* file : {"layer.json", "transitions.json", "picker.json"})
+      check(Json::parse(std::ifstream(config / file)).at("legacy"), "Legacy setting not migrated");
+    check(Json::parse(std::ifstream(config / "appearance.json")).at("newer"), "Migration replaced newer settings");
+    check(readState(statePath()) == readState(dir / "state/papers/state.json"), "Wallpaper state not migrated");
+    check(fs::exists(statePath().parent_path() / "palette.json"), "Palette not migrated");
+    fs::remove(config / "picker.json");
+    check(!fs::exists(configDirectory() / "picker.json"), "Migration restored intentionally deleted setting");
+    check(fs::exists(dir / "config/papers/picker.json"), "Migration removed original setting");
     fs::create_directories(dir / "library/sub");
     std::ofstream(dir / "library/a.jpg"); std::ofstream(dir / "library/sub/日本語.PNG");
     std::ofstream(dir / "library/ignore.txt");
@@ -31,7 +50,13 @@ int main() {
     try { readState(dir / "state.json"); } catch (...) { rejected = true; }
     check(rejected, "Invalid persisted assignments accepted");
     setenv("XDG_RUNTIME_DIR", dir.c_str(), 1);
+    unsetenv("BALLPAPER_SOCKET");
+    setenv("PAPERS_SOCKET", (dir / "legacy.sock").c_str(), 1);
+    check(socketPath() == dir / "legacy.sock", "Legacy socket override ignored");
+    setenv("BALLPAPER_SOCKET", (dir / "new.sock").c_str(), 1);
+    check(socketPath() == dir / "new.sock", "New socket override did not take precedence");
     unsetenv("PAPERS_SOCKET");
+    unsetenv("BALLPAPER_SOCKET");
     setenv("WAYLAND_DISPLAY", "wayland-0", 1); const auto first = socketPath();
     setenv("WAYLAND_DISPLAY", "wayland-1", 1); check(socketPath() != first, "Sessions share an IPC endpoint");
     {

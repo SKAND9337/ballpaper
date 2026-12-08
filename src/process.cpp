@@ -9,10 +9,10 @@
 #include <thread>
 #include <unistd.h>
 extern char** environ;
-namespace papers {
+namespace ballpaper {
 Child::Child(const std::vector<std::string>& args, const fs::path& output, const fs::path& errors) {
   if (args.empty()) throw std::runtime_error("Empty helper command");
-  const auto trampoline = (fs::read_symlink("/proc/self/exe").parent_path() / "papers-helper").string();
+  const auto trampoline = (fs::read_symlink("/proc/self/exe").parent_path() / "ballpaper-helper").string();
   const auto owner = std::to_string(getpid());
   std::vector<char*> argv;
   argv.push_back(const_cast<char*>(trampoline.c_str()));
@@ -57,7 +57,7 @@ struct Temporary {
   fs::path path;
   Temporary() {
     const auto* base = std::getenv("XDG_RUNTIME_DIR");
-    std::string name = ((base && *base ? fs::path(base) : fs::temp_directory_path()) / "papers-tool-XXXXXX").string();
+    std::string name = ((base && *base ? fs::path(base) : fs::temp_directory_path()) / "ballpaper-tool-XXXXXX").string();
     if (!mkdtemp(name.data())) throw std::runtime_error("Cannot create helper workspace");
     path = name;
   }

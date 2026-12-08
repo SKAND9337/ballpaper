@@ -1,9 +1,11 @@
 #pragma once
 #include "model.h"
-namespace papers {
+namespace ballpaper {
 struct Appearance {
   float opacity = 75; // Background percentage; foreground content stays opaque.
   bool glassButtons = true;
+  float frosting = 50;
+  bool wallpaperBackdrop = false;
   bool operator==(const Appearance&) const = default;
 };
 fs::path appearancePath();

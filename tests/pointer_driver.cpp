@@ -1,4 +1,4 @@
-// Persistent virtual mouse for isolated compositor tests. Never used by Papers itself.
+// Persistent virtual mouse for isolated compositor tests. Never used by Ballpaper itself.
 #include "virtual-pointer-client.h"
 #include <wayland-client.h>
 #include <algorithm>
@@ -56,6 +56,14 @@ int main(int argc, char** argv) {
       zwlr_virtual_pointer_v1_button(pointer, time++, 0x110, WL_POINTER_BUTTON_STATE_PRESSED);
       zwlr_virtual_pointer_v1_frame(pointer);
       zwlr_virtual_pointer_v1_button(pointer, time++, 0x110, WL_POINTER_BUTTON_STATE_RELEASED);
+    } else if(command=="wheel") {
+      int steps; if(!(input>>steps))return 2;
+      zwlr_virtual_pointer_v1_axis_source(pointer,WL_POINTER_AXIS_SOURCE_WHEEL);
+      zwlr_virtual_pointer_v1_axis_discrete(pointer,time++,WL_POINTER_AXIS_VERTICAL_SCROLL,wl_fixed_from_double(steps*15.0),steps);
+    } else if(command=="smooth") {
+      double amount;if(!(input>>amount))return 2;
+      zwlr_virtual_pointer_v1_axis_source(pointer,WL_POINTER_AXIS_SOURCE_FINGER);
+      zwlr_virtual_pointer_v1_axis(pointer,time++,WL_POINTER_AXIS_VERTICAL_SCROLL,wl_fixed_from_double(amount));
     } else return 2;
     zwlr_virtual_pointer_v1_frame(pointer); wl_display_roundtrip(display);
     std::cout << "ok" << std::endl;

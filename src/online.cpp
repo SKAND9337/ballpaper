@@ -5,7 +5,7 @@
 #include <fstream>
 #include <mutex>
 #include <unistd.h>
-namespace papers {
+namespace ballpaper {
 namespace {
 struct Curl {
   CURL* handle;
@@ -21,7 +21,7 @@ struct Transfer { std::string data; std::size_t limit; const std::atomic_bool* a
 std::string fetch(const std::string& url, std::size_t limit, const std::atomic_bool* alive) {
   Curl curl; Transfer transfer{{}, limit, alive};
   curl_easy_setopt(curl.handle, CURLOPT_URL, url.c_str());
-  curl_easy_setopt(curl.handle, CURLOPT_USERAGENT, "Papers/0.1 (native Wayland wallpaper browser)");
+  curl_easy_setopt(curl.handle, CURLOPT_USERAGENT, "Ballpaper/0.1 (native Wayland wallpaper browser)");
   curl_easy_setopt(curl.handle, CURLOPT_PROTOCOLS_STR, "https");
   curl_easy_setopt(curl.handle, CURLOPT_REDIR_PROTOCOLS_STR, "https");
   curl_easy_setopt(curl.handle, CURLOPT_FOLLOWLOCATION, 1L);

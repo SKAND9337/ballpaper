@@ -7,7 +7,7 @@
 #include <functional>
 #include <csignal>
 
-namespace papers {
+namespace ballpaper {
 class RasterDecoder;
 class Runtime {
   struct Bootstrap { Bootstrap(); } bootstrap;

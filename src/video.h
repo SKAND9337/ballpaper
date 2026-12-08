@@ -2,7 +2,7 @@
 #include "process.h"
 #include <memory>
 #include <poll.h>
-namespace papers {
+namespace ballpaper {
 class Video {
 public:
   Video(const std::string& output, const Json& assignment);

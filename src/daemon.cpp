@@ -1,12 +1,13 @@
 #include "background.h"
 #include "ipc.h"
 #include "video.h"
+#include "layout_style.h"
 #include "core/deferred_call.h"
 #include <iostream>
 #include <map>
 #include <set>
 
-namespace papers {
+namespace ballpaper {
 class Daemon final : public PollSource {
 public:
   Daemon() : state(readState(statePath())), server([this](const Json& value) { return handle(value); }) {
@@ -75,13 +76,13 @@ private:
       if (!output.hasUsableGeometry() || slots.contains(key)) continue;
       slots.try_emplace(key);
       if (state["outputs"].contains(key)) {
-        try { apply(key, state["outputs"][key]); }
+        try { apply(key, state["outputs"][key], false); }
         catch (const std::exception& e) { slots.at(key).error = e.what(); slots.at(key).pending = nullptr; }
       }
     }
     runtime.textures.trimUnused();
   }
-  void apply(const std::string& outputName, const Json& assignment) {
+  void apply(const std::string& outputName, const Json& assignment, bool present = true) {
     auto& slot = slots.at(outputName);
     slot.pendingVideo.reset();
     if (slot.background) slot.background->cancelPending();
@@ -105,7 +106,7 @@ private:
         slot.video.reset(); complete(outputName, assignment);
       } else slot.error = "Could not decode image; previous wallpaper retained";
       DeferredCall::callLater([this] { runtime.textures.trimUnused(); });
-    });
+    },assignment.value("picker", ""), present);
   }
   void complete(const std::string& name, const Json& assignment) {
     auto& slot = slots.at(name);
@@ -164,7 +165,9 @@ private:
     if (slots.empty()) return failure("No outputs available");
     // Explicit apply also reloads a file edited in place (including a previously failed decode).
     runtime.textures.invalidatePath(path.string());
-    Json assignment{{"path", path.string()}, {"mode", mode}, {"media", isVideo(path) ? "video" : "image"}};
+    const auto picker=request.value("picker", "");
+    if(!picker.empty() && std::ranges::find(galleryIds,picker)==galleryIds.end())return failure("Unknown picker layout");
+    Json assignment{{"picker",picker},{"path", path.string()}, {"mode", mode}, {"media", isVideo(path) ? "video" : "image"}};
     if (isVideo(path)) { assignment["paused"] = false; assignment["muted"] = true; assignment["volume"] = 50; }
     for (auto& [key, slot] : slots) if (target == "*" || target == key) {
       try { apply(key, assignment); }
@@ -176,9 +179,9 @@ private:
 }
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "--help") {
-    std::cout << "Usage: papersd\nForeground wallpaper service; restores Papers assignments. Stop with SIGINT/SIGTERM.\n"; return 0;
+    std::cout << "Usage: ballpaperd\nForeground wallpaper service; restores Ballpaper assignments. Stop with SIGINT/SIGTERM.\n"; return 0;
   }
-  if (argc != 1) { std::cerr << "Usage: papersd\n"; return 1; }
-  try { papers::Daemon daemon; daemon.run(); return 0; }
-  catch (const std::exception& e) { std::cerr << "papersd: " << e.what() << '\n'; return 1; }
+  if (argc != 1) { std::cerr << "Usage: ballpaperd\n"; return 1; }
+  try { ballpaper::Daemon daemon; daemon.run(); return 0; }
+  catch (const std::exception& e) { std::cerr << "ballpaperd: " << e.what() << '\n'; return 1; }
 }

@@ -14,7 +14,7 @@ package, destination = map(lambda value: Path(value).resolve(), sys.argv[1:3])
 destination.mkdir(parents=True, exist_ok=True)
 library = destination / 'library'
 library.mkdir(exist_ok=True)
-for executable in ('papers', 'papersd', 'papersctl'):
+for executable in ('ballpaper', 'ballpaperd', 'ballpaperctl'):
     script = destination / ('run-' + executable)
     script.write_text('#!/bin/sh\nexec ' + shlex.quote(str(package / 'bin' / executable)) + ' "$@"\n')
     script.chmod(0o755)
@@ -41,6 +41,6 @@ subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'tests
 shutil.copyfile(Path(__file__).resolve().parent.parent / 'docs/VM_TESTING.md', destination / 'README.md')
 (destination / 'build.json').write_text(json.dumps({'package': str(package),
     'prepared_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-    'fixtures': 'Original synthetic graphics, generated for Papers testing; no audio in video.'}, indent=2) + '\n')
+    'fixtures': 'Original synthetic graphics, generated for Ballpaper testing; no audio in video.'}, indent=2) + '\n')
 print('Prepared:', destination)
-print('In the guest: cd ~/Exchange/papers-preview && ./run-papers --layer --directory "$PWD/library"')
+print('In the guest: cd ~/Exchange/ballpaper-preview && ./run-ballpaper --layer --directory "$PWD/library"')

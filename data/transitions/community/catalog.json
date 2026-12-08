@@ -1,0 +1,246 @@
+[
+  {
+    "id": "arcane-anomaly",
+    "name": "The Anomaly",
+    "duration_ms": 1050,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/arcane-anomaly/README.md"
+    ]
+  },
+  {
+    "id": "blood-sweep",
+    "name": "Blood Sweep",
+    "duration_ms": 700,
+    "author": "WinterMyst",
+    "license": "MIT",
+    "notice_files": [
+      "animation/blood-sweep/README.md"
+    ]
+  },
+  {
+    "id": "fractal-iris",
+    "name": "Fractal Iris",
+    "duration_ms": 1100,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/fractal-iris/README.md"
+    ]
+  },
+  {
+    "id": "ghostly-tear",
+    "name": "Ghostly Tear",
+    "duration_ms": 1200,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/ghostly-tear/README.md"
+    ]
+  },
+  {
+    "id": "rangoli-iris",
+    "name": "Rangoli Iris",
+    "duration_ms": 1200,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/rangoli-iris/README.md"
+    ]
+  },
+  {
+    "id": "vampire-blood-wash",
+    "name": "Vampire Blood Wash",
+    "duration_ms": 1400,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/vampire-blood-wash/README.md"
+    ]
+  },
+  {
+    "id": "vine-plait",
+    "name": "Vine Plait",
+    "duration_ms": 2600,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/vine-plait/README.md"
+    ]
+  },
+  {
+    "id": "witching-hour",
+    "name": "Witching Hour",
+    "duration_ms": 1100,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/witching-hour/README.md"
+    ]
+  },
+  {
+    "id": "workspace-burn",
+    "name": "Burn",
+    "duration_ms": 1000,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/workspace-burn/README.md"
+    ]
+  },
+  {
+    "id": "workspace-crt-scanline",
+    "name": "CRT Scanline",
+    "duration_ms": 800,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/workspace-crt-scanline/README.md"
+    ]
+  },
+  {
+    "id": "workspace-dust-cloud",
+    "name": "Dust Cloud",
+    "duration_ms": 1400,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/workspace-dust-cloud/README.md"
+    ]
+  },
+  {
+    "id": "workspace-glitch-phase",
+    "name": "Glitch Phase",
+    "duration_ms": 1100,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/workspace-glitch-phase/README.md"
+    ]
+  },
+  {
+    "id": "workspace-iris",
+    "name": "Iris",
+    "duration_ms": 1800,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "LICENSES/Noctalia-MIT.txt",
+      "animation/workspace-iris/README.md"
+    ]
+  },
+  {
+    "id": "workspace-melt",
+    "name": "Melt",
+    "duration_ms": 1200,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "LICENSES/Noctalia-MIT.txt",
+      "animation/workspace-melt/README.md"
+    ]
+  },
+  {
+    "id": "workspace-noctalia-wave",
+    "name": "Noctalia Wave",
+    "duration_ms": 1400,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/workspace-noctalia-wave/README.md"
+    ]
+  },
+  {
+    "id": "workspace-sand-collapse",
+    "name": "Sand Collapse",
+    "duration_ms": 1400,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/workspace-sand-collapse/README.md"
+    ]
+  },
+  {
+    "id": "workspace-shatter",
+    "name": "Shatter",
+    "duration_ms": 1200,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/workspace-shatter/README.md"
+    ]
+  },
+  {
+    "id": "workspace-tile-gravity",
+    "name": "Tile Gravity",
+    "duration_ms": 1400,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/workspace-tile-gravity/README.md"
+    ]
+  },
+  {
+    "id": "workspace-transation-vhs-ripple",
+    "name": "VHS Ripple",
+    "duration_ms": 600,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/workspace-transation-vhs-ripple/README.md"
+    ]
+  },
+  {
+    "id": "workspace-transporter",
+    "name": "Transporter",
+    "duration_ms": 1400,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/workspace-transporter/README.md"
+    ]
+  },
+  {
+    "id": "workspace-venetian-blinds",
+    "name": "Venetian Blinds",
+    "duration_ms": 1000,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "animation/workspace-venetian-blinds/README.md"
+    ]
+  },
+  {
+    "id": "workspace-wipe",
+    "name": "Wipe",
+    "duration_ms": 500,
+    "author": "Barrulus",
+    "license": "MIT",
+    "notice_files": [
+      "LICENSES/Barrulus-MIT.txt",
+      "LICENSES/Noctalia-MIT.txt",
+      "animation/workspace-wipe/README.md"
+    ]
+  }
+]

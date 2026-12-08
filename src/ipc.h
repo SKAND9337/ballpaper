@@ -4,7 +4,7 @@
 #include <functional>
 #include <poll.h>
 
-namespace papers {
+namespace ballpaper {
 Json request(const Json& message);
 class Server {
 public:

@@ -2,7 +2,7 @@
 #include "layer_config.h"
 #include "render/scene/custom_draw_node.h"
 #include "render/core/texture_handle.h"
-namespace papers {
+namespace ballpaper {
 class SliceNode final : public CustomDrawNode {
 public:
   TextureHandle texture;

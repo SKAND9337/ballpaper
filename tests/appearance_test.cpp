@@ -3,10 +3,10 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
-using namespace papers;
+using namespace ballpaper;
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 int main() {
-  std::string path = (fs::temp_directory_path() / "papers-appearance-XXXXXX").string();
+  std::string path = (fs::temp_directory_path() / "ballpaper-appearance-XXXXXX").string();
   if (!mkdtemp(path.data())) return 1;
   setenv("XDG_CONFIG_HOME", path.c_str(), 1);
   int result = 0;
@@ -18,6 +18,16 @@ int main() {
       bool rejected = false; try { saveAppearance({opacity, true}); } catch (...) { rejected = true; }
       require(rejected && loadAppearance().opacity == 100, "Invalid opacity replaced valid settings");
     }
+    saveAppearance({75, true, 0, true});
+    require(loadAppearance() == Appearance{75, true, 0, true}, "Clear glass/backdrop settings lost");
+    saveAppearance({75, true, 100, false});
+    require(loadAppearance() == Appearance{75, true, 100, false}, "Frosted glass settings lost");
+    for (const float frost : {-1.0F, 101.0F, std::numeric_limits<float>::quiet_NaN()}) {
+      bool rejected = false; try { saveAppearance({75, true, frost}); } catch (...) { rejected = true; }
+      require(rejected && loadAppearance().frosting == 100, "Invalid frosting replaced valid settings");
+    }
+    std::ofstream(appearancePath()) << "{}";
+    require(loadAppearance() == Appearance{}, "Old settings must gain default frosting");
     std::ofstream(appearancePath()) << "{\"background_opacity\":\"50\"}";
     bool rejected = false; try { loadAppearance(); } catch (...) { rejected = true; }
     require(rejected, "Wrong opacity type accepted");

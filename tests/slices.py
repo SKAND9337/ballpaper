@@ -19,17 +19,17 @@ for i, color in enumerate(colors):
 env = dict(os.environ, XDG_RUNTIME_DIR=str(RUNTIME), XDG_STATE_HOME=str(ARTIFACTS / 'state'),
            XDG_CACHE_HOME=str(ARTIFACTS / 'cache'), XDG_CONFIG_HOME=str(ARTIFACTS / 'config'),
            WLR_BACKENDS='headless', WLR_HEADLESS_OUTPUTS='2', WLR_RENDERER='gles2', LIBGL_ALWAYS_SOFTWARE='1',
-           PAPERS_SOCKET=str(RUNTIME / 'papers.sock'), DBUS_SYSTEM_BUS_ADDRESS='unix:path=/nonexistent')
+           BALLPAPER_SOCKET=str(RUNTIME / 'ballpaper.sock'), DBUS_SYSTEM_BUS_ADDRESS='unix:path=/nonexistent')
 for key in ('WAYLAND_DISPLAY', 'DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'SWAYSOCK', 'NIRI_SOCKET'):
     env.pop(key, None)
-if 'PAPERS_TEST_BIN' in os.environ:
-    env.pop('PAPERS_LIBRARY_ASSETS_DIR', None)
+if 'BALLPAPER_TEST_BIN' in os.environ:
+    env.pop('BALLPAPER_LIBRARY_ASSETS_DIR', None)
 
 def sockets():
     return {p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()}
 
 def ctl(*args):
-    return json.loads(sp.check_output([str(BIN / 'papersctl'), *map(str, args)], env=env, stderr=sp.DEVNULL))
+    return json.loads(sp.check_output([str(BIN / 'ballpaperctl'), *map(str, args)], env=env, stderr=sp.DEVNULL))
 
 def status():
     return {row['name']: row for row in ctl('status')['outputs']}
@@ -64,7 +64,7 @@ def keys(*args):
     sp.run(['wtype', '-s', '300', *args, '-s', '150'], env=env, check=True)
 
 def layer(name, explicit=True):
-    command = [str(BIN / 'papers'), '--layer', '--directory', str(LIBRARY)]
+    command = [str(BIN / 'ballpaper'), '--layer', '--directory', str(LIBRARY)]
     if explicit:
         command += ['--output', output]
     proc = start(command, env, name)
@@ -91,7 +91,7 @@ try:
         compositor = start([args.niri, '-c', str(config)], env, 'niri')
         display = wait_for(lambda: next(iter(sockets() - before), None), 'Nested Niri did not start')
     env['WAYLAND_DISPLAY'] = display
-    daemon = start([str(BIN / 'papersd')], env, 'daemon')
+    daemon = start([str(BIN / 'ballpaperd')], env, 'daemon')
     outputs = wait_for(lambda: list(status()), 'Service did not start')
     output = 'HEADLESS-1' if 'HEADLESS-1' in outputs else outputs[0]
     ctl('apply', LIBRARY / '6.png')
@@ -155,14 +155,14 @@ try:
     # Styled band: transparent outside/cutouts/gaps, slanted edges, rounded corners and borders.
     ctl('apply', LIBRARY / '6.png')
     wait_for(lambda: all(row['current']['path'].endswith('/6.png') and not row['pending'] for row in status().values()), 'Background did not reset')
-    settings_file = ARTIFACTS / 'config/papers/layer.json'
+    settings_file = ARTIFACTS / 'config/ballpaper/layer.json'
     settings_file.parent.mkdir(parents=True, exist_ok=True)
     settings = dict(version=1, height_percent=60, position_percent=50, gap=18, angle=12,
                     corner_radius=24, border_width=3, border_color='#ffffff', directory=str(LIBRARY))
     settings_file.write_text(json.dumps(settings))
     if has_pointer:
         pointer(f'move {width // 2} {height // 2} {width} {height}')
-    styled = start([str(BIN / 'papers'), '--layer', '--output', output], env, 'styled-layer')
+    styled = start([str(BIN / 'ballpaper'), '--layer', '--output', output], env, 'styled-layer')
     def pixel(x, y, capture=None):
         capture = capture or screen()
         return tuple(capture[2][(int(y)*capture[0]+int(x))*3:(int(y)*capture[0]+int(x))*3+3])
@@ -189,8 +189,35 @@ try:
     keys('-k', 'Escape'); wait_for(lambda: styled.poll() is not None, 'Styled layer did not close')
     assert status()[output]['current']['path'].endswith('/6.png'), 'Styled browsing changed wallpaper'
 
+    # Function keys must release the exclusive layer and hand keyboard focus to settings.
+    original_settings = settings_file.read_text()
+    appearance_file = ARTIFACTS / 'config/ballpaper/appearance.json'
+    for shortcut in ('F3', 'F2'):
+        editor = start([str(BIN / 'ballpaper'), '--layer', '--directory', str(LIBRARY), '--output', output], env, 'handoff-' + shortcut)
+        wait_for(lambda: pixel(width//2, height//2) == colors[0], 'Handoff layer did not appear')
+        keys('-k', shortcut); time.sleep(.8)
+        assert editor.poll() is None, 'Settings shortcut closed the process'
+        if shortcut == 'F3':
+            keys('-k', 'Home', '-M', 'ctrl', 's', '-m', 'ctrl')
+            wait_for(lambda: appearance_file.exists() and json.loads(appearance_file.read_text())['background_opacity'] == 0,
+                     'F3 did not open Appearance and receive keyboard focus')
+        else:
+            keys('-k', 'Left', '-M', 'ctrl', 's', '-m', 'ctrl')
+            wait_for(lambda: json.loads(settings_file.read_text())['height_percent'] == 55,
+                     'F2 did not open Selector settings and receive keyboard focus')
+        assert status()[output]['current']['path'].endswith('/6.png'), 'Opening settings applied a wallpaper'
+        keys('-k', 'Escape', '-k', 'Escape')
+        wait_for(lambda: editor.poll() is not None, 'Settings handoff did not close cleanly')
+        assert editor.returncode == 0
+    settings_file.write_text(original_settings)
+    editor = start([str(BIN / 'ballpaper'), '--appearance', '--directory', str(LIBRARY)], env, 'direct-appearance')
+    time.sleep(.8); keys('-k', 'End', '-M', 'ctrl', 's', '-m', 'ctrl')
+    wait_for(lambda: json.loads(appearance_file.read_text())['background_opacity'] == 100, '--appearance opened the wrong page')
+    keys('-k', 'Escape', '-k', 'Escape')
+    wait_for(lambda: editor.poll() is not None, 'Direct Appearance launch did not close')
+
     # All controls are in the application, persist, and launch the independent layer.
-    editor = start([str(BIN / 'papers'), '--settings', '--directory', str(LIBRARY)], env, 'layer-settings-ui')
+    editor = start([str(BIN / 'ballpaper'), '--settings', '--directory', str(LIBRARY)], env, 'layer-settings-ui')
     time.sleep(.8)
     keys('-k', 'Left', *sum((['-k', 'Down', '-k', 'Right'] for _ in range(6)), []), '#123456', '-k', 'Return', '-M', 'ctrl', 's', '-m', 'ctrl')
     wait_for(lambda: json.loads(settings_file.read_text())['border_color'] == '#123456', 'In-app settings did not save')
@@ -205,7 +232,7 @@ try:
     assert editor.poll() is None, 'Closing layer closed settings application'
     keys('-k', 'Escape', '-k', 'Escape'); wait_for(lambda: editor.poll() is not None, 'Settings app did not close')
     print(json.dumps({'result': 'passed', 'output': output, 'artifacts': str(ARTIFACTS), 'checks': [
-        'centred carousel', 'saved band/gaps/angle/corners/borders', 'in-app settings and preview', 'full-bleed pixels', 'no automatic rotation', 'arrow wrap', 'browse does not apply',
+        'F2/F3 layer-to-settings handoff', 'direct Appearance launch', 'centred carousel', 'saved band/gaps/angle/corners/borders', 'in-app settings and preview', 'full-bleed pixels', 'no automatic rotation', 'arrow wrap', 'browse does not apply',
         'Enter applies and closes', 'only target output changed', 'Escape cancels',
         'hover/click and default output' if has_pointer else 'virtual pointer unavailable; manual pointer test needed']}, indent=2))
 finally:

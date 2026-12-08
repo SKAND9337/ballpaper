@@ -5,11 +5,12 @@
 #include <string>
 #include <vector>
 
-namespace papers {
+namespace ballpaper {
 using Json = nlohmann::json;
 namespace fs = std::filesystem;
 struct Item { std::string path, name, preview, url, source, artist; };
 fs::path statePath();
+fs::path configDirectory();
 fs::path cachePath();
 bool isVideo(const fs::path& path);
 fs::path socketPath();

@@ -14,20 +14,21 @@
 #include <unistd.h>
 #include <wayland-client.h>
 
-namespace papers {
+namespace ballpaper {
 Runtime::Bootstrap::Bootstrap() {
-  setApplicationIdentity({"papers", "PAPERS"});
+  setApplicationIdentity({"ballpaper", "BALLPAPER"});
   const auto base = fs::read_symlink("/proc/self/exe").parent_path().parent_path();
   std::vector<fs::path> candidates;
-  if (const char* override = std::getenv("PAPERS_LIBRARY_ASSETS_DIR"); override && *override) candidates.emplace_back(override);
-  candidates.push_back(base / "share/papers/assets");
+  if (const char* override = std::getenv("BALLPAPER_LIBRARY_ASSETS_DIR"); override && *override) candidates.emplace_back(override);
+  else if (const char* legacy = std::getenv("PAPERS_LIBRARY_ASSETS_DIR"); legacy && *legacy) candidates.emplace_back(legacy);
+  candidates.push_back(base / "share/ballpaper/assets");
   candidates.push_back(base / "vendor/noctalia-ui/assets");
-  candidates.emplace_back(PAPERS_INSTALL_ASSETS);
+  candidates.emplace_back(BALLPAPER_INSTALL_ASSETS);
   for (const auto& assets : candidates) if (fs::is_regular_file(assets / "fonts/noctalia-tabler.ttf")
       && fs::is_regular_file(assets / "fonts/tabler.json")) {
     paths::setAssetRoots({.application = assets, .library = assets}); return;
   }
-  throw std::runtime_error("Cannot find Papers' asset bundle beside the installed application");
+  throw std::runtime_error("Cannot find Ballpaper's asset bundle beside the installed application");
 }
 Runtime::Signals::Signals() {
   sigset_t mask;

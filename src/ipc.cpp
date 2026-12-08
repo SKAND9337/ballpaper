@@ -8,13 +8,13 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-namespace papers {
+namespace ballpaper {
 namespace {
 constexpr std::size_t maxMessage = 64 * 1024;
 sockaddr_un address(const fs::path& path) {
   sockaddr_un addr{}; addr.sun_family = AF_UNIX;
   const auto name = path.string();
-  if (name.size() >= sizeof(addr.sun_path)) throw std::runtime_error("Papers socket path is too long");
+  if (name.size() >= sizeof(addr.sun_path)) throw std::runtime_error("Ballpaper socket path is too long");
   std::memcpy(addr.sun_path, name.c_str(), name.size() + 1);
   return addr;
 }
@@ -22,13 +22,13 @@ sockaddr_un address(const fs::path& path) {
 Json request(const Json& message) {
   const auto addr = address(socketPath());
   const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-  if (fd < 0) throw std::runtime_error("Cannot create Papers control socket");
+  if (fd < 0) throw std::runtime_error("Cannot create Ballpaper control socket");
   struct Close { int fd; ~Close() { close(fd); } } closer{fd};
   timeval timeout{5, 0};
   setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
   setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
   if (connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) != 0)
-    throw std::runtime_error("Papers service is not running. Start papersd first.");
+    throw std::runtime_error("Ballpaper service is not running. Start ballpaperd first.");
   const auto bytes = message.dump() + "\n";
   if (bytes.size() > maxMessage) throw std::runtime_error("Control message is too large");
   std::size_t offset = 0;
@@ -43,7 +43,7 @@ Json request(const Json& message) {
   while (response.find('\n') == std::string::npos) {
     const auto count = recv(fd, buffer, sizeof(buffer), 0);
     if (count < 0 && errno == EINTR) continue;
-    if (count <= 0) throw std::runtime_error("Papers service did not respond");
+    if (count <= 0) throw std::runtime_error("Ballpaper service did not respond");
     response.append(buffer, static_cast<std::size_t>(count));
     if (response.size() > maxMessage) throw std::runtime_error("Control response is too large");
   }
@@ -52,15 +52,15 @@ Json request(const Json& message) {
 Server::Server(std::function<Json(const Json&)> callback) : path(socketPath()), handler(std::move(callback)) {
   const auto addr = address(path);
   lockFd = open((path.string() + ".lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
-  if (lockFd < 0) throw std::runtime_error("Cannot create Papers session lock");
-  if (flock(lockFd, LOCK_EX | LOCK_NB) != 0) { close(lockFd); lockFd = -1; throw std::runtime_error("Papers service already running in this session"); }
+  if (lockFd < 0) throw std::runtime_error("Cannot create Ballpaper session lock");
+  if (flock(lockFd, LOCK_EX | LOCK_NB) != 0) { close(lockFd); lockFd = -1; throw std::runtime_error("Ballpaper service already running in this session"); }
   socketFd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
   unlink(path.c_str());
   if (socketFd < 0 || bind(socketFd, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) != 0
       || chmod(path.c_str(), 0600) != 0 || listen(socketFd, 16) != 0) {
     if (socketFd >= 0) close(socketFd);
     close(lockFd); unlink(path.c_str());
-    throw std::runtime_error("Cannot bind Papers control socket");
+    throw std::runtime_error("Cannot bind Ballpaper control socket");
   }
 }
 Server::~Server() {

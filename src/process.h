@@ -5,7 +5,7 @@
 #include <optional>
 #include <sys/types.h>
 
-namespace papers {
+namespace ballpaper {
 // Every helper is launched directly in its own process group; no shell evaluation.
 class Child {
 public:

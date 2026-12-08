@@ -1,0 +1,112 @@
+#include "gallery_layout.h"
+#include "scroll_input.h"
+#include <cmath>
+#include <set>
+#include <stdexcept>
+#include <iostream>
+using namespace ballpaper;
+void require(bool value,const char* error){if(!value)throw std::runtime_error(error);}
+int main(){
+  try {
+    ScrollInput wheel;
+    require(wheel.take(.25,0,10)==0 && wheel.take(.25,0,20)==0 && wheel.take(.5,0,30)==1,"Fractional wheel input lost");
+    require(wheel.take(.75,0,40)==0 && wheel.take(-1,0,50)==-1,"Wheel reversal retained old residue");
+    require(wheel.take(40,0,60)==3 && wheel.take(.2,1,70)==0,"Wheel burst queued movement into another gesture");
+    for(auto view:{GalleryView::Slices,GalleryView::Depth,GalleryView::Wall,GalleryView::Hex,GalleryView::Sandy,GalleryView::Hand,GalleryView::Collection})
+      for(auto size:{std::array{672.F,230.F},std::array{1392.F,690.F},std::array{2512.F,1130.F}})
+        for(std::size_t count:{0,1,2,5,9,18,1000}) for(double position:{-1.2,0.,.3,4.7,998.9}) {
+          std::size_t selected=count?static_cast<std::size_t>(std::llround(std::abs(position)))%count:0;
+          auto cards=galleryLayout(view,count,selected,position,size[0],size[1],18);
+          require(count==0?cards.empty():!cards.empty(),"Empty/single library layout failed");
+          std::set<std::size_t> ids;
+          for(const auto& c:cards){
+            require(c.index<count && ids.insert(c.index).second,"Repeated or invalid wallpaper identity");
+            require(c.width>0 && c.height>0,"Non-positive card extent");
+            for(auto uv:{std::array{.5F,.5F},std::array{.4F,.4F},std::array{.6F,.6F}}){
+              auto point=c.project(uv[0],uv[1]);auto hit=c.hit(point.x,point.y);
+              require(std::isfinite(point.x) && point.w>.1F,"Invalid perspective");
+              require(hit && std::abs((*hit)[0]-uv[0])<.001F && std::abs((*hit)[1]-uv[1])<.001F,"Perspective hit test differs from rendering");
+            }
+            auto outside=c.project(-.2F,.5F);require(!c.hit(outside.x,outside.y),"Outside card activated");
+            if(c.shape==2){auto corner=c.project(.01F,.01F);require(!c.hit(corner.x,corner.y),"Transparent hex corner activated");}
+          }
+        }
+    // A spread card must settle into the centre continuously, without a final jump.
+    for(double offset:{-.011,-.009,0.,.009,.011}) {
+      for(const auto& c:galleryLayout(GalleryView::Collection,18,4,4+offset,1392,690,18))
+        if(c.index==4)require(std::abs(c.y-345)<.1F,"Collection card jumps when settling at centre");
+    }
+    for(double position:{0.,.1,.5,.7,.99,1.,1.8,9.9}) {
+      auto ring=galleryLayout(GalleryView::Sandy,40,0,position,1440,1000);
+      require(ring.size()==9,"Sandy lost a rear card during rotation");
+    }
+    for(auto view:{GalleryView::Wall,GalleryView::Hex}) {
+      auto grid=galleryLayout(view,40,0,0,1440,1000);
+      float low=1000,high=0;std::set<int> rows;
+      for(const auto& c:grid){low=std::min(low,c.y-c.height/2);high=std::max(high,c.y+c.height/2);rows.insert(static_cast<int>(c.y));}
+      require(rows.size()>=3 && low<30 && high>970,"Grid does not fill the height of its canvas");
+      require(galleryLayout(view,7,0,0,1440,1000).back().y>500,"Short library became a single row");
+      const auto a=galleryLayout(view,200,0,0,1440,1000,0,false,nullptr,1.0);
+      const auto b=galleryLayout(view,200,0,0,1440,1000,0,false,nullptr,1.1);
+      require(a.size()<50 && b.size()<50,"Scrolling grid created unbounded cards");
+      for(const auto& c:a)if(c.index==12)for(const auto& next:b)if(next.index==12)
+        require(next.y<c.y && c.y-next.y<50,"Grid jumped instead of scrolling continuously");
+    }
+    auto style=defaultLayoutStyle(GalleryView::Depth);style.cardWidth=70;style.cardHeight=90;style.radius=40;
+    auto depth=galleryLayout(GalleryView::Depth,40,0,0,1440,1000,0,false,&style);
+    require(depth.back().width>1000 && depth.back().height==900 && depth.back().radius==40,"Depth card controls ignored");
+    style.cardWidth=90;style.angle=75;style.falloff=0;
+    for(const auto& c:galleryLayout(GalleryView::Depth,40,0,0,3840,2160,0,false,&style)) {
+      for(float u:{0.F,.4F,1.F}) {
+        auto point=c.project(u,.5F);require(point.w>.4F,"Large Depth card crossed the camera plane");
+        if(u==.4F)require(c.hit(point.x,point.y).has_value(),"Large Depth card lost hit testing");
+      }
+    }
+    for(auto edge:{"bottom","top","left","right"}) {
+      style=defaultLayoutStyle(GalleryView::Hand);style.edge=edge;
+      auto fan=galleryLayout(GalleryView::Hand,40,0,0,1440,1000,0,false,&style);auto c=fan.back();
+      require(edge==std::string("bottom")?c.y>650:edge==std::string("top")?c.y<350:edge==std::string("left")?c.x<500:c.x>940,"Hand ignores screen edge");
+    }
+    for(auto size:{std::array{1440.F,1000.F},std::array{800.F,1200.F},std::array{2400.F,700.F}})
+      for(auto edge:{"bottom","top","left","right"})for(auto focus:{std::array{50.F,100.F},std::array{50.F,50.F},std::array{-20.F,120.F}})
+        for(int count:{1,2,5,40})for(double position:{0.,.25,.99,1.01,-.4}) {
+          style=defaultLayoutStyle(GalleryView::Fan);style.edge=edge;style.fanX=focus[0];style.fanY=focus[1];
+          // Obsolete geometry must never affect the radial result.
+          style.cardHeight=10;style.angle=0;style.radius=80;
+          const auto fan=galleryLayout(GalleryView::Fan,count,0,position,size[0],size[1],0,false,&style);
+          require(fan.size()==static_cast<std::size_t>(std::min(count,style.fanCount)),"Closed ring split a sector at a fixed seam");
+          for(float y=13;y<size[1];y+=83)for(float x=11;x<size[0];x+=91) {
+            bool covered=false;for(const auto& c:fan)if(c.hit(x,y))covered=true;
+            require(covered,"Radial fan leaves gaps while moving or changing aspect/focus");
+          }
+          for(const auto& c:fan) {
+            require(std::abs((c.radialMax-c.radialMin)*fan.size()-2*3.14159265359F)<.0001F,"Closed ring contains a clipped partial sector");
+            const auto tip=c.project(.5F,.5F+c.radialCenter/c.height);
+            require(std::abs(tip.x-size[0]*focus[0]/100)<.005F && std::abs(tip.y-size[1]*focus[1]/100)<.005F,"Sector has a different focal point");
+          }
+        }
+    for(int slots:{7,12}) {
+      style=defaultLayoutStyle(GalleryView::Fan);style.fanX=style.fanY=50;style.fanCount=slots;
+      for(int position:{-2,0,1,41})for(const auto& c:galleryLayout(GalleryView::Fan,40,0,position,1440,1000,0,false,&style))
+        require(c.secondaryMix==0,"Settled ring leaves a wallpaper ghosted");
+      auto rearColor=[&](double position) {
+        const auto ring=galleryLayout(GalleryView::Fan,40,0,position,1440,1000,0,false,&style);
+        const float theta=3.14159265359F-(slots%2==0?3.14159265359F/slots:0);
+        for(const auto& c:ring)if(c.hit(720+300*std::sin(theta),500-300*std::cos(theta)))
+          return c.index*(1-c.secondaryMix)+c.secondaryIndex.value_or(c.index)*c.secondaryMix;
+        throw std::runtime_error("Rear sector disappeared");
+      };
+      require(std::abs(rearColor(.49999)-rearColor(.50001))<.005F,"Recycling causes a discontinuous wallpaper swap");
+    }
+    style=defaultLayoutStyle(GalleryView::Fan);style.fanX=style.fanY=50;style.fanCount=12;
+    auto fan=galleryLayout(GalleryView::Fan,40,0,0,1440,1000,0,false,&style);
+    const auto mid=fan.back();auto inside=mid.project(.5F,.4F);
+    require(mid.hit(inside.x,inside.y).has_value(),"Sector interior is not selectable");
+    style.fanGap=20;style.fanOpening=10;
+    fan=galleryLayout(GalleryView::Fan,40,0,0,1440,1000,0,false,&style);
+    for(const auto& c:fan)require(!c.hit(720,500),"Centre opening accepts clicks");
+    const float seam=15*3.14159265359F/180;
+    for(const auto& c:fan)require(!c.hit(720+300*std::sin(seam),500-300*std::cos(seam)),"Explicit gap accepts clicks");
+    std::cout<<"Layouts: identity, small libraries, perspective, Fan focus and shape hit-testing passed\n";
+  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+}
