@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=Papers
+Comment=Browse and apply wallpapers
+Exec=papers
+Icon=papers
+Terminal=false
+Categories=Utility;Graphics;
+Keywords=wallpaper;background;
+
+Actions=Layer;Settings;
+
+[Desktop Action Layer]
+Name=Open wallpaper selector
+Exec=papers --layer
+
+[Desktop Action Settings]
+Name=Configure wallpaper selector
+Exec=papers --settings

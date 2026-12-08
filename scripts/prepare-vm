@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+papers_destination="${1:-$HOME/dev/vms/exchange/papers-preview}"
+papers_package="$(nix build path:. --out-link result --print-out-paths)"
+nix develop path:. --command python3 scripts/prepare_vm.py "$papers_package" "$papers_destination"

@@ -1,0 +1,33 @@
+{ lib, stdenv, meson, ninja, pkg-config, wayland-scanner, wayland, wayland-protocols,
+  libglvnd, freetype, fontconfig, cairo, pango, harfbuzz, libxkbcommon, glib,
+  nlohmann_json, libwebp, stb, fetchFromGitHub, autoAddDriverRunpath, makeWrapper,
+  mpvpaper, ffmpeg-headless, hellwal, curl, wl-clipboard, xdg-utils }:
+stdenv.mkDerivation {
+  pname = "papers";
+  version = "0.1.0";
+  src = lib.cleanSourceWith {
+    src = ./..;
+    filter = path: type: lib.cleanSourceFilter path type
+      && !(lib.elem (baseNameOf path) [ "build" "result" ".git" "__pycache__" ]);
+  };
+  nativeBuildInputs = [ meson ninja pkg-config wayland-scanner autoAddDriverRunpath makeWrapper ];
+  buildInputs = [ wayland wayland-protocols libglvnd freetype fontconfig cairo pango
+    harfbuzz libxkbcommon glib nlohmann_json libwebp curl
+    (stb.overrideAttrs (_: {
+      version = "unstable-2025-10-26";
+      src = fetchFromGitHub {
+        owner = "nothings"; repo = "stb";
+        rev = "f1c79c02822848a9bed4315b12c8c8f3761e1296";
+        hash = "sha256-BlyXJtAI7WqXCTT3ylww8zoG0hBxaojJnQDvdQOXJPE=";
+      };
+    }))
+  ];
+  doCheck = true;
+  postFixup = ''
+    wrapProgram $out/bin/papers --prefix PATH : ${lib.makeBinPath [ mpvpaper ffmpeg-headless hellwal wl-clipboard xdg-utils ]}
+    wrapProgram $out/bin/papersd --prefix PATH : ${lib.makeBinPath [ mpvpaper ffmpeg-headless ]}
+    wrapProgram $out/bin/papersctl --prefix PATH : ${lib.makeBinPath [ ffmpeg-headless hellwal ]}
+  '';
+  meta = { description = "Native Wayland wallpaper browser"; license = lib.licenses.mit;
+    platforms = lib.platforms.linux; mainProgram = "papers"; };
+}
