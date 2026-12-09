@@ -3,7 +3,7 @@
   <header class="download-heading"><p class="eyebrow">Ballpaper development builds</p><h1>Your next desktop<br><em>starts here.</em></h1><p class="lead">Choose your Linux distribution. Download a package, install it, and bring your wallpaper collection to life.</p></header>
   <div class="download-status"><span class="download-tag">Development preview</span><p>Unsigned x86_64 snapshots, updated after all checks pass on main. Direct downloads—no GitHub sign-in needed.</p><a href="{{ site.Params.repository }}/releases/tag/development">Build details & source revision</a></div>
   <div class="download-grid">
-    {{ range site.Data.packages }}
+    {{ range hugo.Data.packages }}
     <article class="download-card">
       <span class="package-type">{{ .label }} · x86_64</span><h2>{{ .name }}</h2>
       <a class="button" href="{{ site.Params.repository }}/releases/download/development/{{ .asset }}" aria-label="Download Ballpaper for {{ .name }}">Download package <span aria-hidden="true">↓</span></a>
