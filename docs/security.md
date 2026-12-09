@@ -26,9 +26,11 @@ the original into your chosen library's `Wallhaven/` directory. A `.source.json`
 file records its source links. Remote artwork retains its original rights.
 Opening a source link uses your system browser.
 
-The documentation site has no analytics, third-party fonts or third-party scripts.
-Search runs in your browser using a static index. GitHub Pages serves the site
-and may process ordinary hosting request logs under its own policies.
+The documentation site loads an analytics script from `stats.barrulus.com`,
+configured for Ballpaper. That service receives analytics requests from your
+browser. Search itself runs locally using a static index. Fonts and all other
+site assets are served with the site. GitHub Pages may also process ordinary
+hosting request logs under its own policies.
 
 ## Build and publication safeguards
 

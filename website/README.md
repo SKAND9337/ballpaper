@@ -1,7 +1,8 @@
 # Ballpaper website
 
 Custom Hugo site for `https://ballpaper.dev`, deployed by GitHub Pages Actions.
-No npm, theme dependency, external fonts, analytics or application server.
+No npm, theme dependency, external fonts or application server. The owner's
+analytics script is loaded from `https://stats.barrulus.com/script.js`.
 
 ## Build and preview
 
@@ -30,7 +31,8 @@ is abstract CSS artwork, not a product screenshot.
 
 Search loads the static index on demand and runs locally. All guides, navigation
 and the home page work without JavaScript. Site assets are fingerprinted and
-self-hosted; a meta CSP restricts browser resource loading. GitHub Pages does not
+self-hosted except for the configured analytics script; a meta CSP allows that
+host for script loading and analytics requests. GitHub Pages does not
 provide configurable response headers, so the meta CSP cannot enforce
 `frame-ancestors` or replace server-level headers.
 

@@ -25,11 +25,19 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/ci/website.sh
+      # upload-pages-artifact v3 nests an unpinned upload-artifact@v4 action.
+      # Package its required artifact.tar directly to retain enforced SHA pins.
+      - name: Package Pages artifact
+        if: github.repository == 'weegulus/ballpaper' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: tar --dereference --hard-dereference --directory website/public --exclude=.git --exclude=.github -cf "$RUNNER_TEMP/artifact.tar" .
       - name: Upload Pages artifact
         if: github.repository == 'weegulus/ballpaper' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          path: website/public
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
 
   pages:
     name: Deploy website

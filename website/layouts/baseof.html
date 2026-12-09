@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="{{ .Description | default site.Params.description }}">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' https://stats.barrulus.com; connect-src 'self' https://stats.barrulus.com; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>{{ if not .IsHome }}{{ .Title }} · {{ end }}Ballpaper</title>
   <link rel="canonical" href="{{ .Permalink }}">
   <link rel="icon" href="{{ "ballpaper.svg" | relURL }}" type="image/svg+xml">
@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
   {{ $js := resources.Get "site.js" | minify | fingerprint }}
   <script src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}" defer></script>
+  <script defer src="https://stats.barrulus.com/script.js" data-website-id="3824d899-fa4c-4e4c-8177-15600411dc9b"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
