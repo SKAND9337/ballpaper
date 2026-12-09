@@ -15,17 +15,21 @@ public:
 precision highp float;
 attribute vec2 point;
 uniform vec2 surface_size, size;
+uniform float yaw, depth;
 uniform mat3 transform;
 varying vec2 local;
 void main() {
   local = point * size;
-  vec2 screen = (transform * vec3(local, 1.0)).xy / surface_size;
-  gl_Position = vec4(screen.x * 2.0 - 1.0, 1.0 - screen.y * 2.0, 0.0, 1.0);
+  vec2 plane=local-size*.5;
+  float perspective=1.0+(depth-sin(yaw)*plane.x)/max(1200.0,size.x);
+  plane.x*=cos(yaw);
+  vec2 screen = (transform * vec3(plane/perspective+size*.5, 1.0)).xy / surface_size;
+  gl_Position = vec4(vec2(screen.x * 2.0 - 1.0, 1.0 - screen.y * 2.0)*perspective, 0.0, perspective);
 })", R"(
 precision highp float;
 uniform sampler2D image;
 uniform vec2 size, image_size;
-uniform float slice_width, slope, radius, border_width, aa, opacity;
+uniform float slice_width, slope, radius, border_width, aa, opacity, flatten;
 uniform vec4 border_color;
 varying vec2 local;
 void main() {
@@ -46,7 +50,7 @@ void main() {
   float border_alpha = border_color.a * edge;
   vec3 rgb = border_color.rgb * border_alpha + fill.rgb * fill.a * (1.0 - border_alpha);
   float alpha = border_alpha + fill.a * (1.0 - border_alpha);
-  gl_FragColor = vec4(rgb, alpha) * coverage * opacity;
+  gl_FragColor = vec4(rgb, mix(alpha,1.0,flatten)) * coverage * opacity;
 })");
   }
 };
@@ -63,6 +67,8 @@ void SliceNode::draw(RenderBackend& backend, const CustomDrawContext& c) const {
   glUniform2f(location("image_size"), texture.width, texture.height);
   glUniformMatrix3fv(location("transform"), 1, GL_FALSE, c.transform.m.data());
   glUniform1f(location("slice_width"), sliceWidth); glUniform1f(location("slope"), slope);
+  glUniform1f(location("flatten"), flatten);
+  glUniform1f(location("yaw"), yaw);glUniform1f(location("depth"), depth);
   glUniform1f(location("radius"), style.radius); glUniform1f(location("border_width"), style.borderWidth);
   glUniform1f(location("aa"), 1 / std::max(c.pixelScaleX, 0.1F)); glUniform1f(location("opacity"), c.opacity);
   const auto color = rgbHex(std::stoul(style.borderColor.substr(1), nullptr, 16));

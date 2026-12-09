@@ -3,6 +3,50 @@
 #include <cmath>
 namespace ballpaper {
 namespace { constexpr float pi=3.14159265359F; }
+float departureExpansion(float progress) {
+  // Leave a readable beat for the surrounding cards to separate before zooming.
+  const float t=std::clamp((progress-.25F)/.75F,0.F,1.F);
+  return t*t*(3-2*t);
+}
+GalleryCard departingCard(const GalleryCard& source,GalleryView view,bool chosen,float progress,float width,float height) {
+  auto card=source;
+  const auto smooth=[](float t){t=std::clamp(t,0.F,1.F);return t*t*(3-2*t);};
+  const float t=std::clamp(progress,0.F,1.F);
+  if(chosen) {
+    // First isolate the selection, then carry its existing plane into the desktop.
+    const float move=departureExpansion(t),flatten=smooth((t-.55F)/.45F);
+    card.x=std::lerp(source.x,width/2,move);card.y=std::lerp(source.y,height/2,move);
+    card.width=std::lerp(source.width,width,move);card.height=std::lerp(source.height,height,move);
+    if(source.shape==1) {
+      card.slope=source.slope*(1-move);card.sliceWidth=std::lerp(source.sliceWidth,width,move);
+      card.width=card.sliceWidth+std::abs(card.slope)*card.height;
+    }
+    card.rotation=source.rotation*(1-move);card.yaw=source.yaw*(1-move);card.depth=source.depth*(1-move);
+    const float arc=t<1?std::sin(pi*move):0;
+    if(view==GalleryView::Hex)card.rotation+=2*pi*move;
+    if(view==GalleryView::Sandy)card.rotation+=.28F*arc;
+    if(view==GalleryView::Depth)card.yaw-=.18F*arc;
+    if(view==GalleryView::Collection)card.y-=height*.08F*arc;
+    card.radius=source.radius*(1-flatten);card.unfold=flatten;
+    card.alpha=std::lerp(source.alpha,1.F,smooth(t/.2F));
+    card.secondaryMix=source.secondaryMix*(1-smooth(t/.2F));
+  } else {
+    const float delay=std::fmod(static_cast<float>(source.index)*.137F,.06F);
+    const float leave=smooth((t-delay)/.38F);
+    card.alpha*=1-leave;
+    switch(view) {
+      case GalleryView::Hex:card.y+=height*leave*leave;card.rotation+=(source.index%2?1:-1)*leave*.8F;break;
+      case GalleryView::Wall:card.y+=height*.32F*leave;card.depth+=700*leave;break;
+      case GalleryView::Depth:card.depth+=1600*leave;card.x+=(source.x-width/2)*leave;break;
+      case GalleryView::Sandy:card.x+=(source.x-width/2)*leave;card.y+=(source.y-height/2)*leave;card.rotation+=leave;break;
+      case GalleryView::Hand:card.y+=height*.65F*leave;card.rotation+=(source.x<width/2?-1:1)*leave*.5F;break;
+      case GalleryView::Collection:card.x+=(source.x<width/2?-1:1)*width*.65F*leave;break;
+      case GalleryView::Fan:card.rotation+=(source.x<width/2?-1:1)*leave*.6F;card.y+=height*.35F*leave;break;
+      case GalleryView::Slices:break;
+    }
+  }
+  return card;
+}
 GalleryPoint GalleryCard::project(float u,float v) const {
   float px=(u-.5F)*width,py=(v-.5F)*height;
   const float focal=std::max(1200.F,width);

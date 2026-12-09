@@ -8,6 +8,24 @@ using namespace ballpaper;
 void require(bool value,const char* error){if(!value)throw std::runtime_error(error);}
 int main(){
   try {
+    for(auto view:{GalleryView::Slices,GalleryView::Depth,GalleryView::Hex,GalleryView::Fan}) {
+      auto cards=galleryLayout(view,12,0,0,1440,1000,14);
+      const auto source=cards.back();
+      for(const auto effect:departureEffects) {
+        const auto motion=departureMotion(effect,view);
+        if(effect=="default")require(motion==view,"Picker default ignores layout");
+        const auto start=departingCard(source,motion,true,0,1440,1000);
+        require(start.x==source.x && start.y==source.y && std::abs(start.width-source.width)<.01F && start.shape==source.shape,"Departure changed its starting card");
+        const auto end=departingCard(source,motion,true,1,1440,1000);
+        require(end.index==source.index && end.width==1440 && end.height==1000 && end.x==720 && end.y==500
+          && end.unfold==1 && end.yaw==0 && end.depth==0 && std::abs(std::sin(end.rotation))<.00001F,"Departure does not end at the wallpaper plane");
+        require(departingCard(source,motion,false,1,1440,1000).alpha==0,"Departure retained neighbours");
+        for(float t:{.1F,.5F,.9F}) {
+          const auto card=departingCard(source,motion,true,t,1440,1000);
+          for(float u:{0.F,.5F,1.F}){auto point=card.project(u,.5F);require(std::isfinite(point.x) && point.w>0,"Departure crossed the camera plane");}
+        }
+      }
+    }
     ScrollInput wheel;
     require(wheel.take(.25,0,10)==0 && wheel.take(.25,0,20)==0 && wheel.take(.5,0,30)==1,"Fractional wheel input lost");
     require(wheel.take(.75,0,40)==0 && wheel.take(-1,0,50)==-1,"Wheel reversal retained old residue");

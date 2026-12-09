@@ -25,6 +25,12 @@ BackgroundSurface::~BackgroundSurface() {
   if (layer) zwlr_layer_surface_v1_destroy(layer);
   destroySurface();
 }
+void BackgroundSurface::releaseInput() {
+  interactive=false;
+  if(layer)zwlr_layer_surface_v1_set_keyboard_interactivity(layer,ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+  setInputRegion({});
+  wl_surface_commit(m_surface);
+}
 bool BackgroundSurface::initialize() {
   auto* shell = m_connection.extension<BackgroundShell>().manager;
   if (!shell || !createWlSurface()) return false;
@@ -155,6 +161,11 @@ void Background::apply(const std::string& path, const std::string& fit, std::fun
     if (success) {
       if (present && player.animating()) presentTransition();
       else { ++presentationSerial; presentation.reset(); }
+      if (!present) {
+        // A picker owns the foreground animation. Commit the settled desktop
+        // before acknowledging it, even when its frame callback is occluded.
+        paint(); surface.renderNow();
+      }
     }
     completion(success);
   });

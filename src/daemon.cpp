@@ -170,7 +170,7 @@ private:
     Json assignment{{"picker",picker},{"path", path.string()}, {"mode", mode}, {"media", isVideo(path) ? "video" : "image"}};
     if (isVideo(path)) { assignment["paused"] = false; assignment["muted"] = true; assignment["volume"] = 50; }
     for (auto& [key, slot] : slots) if (target == "*" || target == key) {
-      try { apply(key, assignment); }
+      try { apply(key, assignment, request.value("present", true)); }
       catch (const std::exception& e) { slot.pending = nullptr; slot.error = e.what(); }
     }
     return {{"ok", true}, {"queued", true}, {"message", "Decoding; inspect status for completion"}};

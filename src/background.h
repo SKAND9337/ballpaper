@@ -21,6 +21,7 @@ public:
   BackgroundSurface(WaylandConnection& connection, wl_output* output, bool interactive = false, bool foreground = false);
   ~BackgroundSurface() override;
   bool initialize() override;
+  void releaseInput();
 private:
   wl_output* output;
   bool interactive;

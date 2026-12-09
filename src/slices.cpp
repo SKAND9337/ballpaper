@@ -5,6 +5,7 @@
 #include "background.h"
 #include "core/deferred_call.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <future>
 #include <iostream>
@@ -49,6 +50,7 @@ public:
   ~Slices() {
     gallery.changed = {};
     alive = false;
+    departurePlayer.clear();
     if (worker.valid()) worker.wait();
     runtime.connection.setKeyboardEventCallback({}); runtime.connection.setPointerEventCallback({});
     surface.setSceneRoot(nullptr); releasePanels();
@@ -110,6 +112,24 @@ private:
   float bandHeight = 0, bandTop = 0, slope = 0;
   int hoverZone = 99;
   bool pointerOnSlice = false;
+  enum class Departure { Idle, Loading, Moving, Installing, Revealing };
+  Departure departure=Departure::Idle;
+  TransitionPlayer departurePlayer{runtime.textures};
+  TransitionNode* settledNode=nullptr;
+  SliceNode* departingSlice=nullptr;
+  std::chrono::steady_clock::time_point departureStarted;
+  float departureElapsed=0,departureDuration=2200,revealDuration=900;
+  int fullscreenHold=300;
+  bool wallpaperInstalled=false;
+
+  void restorePicker() {
+    departure=Departure::Idle;busy=false;departureElapsed=0;wallpaperInstalled=false;
+    settledNode=nullptr;departingSlice=nullptr;root.setOpacity(1);gallery.cancelDeparture();
+    // Rebuild from the retained thumbnail cache, including any unreadable
+    // neighbours whose removal was deferred while the selection was departing.
+    releasePanels();
+    departurePlayer.clear();rebuild();
+  }
 
   wl_output* findOutput() {
     if (target.empty()) return nullptr; // Compositor chooses the active output.
@@ -127,6 +147,11 @@ private:
     return order[(index % count + count) % count];
   }
   void rebuild() {
+    if(departure==Departure::Moving){restorePicker();return;}
+    if(departure==Departure::Installing || departure==Departure::Revealing) {
+      root.setSize(surface.width(),surface.height());
+      settledNode->setSize(surface.width(),surface.height());surface.requestRedraw();return;
+    }
     if (order.empty()) { running = false; std::cerr << "ballpaper: No decodable wallpapers in this folder\n"; return; }
     root.setSize(surface.width(), surface.height());
     const auto& style=config.layouts[static_cast<int>(gallery.view)];
@@ -183,7 +208,7 @@ private:
         } else {
           const auto failed = stable->item;
           DeferredCall::callLater([this, failed] {
-            if (!alive || !sliceView() || std::find(order.begin(), order.end(), failed) == order.end()) return;
+            if (!alive || busy || !sliceView() || std::find(order.begin(), order.end(), failed) == order.end()) return;
             std::cerr << "ballpaper: Skipping unreadable wallpaper: " << items[failed].path << '\n';
             std::erase(order, failed);
             releasePanels();
@@ -230,6 +255,51 @@ private:
     surface.requestRedraw();
   }
   void animate(float elapsed) {
+    if(departure!=Departure::Idle) {
+      if(departure==Departure::Moving) {
+        // Surface deltas can include the time spent idle before the click.
+        // Anchor this one-shot animation to activation, not the last picker frame.
+        departureElapsed=std::chrono::duration<float,std::milli>(std::chrono::steady_clock::now()-departureStarted).count();
+        const float t=std::min(1.F,departureElapsed/departureDuration);
+        if(sliceView()) {
+          const auto effect=departureMotion(config.layouts[0].departureEffect,GalleryView::Slices);
+          for(auto& panel:panels) {
+            GalleryCard source;source.index=panel->item;source.x=panel->center;source.y=bandTop+bandHeight/2;
+            source.width=panel->width+std::abs(slope)*bandHeight;source.height=bandHeight;
+            source.shape=1;source.slope=slope;source.sliceWidth=panel->width;source.radius=config.radius;
+            const auto card=departingCard(source,effect,panel->node==departingSlice,t,surface.width(),surface.height());
+            auto& node=*panel->node;
+            node.setPosition(card.x-card.width/2,card.y-card.height/2);node.setSize(card.width,card.height);
+            node.setRotation(card.rotation);node.setOpacity(card.alpha);node.yaw=card.yaw;node.depth=card.depth;
+            node.slope=card.slope;node.sliceWidth=card.sliceWidth;node.style.radius=card.radius;
+            node.style.borderWidth=config.borderWidth*(1-card.unfold);node.flatten=card.unfold;node.markPaintDirty();
+          }
+        } else gallery.setDepartureProgress(t);
+        if(t>=1) {
+          // Keep a full-resolution foreground copy until the service confirms
+          // the identical image is committed underneath the windows.
+          for(auto& panel:panels)panel->node->setVisible(false);
+          if(galleryNode)galleryNode->setVisible(false);
+          auto node=std::make_unique<TransitionNode>();settledNode=node.get();
+          departurePlayer.paint(*node);node->opaqueStage=true;node->setSize(surface.width(),surface.height());root.addChild(std::move(node));
+          departure=Departure::Installing;departureStarted=std::chrono::steady_clock::now();wallpaperInstalled=false;submitWallpaper(false);
+        }
+        surface.requestRedraw();surface.requestFrameTick();
+      } else if(departure==Departure::Installing) {
+        if(!wallpaperInstalled)return;
+        // Let the fullscreen image register before bringing the windows back.
+        if(std::chrono::steady_clock::now()-departureStarted>=std::chrono::milliseconds(fullscreenHold)) {
+          departure=Departure::Revealing;departureStarted=std::chrono::steady_clock::now();surface.releaseInput();
+        }
+        surface.requestRedraw();surface.requestFrameTick();
+      } else if(departure==Departure::Revealing) {
+        departureElapsed=std::chrono::duration<float,std::milli>(std::chrono::steady_clock::now()-departureStarted).count();
+        const float t=std::min(1.F,departureElapsed/revealDuration);
+        root.setOpacity(1-t*t*(3-2*t));surface.requestRedraw();
+        if(t>=1)running=false;else surface.requestFrameTick();
+      }
+      return;
+    }
     if(!sliceView()) {
       if(gallery.advance(elapsed)) {galleryNode->markPaintDirty();surface.requestRedraw();}
       if(gallery.moving())surface.requestFrameTick();
@@ -284,19 +354,48 @@ private:
   void activate() {
     if (busy || order.empty()) return;
     if (target.empty()) { std::cerr << "ballpaper: Waiting for the layer's display to be identified\n"; return; }
-    const auto path = items[selected].path;
-    const auto output = target;
     busy = true;
-    worker = std::async(std::launch::async, [this, path, output, picker=config.view] {
+    if(isVideo(items[selected].path)){submitWallpaper(true);return;}
+    departure=Departure::Loading;
+    TransitionConfig settings;
+    try {settings=loadTransitionConfig();}catch(const std::exception& e){std::cerr<<"ballpaper: "<<e.what()<<'\n';}
+    const auto& style=config.layouts[static_cast<int>(gallery.view)];
+    departureDuration=style.departureDuration;fullscreenHold=style.fullscreenHold;
+    revealDuration=settings.revealDuration;
+    settings.effect="instant";
+    departurePlayer.load(items[selected].path,"cover",settings,0,[this](bool success) {
+      if(!success){std::cerr<<"ballpaper: Could not decode selected wallpaper\n";restorePicker();return;}
+      TransitionNode full;departurePlayer.paint(full);
+      if(sliceView()) {
+        // Capture the visible instance nearest the focus, including an in-flight carousel.
+        Panel* chosen=nullptr;
+        for(auto& panel:panels)if(panel->item==selected && panel->loaded &&
+          (!chosen || std::abs(panel->center-surface.width()/2.F)<std::abs(chosen->center-surface.width()/2.F)))chosen=panel.get();
+        if(!chosen){restorePicker();return;}
+        departingSlice=chosen->node;
+        departingSlice->texture=full.current;
+        auto node=root.removeChild(departingSlice);root.addChild(std::move(node));
+      } else {
+        if(!gallery.beginDeparture(bandTop,surface.height(),full.current)){restorePicker();return;}
+        galleryNode->setPosition(0,0);galleryNode->setSize(surface.width(),surface.height());
+      }
+      departureElapsed=0;departureStarted=std::chrono::steady_clock::now();departure=Departure::Moving;surface.requestFrameTick();surface.requestRedraw();
+    });
+  }
+  void submitWallpaper(bool present) {
+    const auto path=items[selected].path;
+    const auto output=target;
+    worker = std::async(std::launch::async, [this, path, output, picker=config.view, present] {
       std::string error;
-      try { applyWallpaper(path, output, alive,picker); }
+      try { applyWallpaper(path, output, alive,picker,present); }
       catch (const std::exception& e) { error = e.what(); }
       if (!alive) return;
-      DeferredCall::callLater([this, error] {
+      DeferredCall::callLater([this, error, present] {
         if (!alive) return;
-        busy = false;
-        if (error.empty()) running = false;
-        else std::cerr << "ballpaper: " << error << '\n';
+        if (error.empty()) {
+          if(present){busy=false;running=false;}
+          else {wallpaperInstalled=true;surface.requestFrameTick();}
+        } else {std::cerr << "ballpaper: " << error << '\n';restorePicker();}
       });
     });
   }
@@ -321,7 +420,12 @@ private:
       }
       return;
     }
-    if (event.sym == XKB_KEY_Escape) { running = false; return; }
+    if (event.sym == XKB_KEY_Escape) {
+      if(departure==Departure::Loading || departure==Departure::Moving){restorePicker();return;}
+      if(!busy)running=false;
+      return;
+    }
+    if(busy)return;
     if (event.sym == XKB_KEY_Return || event.sym == XKB_KEY_KP_Enter) { activate(); return; }
     if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_8){switchView(static_cast<GalleryView>(event.sym-XKB_KEY_1));return;}
     if(event.sym==XKB_KEY_g || event.sym==XKB_KEY_Tab){switchView(static_cast<GalleryView>((static_cast<int>(gallery.view)+1)%galleryIds.size()));return;}
@@ -352,6 +456,7 @@ private:
   }
   void pointer(const PointerEvent& event) {
     if (event.surface != surface.wlSurface()) return;
+    if(busy)return;
     if(!sliceView()) {
       if(event.type==PointerEvent::Type::Enter)pointerSerial=event.serial;
       if(event.type==PointerEvent::Type::Leave){hoverX=hoverY=-1000;gallery.setHover({});return;}

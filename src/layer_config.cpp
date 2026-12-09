@@ -20,6 +20,8 @@ void validateLayerConfig(const LayerConfig& c) {
   range(c.radius, 0, 80, "corner_radius"); range(c.borderWidth, 0, 12, "border_width");
   for(std::size_t i=0;i<c.layouts.size();++i) {
     const auto& s=c.layouts[i];
+    if(std::ranges::find(departureEffects,s.departureEffect)==departureEffects.end())throw std::runtime_error("Unknown layer departure effect");
+    range(s.departureDuration,500,10000,"departure duration");range(s.fullscreenHold,0,3000,"fullscreen hold");
     if(s.transition!="global")validateTransitionConfig({s.transition,s.transitionDirection,s.transitionDuration,3000});
     range(s.height,10,100,"layout height");range(s.position,0,100,"layout position");
     range(s.cardWidth,10,90,"card width");range(s.cardHeight,10,i==7?250:100,"card height");
@@ -37,12 +39,17 @@ void validateLayerConfig(const LayerConfig& c) {
   if (std::ranges::find(galleryIds, c.view) == galleryIds.end()) throw std::runtime_error("Unknown layer layout: " + c.view);
 }
 LayerConfig loadLayerConfig() {
+  LayerConfig c;
+  // Older profiles borrowed the app effect's duration. Preserve that pacing
+  // until a departure duration is explicitly saved for this picker.
+  int legacyGlobalDuration=300;
+  try {legacyGlobalDuration=loadTransitionConfig().duration;}catch(const std::exception&){}
+  for(auto& style:c.layouts)style.departureDuration=std::max(style.departureDuration,legacyGlobalDuration);
   const auto path = layerConfigPath();
-  if (!fs::exists(path)) return {};
+  if (!fs::exists(path)) return c;
   if (fs::file_size(path) > 65536) throw std::runtime_error("Layer settings file is too large");
   std::ifstream input(path); const auto json = Json::parse(input);
   if (json.value("version", 1) != 1) throw std::runtime_error("Unsupported layer settings version");
-  LayerConfig c;
   c.height = json.value("height_percent", c.height); c.position = json.value("position_percent", c.position);
   c.gap = json.value("gap", c.gap); c.angle = json.value("angle", c.angle);
   c.radius = json.value("corner_radius", c.radius); c.borderWidth = json.value("border_width", c.borderWidth);
@@ -62,6 +69,10 @@ LayerConfig loadLayerConfig() {
     s.fanSpread=j.value("fan_spread_degrees",s.fanSpread);s.fanGap=j.value("fan_gap_px",s.fanGap);
     s.fanOpening=j.value("fan_opening_percent",s.fanOpening);s.fanCount=j.value("fan_wallpaper_count",s.fanCount);
     s.transition=j.value("transition",s.transition);s.transitionDirection=j.value("transition_direction",s.transitionDirection);s.transitionDuration=j.value("transition_duration_ms",s.transitionDuration);
+    s.departureEffect=j.value("departure_effect",s.departureEffect);
+    const auto defaultDuration=defaultLayoutStyle(static_cast<GalleryView>(i)).departureDuration;
+    s.departureDuration=j.value("departure_duration_ms",std::max(defaultDuration,s.transition=="global"?legacyGlobalDuration:s.transitionDuration));
+    s.fullscreenHold=j.value("fullscreen_hold_ms",s.fullscreenHold);
   }
   validateLayerConfig(c); return c;
 }
@@ -77,7 +88,8 @@ void saveLayerConfig(const LayerConfig& c) {
       {"columns",s.columns},{"rows",s.rows},{"edge",s.edge},
       {"focus_x_percent",s.fanX},{"focus_y_percent",s.fanY},{"fan_spread_degrees",s.fanSpread},
       {"fan_gap_px",s.fanGap},{"fan_opening_percent",s.fanOpening},{"fan_wallpaper_count",s.fanCount},{"transition",s.transition},
-      {"transition_direction",s.transitionDirection},{"transition_duration_ms",s.transitionDuration}};
+      {"transition_direction",s.transitionDirection},{"transition_duration_ms",s.transitionDuration},
+      {"departure_effect",s.departureEffect},{"departure_duration_ms",s.departureDuration},{"fullscreen_hold_ms",s.fullscreenHold}};
   }
   writeState(layerConfigPath(), {{"version", 1}, {"height_percent", c.height}, {"position_percent", c.position},
     {"gap", c.gap}, {"angle", c.angle}, {"corner_radius", c.radius}, {"border_width", c.borderWidth},

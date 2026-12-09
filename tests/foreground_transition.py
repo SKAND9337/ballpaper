@@ -112,13 +112,13 @@ try:
     time.sleep(1.6);assert near(pixel(frame()),blue),'Failed replacement left an overlay'
     configure();apply(paths[0]);time.sleep(.15);configure('instant');apply(paths[2])
     time.sleep(.4);assert near(pixel(frame()),blue),'Instant interruption left an overlay'
-    # Selector application should close the selector while the effect is visible.
+    # Selector application owns its departure and closes after revealing windows.
     configure(duration=1000)
     app=start([str(BIN/'ballpaper'),'--layer','--view','fan','--directory',str(LIBRARY)],env,'selector')
     time.sleep(.7);keys('-k','Return')
     wait_for(lambda:app.poll() is not None,'Selector failed to close')
     rows=sample(1.6)
-    assert any(c[0]>50 and c[2]>65 and c[1]<110 for _,c in rows),'Selector hid the effect'
+    assert all(near(c,red) for _,c in rows),'Selector replayed an old-to-new effect after closing'
     assert near(rows[-1][1],red),'Selector did not settle to its wallpaper'
     assert daemon.poll() is None,'Daemon crashed'
     print(json.dumps({'result':'passed','artifacts':str(ARTIFACTS)},indent=2),flush=True)

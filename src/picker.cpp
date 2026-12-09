@@ -61,7 +61,7 @@ int spawn(const std::vector<std::string>& args, bool detached = false) {
   return pid;
 }
 Json applyWallpaper(const std::string& path, const std::string& output, const std::string& mode,
-                    const std::atomic_bool& alive, const std::string& picker = {}) {
+                    const std::atomic_bool& alive, const std::string& picker = {}, bool present = true) {
   try { request({{"command", "status"}}); }
   catch (...) {
     auto daemon = fs::read_symlink("/proc/self/exe").parent_path() / "ballpaperd";
@@ -74,7 +74,7 @@ Json applyWallpaper(const std::string& path, const std::string& output, const st
     }
     if (!ready) throw std::runtime_error("Could not start ballpaperd; run it in a terminal for diagnostics");
   }
-  const auto queued = request({{"command", "apply"}, {"path", path}, {"output", output}, {"mode", mode}, {"picker",picker}});
+  const auto queued = request({{"command", "apply"}, {"path", path}, {"output", output}, {"mode", mode}, {"picker",picker}, {"present",present}});
   if (!queued.value("ok", false)) throw std::runtime_error(queued.value("error", "Apply failed"));
   for (int i = 0; i < 300; ++i) {
     if (!alive) throw std::runtime_error("Cancelled");
@@ -840,19 +840,19 @@ private:
     }
   }
   void renderWindowReveal(float left, float area, float w, float h) {
-    text(*root, left, 123, "Desktop timing · used by every picker", 12, muted, area);
+    text(*root, left, 123, "Wallpaper effects and window fade timing", 12, muted, area);
     button(left, 150, 180, "← Effect preview", [this] { closeWindowReveal(); });
     text(*root, left, 207, "Reveal starts", 14, ink, area - 220);
     button(w - 228, 196, 34, "−", [this] { adjustRevealStart(-5); });
     text(*root, w - 184, 207, std::to_string(transition.revealStart) + "%", 14, ink, 110);
     button(w - 64, 196, 34, "+", [this] { adjustRevealStart(5); });
-    text(*root, left, 247, "0%: effect starts · 100%: effect finishes", 12, muted, area);
+    text(*root, left, 247, "Old-to-new effect: 0% starts · 100% finishes", 12, muted, area);
     text(*root, left, 299, "Fade duration", 14, ink, area - 220);
     button(w - 228, 288, 34, "−", [this] { adjustRevealDuration(-100); });
     text(*root, w - 184, 299, std::to_string(transition.revealDuration) + " ms", 14, ink, 110);
     button(w - 64, 288, 34, "+", [this] { adjustRevealDuration(100); });
     text(*root, left, 339, "Longer fades bring your windows back more gently.", 12, muted, area);
-    text(*root, left, 367, "Earlier starts overlap the wallpaper effect.", 12, muted, area);
+    text(*root, left, 367, "Layer pickers begin fading after expanding to fullscreen.", 12, muted, area);
     text(*root, left, 401, "↑ ↓ start · ← → duration · Ctrl+S saves", 11, muted, area);
     text(*root, left, h - 96, effectsStatus, 12, muted, area);
     button(left, h - 60, 92, "Reset", [this] {
@@ -967,7 +967,7 @@ private:
       editingBorder=true;hexDraft=selectorBorderColor();replaceHex=true;
     }});
     const auto effect=std::ranges::find(transitionEffects,s.transition);
-    rows.push_back({"Default transition",effect==transitionEffects.end()?"Global setting":std::string(transitionLabels[effect-transitionEffects.begin()]),false,[p=&s](int d){
+    rows.push_back({"App transition",effect==transitionEffects.end()?"Global setting":std::string(transitionLabels[effect-transitionEffects.begin()]),false,[p=&s](int d){
       const auto it=std::ranges::find(transitionEffects,p->transition);
       int index=it==transitionEffects.end()?0:1+(it-transitionEffects.begin());index=(index+d+31)%31;
       p->transition=index?transitionEffects[index-1]:"global";
@@ -983,6 +983,13 @@ private:
           else p->transitionDirection=transitionDirections[(std::ranges::find(transitionDirections,p->transitionDirection)-transitionDirections.begin()+d+4)%4];
         }});
     }
+    rows.push_back({"Departure effect",std::string(departureLabels[std::ranges::find(departureEffects,s.departureEffect)-departureEffects.begin()]),false,[p=&s](int d){
+      const int count=departureEffects.size();
+      const int index=std::ranges::find(departureEffects,p->departureEffect)-departureEffects.begin();
+      p->departureEffect=departureEffects[(index+d+count)%count];
+    }});
+    rows.push_back({"Departure duration",std::to_string(s.departureDuration)+" ms",false,[p=&s.departureDuration](int d){*p=std::clamp(*p+d*100,500,10000);}});
+    rows.push_back({"Fullscreen hold",std::to_string(s.fullscreenHold)+" ms",false,[p=&s.fullscreenHold](int d){*p=std::clamp(*p+d*100,0,3000);}});
     return rows;
   }
   void adjustLayerSetting(int row,int direction) {
@@ -1038,6 +1045,7 @@ private:
       }
     }
     text(*root,left,h-132,"1–8/G layout · "+std::to_string(first+1)+"–"+std::to_string(std::min(first+count,static_cast<int>(rows.size())))+" of "+std::to_string(rows.size()),11,muted,area-110);
+    text(*root,left,h-108,"Departure controls affect layers; App transition affects the library.",11,muted,area);
     button(w-114,h-144,38,"↑",[this,count]{settingsRow=std::max(0,settingsRow-count);invalidate();});
     button(w-68,h-144,38,"↓",[this,count]{settingsRow=std::min(static_cast<int>(selectorRows().size())-1,settingsRow+count);invalidate();});
     text(*root,left,h-82,settingsStatus,12,muted,area);
@@ -1294,8 +1302,8 @@ int main(int argc, char** argv) {
     if (int(layer) + int(settings) + int(appearanceSettings) + int(effectSettings) > 1)
       throw std::runtime_error("Choose --layer, --settings, --appearance or --effects");
     if (layer) {
-      const auto next = ballpaper::runSlices(directory, output, [](const auto& path, const auto& target, const auto& alive, const auto& picker) {
-        ballpaper::applyWallpaper(path, target, "cover", alive,picker);
+      const auto next = ballpaper::runSlices(directory, output, [](const auto& path, const auto& target, const auto& alive, const auto& picker, bool present) {
+        ballpaper::applyWallpaper(path, target, "cover", alive,picker,present);
       }, view, &view);
       if (next == ballpaper::SelectorExit::Closed) return 0;
       // Release the exclusive layer before restarting in window mode. Native asset/renderer

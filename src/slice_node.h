@@ -8,6 +8,8 @@ public:
   TextureHandle texture;
   LayerConfig style;
   float sliceWidth = 0, slope = 0;
+  float flatten = 0;
+  float yaw = 0, depth = 0;
   void draw(RenderBackend& backend, const CustomDrawContext& context) const override;
 };
 }

@@ -35,6 +35,9 @@ public:
   int columns() const {return galleryColumns(view,width,style?&*style:nullptr,items.size());}
   int capacity() const {return galleryCapacity(view,width,height,style?&*style:nullptr,items.size());}
   bool ready() const;
+  bool beginDeparture(float top, float screenHeight, TextureHandle texture);
+  void setDepartureProgress(float progress);
+  void cancelDeparture();
   std::function<void()> changed;
 private:
   struct Asset {
@@ -54,6 +57,10 @@ private:
   std::size_t selected=0;
   std::optional<std::size_t> hovered;
   float width=1,height=1,angle=0;
+  std::vector<GalleryCard> departureCards;
+  std::size_t departureSelection=0;
+  float departureProgress=0,departureTop=0,departureHeight=0;
+  TextureHandle departureTexture;
   void ensureSelectionVisible(bool animate);
   double maxScroll() const;
   void release();

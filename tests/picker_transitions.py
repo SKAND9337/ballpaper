@@ -51,26 +51,27 @@ try:
         profile=json.loads(config.read_text())['layouts'][view]
         assert profile['transition']==effects[i],(view,profile)
         shot('transition-'+view)
-    # Wall's Wipe should be easy to see, regardless of the global Instant setting.
+    # App transition settings remain independent of Wall's layer departure.
     keys('-k','3',*sum((['-k','Down'] for _ in range(9)),[]),*sum((['-k','Right'] for _ in range(7)),[]),'-M','ctrl','s','-m','ctrl')
     assert json.loads(config.read_text())['layouts']['wall']['transition_duration_ms']==1000
     keys('-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'Settings did not close')
     assert global_effect.read_bytes()==original_global,'Picker settings changed the global transition'
     ctl('apply',LIBRARY/'00-wallpaper.png','--output',output);wait_for(lambda:current()==str(LIBRARY/'00-wallpaper.png'),'Baseline failed');time.sleep(.3)
     app=start([str(BIN/'ballpaper'),'--layer','--view','wall','--output',output],env,'wall-apply');time.sleep(.7)
-    keys('-k','Right','-k','Return');wait_for(lambda:app.poll() is not None,'Applying layer did not close')
+    keys('-k','Right','-k','Return')
     samples=[];begin=time.monotonic()
     while time.monotonic()-begin<1.2:
         data=sp.check_output(['grim','-o',output,'-t','ppm','-'],env=env).split(b'\n',3)[3]
         samples.append([tuple(data[(500*1440+x)*3:(500*1440+x)*3+3]) for x in (144,720,1296)])
-    assert any(colors[0] in row and colors[1] in row for row in samples),'Picker Wipe was not used on desktop'
+    assert any(colors[0] in row and colors[1] in row for row in samples),'Selected card did not expand over the desktop'
+    wait_for(lambda:app.poll() is not None,'Applying layer did not close after its reveal')
     assert ctl('status')['outputs'][0]['current']['picker']=='wall'
     assert global_effect.read_bytes()==original_global,'Applying mutated global transition settings'
     app=start([str(BIN/'ballpaper'),'--view','hex'],env,'main-apply');time.sleep(.7);keys('-k','Return')
     wait_for(lambda:ctl('status')['outputs'][0]['current'].get('picker')=='hex','Main picker did not send its own transition choice')
     keys('-k','Escape');wait_for(lambda:app.poll() is not None,'Main picker did not close')
-    # Studio shaders are compiled lazily. A configured effect must work both when
-    # applied from the layer and when the service restores its saved assignment.
+    # Saved Studio choices must not replace a layer's card departure, and must
+    # remain valid when the service restores its saved assignment.
     def desktop_blue():
         data=sp.check_output(['grim','-o',output,'-t','ppm','-'],env=env).split(b'\n',3)[3]
         return tuple(data[(500*1440+720)*3:(500*1440+720)*3+3])==colors[1]

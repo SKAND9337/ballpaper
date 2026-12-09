@@ -52,6 +52,30 @@ int main() {
     require(transitions.layouts[0].transition=="wipe" && transitions.layouts[0].transitionDirection=="up"
       && transitions.layouts[0].transitionDuration==900 && transitions.layouts[2].transition=="instant"
       && transitions.layouts[3].transition=="global","Picker transitions did not stay independent");
+    for(std::size_t i=0;i<c.layouts.size();++i) {
+      auto& style=c.layouts[i];style.departureEffect=departureEffects[i+1];
+      style.departureDuration=500+static_cast<int>(i)*300;style.fullscreenHold=static_cast<int>(i)*100;
+    }
+    saveLayerConfig(c);const auto departures=loadLayerConfig();
+    for(std::size_t i=0;i<c.layouts.size();++i)require(
+      departures.layouts[i].departureEffect==c.layouts[i].departureEffect
+      && departures.layouts[i].departureDuration==c.layouts[i].departureDuration
+      && departures.layouts[i].fullscreenHold==c.layouts[i].fullscreenHold,"Departure settings did not round trip independently");
+    require(departures.layouts[0].transition=="wipe" && departures.layouts[0].transitionDuration==900,"Departure changed app transition");
+    auto old=Json::parse(std::ifstream(layerConfigPath()));
+    for(const auto* view:{"depth","hand"})for(const auto* key:{"departure_effect","departure_duration_ms","fullscreen_hold_ms"})old["layouts"][view].erase(key);
+    old["layouts"]["hand"]["transition"]="sunlit-arcade";old["layouts"]["hand"]["transition_duration_ms"]=3400;
+    writeState(layerConfigPath().parent_path()/"transitions.json",{{"version",1},{"duration_ms",4500}});
+    writeState(layerConfigPath(),old);const auto paced=loadLayerConfig();
+    require(paced.layouts[1].departureDuration==4500 && paced.layouts[5].departureDuration==3400
+      && paced.layouts[1].departureEffect=="default" && paced.layouts[5].fullscreenHold==300,"Legacy departure pacing lost");
+    require(paced.layouts[0].departureDuration==500 && paced.layouts[0].fullscreenHold==0,"Explicit duration was clamped to an old effect");
+    fs::remove(layerConfigPath().parent_path()/"transitions.json");
+    auto rejectDeparture=[&](const LayerConfig& value){bool rejected=false;try{saveLayerConfig(value);}catch(...){rejected=true;}require(rejected,"Invalid departure accepted");};
+    auto invalid=c;invalid.layouts[0].departureEffect="unknown";rejectDeparture(invalid);
+    for(int duration:{0,499,10001}){invalid=c;invalid.layouts[0].departureDuration=duration;rejectDeparture(invalid);}
+    for(int hold:{-1,3001}){invalid=c;invalid.layouts[0].fullscreenHold=hold;rejectDeparture(invalid);}
+    saveLayerConfig(c);
     bool badView = false; c.view="unknown";
     try { saveLayerConfig(c); } catch (...) { badView=true; }
     require(badView && loadLayerConfig().view=="hand", "Invalid layout replaced saved settings");

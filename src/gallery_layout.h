@@ -16,9 +16,12 @@ struct GalleryCard {
   float radialInner=0,radialOuter=0,radialCenter=0,radialMin=0,radialMax=0,radialGap=0;
   std::optional<std::size_t> secondaryIndex;
   float secondaryMix=0;
+  float unfold=0; // Morph the picker mask into a fullscreen rectangle.
   GalleryPoint project(float u,float v) const;
   std::optional<std::array<float,2>> hit(float px,float py) const;
 };
+float departureExpansion(float progress);
+GalleryCard departingCard(const GalleryCard&, GalleryView, bool chosen, float progress, float width, float height);
 int galleryColumns(GalleryView view,float width,const LayoutStyle* style=nullptr,std::size_t count=0);
 int galleryCapacity(GalleryView view,float width,float height,const LayoutStyle* style=nullptr,std::size_t count=0);
 std::vector<GalleryCard> galleryLayout(GalleryView view,std::size_t count,std::size_t selected,double position,

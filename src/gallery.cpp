@@ -3,6 +3,7 @@
 #include "render/core/shader_program.h"
 #include <set>
 #include <algorithm>
+#include <cmath>
 #include <cairo.h>
 #include <pango/pangocairo.h>
 namespace ballpaper {
@@ -34,7 +35,8 @@ uniform float secondary_mix;
 uniform vec2 image_size,card_size,canvas_size,origin,pixel_scale,surface_size;
 uniform float opacity,ready,failed,chosen,hovered,video,slope,slice_width;
 uniform int shape;
-uniform float chrome,corner_radius,border_width;
+uniform float chrome,corner_radius,border_width,unfold;
+uniform vec2 vertical_clip;
 uniform vec2 ring_size;
 uniform vec3 radial_size;
 uniform vec3 radial_angles;
@@ -45,7 +47,7 @@ float box(vec2 p,vec2 halfsize,float r){vec2 q=abs(p)-halfsize+r;return length(m
 float segment(vec2 p,vec2 a,vec2 b){vec2 v=b-a;return length(p-a-v*clamp(dot(p-a,v)/dot(v,v),0.0,1.0));}
 void main(){
   vec2 screen=vec2(gl_FragCoord.x/pixel_scale.x,surface_size.y-gl_FragCoord.y/pixel_scale.y)-origin;
-  if(min(screen.x,screen.y)<0.0 || screen.x>canvas_size.x || screen.y>canvas_size.y)discard;
+  if(screen.x<0.0 || screen.x>canvas_size.x || screen.y<vertical_clip.x || screen.y>vertical_clip.y)discard;
   vec3 gold=vec3(.918,.773,.608);
   if(shape==3){
     vec2 cell=floor(uv*canvas_size/2.5);
@@ -75,6 +77,7 @@ void main(){
     side+=radial_angles.z>0.0?radial_angles.z*.5:-aa*.75;
     distance=max(max(radial_size.x-r,r-radial_size.y),side);
   }
+  distance=mix(distance,box(p,card_size*.5,0.0),unfold);
   float coverage=clamp(.5-distance/aa,0.0,1.0);
   float shadow=shape==5?0.0:exp(-max(distance,0.0)/5.0)*.32;
   if(distance>18.0)discard;
@@ -96,10 +99,10 @@ void main(){
   float border=1.0-smoothstep(chosen>.5?2.5:1.0,chosen>.5?3.5:2.0,-distance);
   color=mix(color,failed>.5?vec3(.84,.36,.34):chosen>.5?gold:vec3(.60,.64,.70),border*(chosen>.5?.95:.45));
   if(chrome<.5){
-    color=ready>.5?source.rgb:color;
+    color=ready>.5?source.rgb*mix(1.0,source.a,unfold):color;
     float rim=border_width>0.0?1.0-smoothstep(border_width,border_width+aa,-distance):0.0;
-    color=mix(color,border_color,rim);
-    if(shape==5 && hovered>.5)color=mix(color,gold,(1.0-smoothstep(1.0,2.0,-distance))*.85);
+    color=mix(color,border_color,rim*(1.0-unfold));
+    if(shape==5 && hovered>.5)color=mix(color,gold,(1.0-smoothstep(1.0,2.0,-distance))*.85*(1.0-unfold));
   }
   // Type badge, selection mark and video play indicator live inside the card mask.
   vec2 pixel=uv*card_size;
@@ -282,11 +285,35 @@ std::size_t Gallery::stopRepeating(){if(grid()) {
   selected=std::clamp(static_cast<int>(selected),first,std::min(static_cast<int>(items.size())-1,first+capacity()-1));
   target=selected;motion={static_cast<double>(selected),0};return selected;
 }target=motion.stopRepeating();auto count=static_cast<long long>(items.size());selected=count?((target%count+count)%count):0;return selected;}
+bool Gallery::beginDeparture(float top,float screenHeight,TextureHandle texture) {
+  auto cards=layout();
+  auto chosen=std::find_if(cards.rbegin(),cards.rend(),[this](const auto& c){return c.index==selected;});
+  if(chosen==cards.rend()) {
+    // Fan hit testing can select the visible fallback of an unreadable sector.
+    chosen=std::find_if(cards.rbegin(),cards.rend(),[this](const auto& c){
+      const auto primary=assets.find(c.index);
+      return c.secondaryIndex==selected && (primary==assets.end() || !primary->second->texture.valid());
+    });
+    if(chosen!=cards.rend()){chosen->index=selected;chosen->secondaryIndex.reset();chosen->secondaryMix=0;}
+  }
+  if(chosen==cards.rend())return false;
+  departureSelection=cards.rend()-chosen-1;
+  for(auto& card:cards)card.y+=top;
+  departureCards=std::move(cards);departureTop=top;departureHeight=screenHeight;
+  departureProgress=0;departureTexture=texture;
+  return true;
+}
+void Gallery::setDepartureProgress(float progress){departureProgress=progress;if(changed)changed();}
+void Gallery::cancelDeparture(){departureCards.clear();departureTexture={};if(changed)changed();}
 void Gallery::draw(RenderBackend& backend,const CustomDrawContext& c)const{
   auto& program=backend.extension<GalleryProgram>();program.initialize();auto id=program.shader.id();
   auto loc=[id](const char* name){return glGetUniformLocation(id,name);};
   backend.setBlendMode(RenderBlendMode::PremultipliedAlpha);glUseProgram(id);
   glUniform2f(loc("surface_size"),c.surfaceWidth,c.surfaceHeight);glUniform2f(loc("canvas_size"),width,height);
+  const bool departing=!departureCards.empty();
+  const float opening=departureProgress*departureProgress*(3-2*departureProgress);
+  glUniform2f(loc("vertical_clip"),departing?departureTop*(1-opening):0,
+    departing?std::lerp(departureTop+height,departureHeight,opening):height);
   glUniform2f(loc("pixel_scale"),c.pixelScaleX,c.pixelScaleY);glUniform2f(loc("origin"),c.transform.m[6],c.transform.m[7]);
   glUniformMatrix3fv(loc("transform"),1,GL_FALSE,c.transform.m.data());
   glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,program.badges);glUniform1i(loc("badges"),1);
@@ -298,7 +325,7 @@ void Gallery::draw(RenderBackend& backend,const CustomDrawContext& c)const{
   glUniform1f(loc("border_width"),style?style->borderWidth:0);
   const auto border=style?std::stoul(style->borderColor.substr(1),nullptr,16):0xffffff;
   glUniform3f(loc("border_color"),((border>>16)&255)/255.F,((border>>8)&255)/255.F,(border&255)/255.F);
-  auto draw=[&](const GalleryCard& card,bool particles){
+  auto draw=[&](const GalleryCard& card,bool particles,bool chosenDeparture=false){
     const auto found=assets.find(card.index);const Asset* a=found==assets.end()?nullptr:found->second.get();
     const auto other=card.secondaryIndex?assets.find(*card.secondaryIndex):assets.end();
     const Asset* b=other==assets.end()?nullptr:other->second.get();
@@ -308,9 +335,11 @@ void Gallery::draw(RenderBackend& backend,const CustomDrawContext& c)const{
     glUniform2f(loc("secondary_size"),blend?b->texture.width:1,blend?b->texture.height:1);
     glUniform1f(loc("secondary_mix"),blend?card.secondaryMix:0);
     glActiveTexture(GL_TEXTURE0);
-    bool valid=a && a->texture.valid();
-    glBindTexture(GL_TEXTURE_2D,valid?a->texture.id.value():0);
-    glUniform2f(loc("image_size"),valid?a->texture.width:1,valid?a->texture.height:1);
+    const auto imageTexture=chosenDeparture?departureTexture:a?a->texture:TextureHandle{};
+    bool valid=imageTexture.valid();
+    glBindTexture(GL_TEXTURE_2D,valid?imageTexture.id.value():0);
+    glUniform2f(loc("image_size"),valid?imageTexture.width:1,valid?imageTexture.height:1);
+    glUniform1f(loc("unfold"),card.unfold);
     glUniform1f(loc("corner_radius"),card.radius);glUniform2f(loc("card_size"),card.width,card.height);glUniform1f(loc("ready"),valid);
     glUniform1f(loc("failed"),a && a->failed);glUniform1f(loc("chosen"),card.index==selected);
     glUniform1f(loc("hovered"),hovered && *hovered==card.index);glUniform1f(loc("video"),!particles && card.index<items.size() && isVideo(items[card.index].path));
@@ -326,7 +355,15 @@ void Gallery::draw(RenderBackend& backend,const CustomDrawContext& c)const{
     glBindBuffer(GL_ARRAY_BUFFER,0);glVertexAttribPointer(point,3,GL_FLOAT,GL_FALSE,5*sizeof(float),vertices.data());glVertexAttribPointer(texture,2,GL_FLOAT,GL_FALSE,5*sizeof(float),vertices.data()+3);
     glEnableVertexAttribArray(point);glEnableVertexAttribArray(texture);glDrawArrays(GL_TRIANGLES,0,6);glDisableVertexAttribArray(point);glDisableVertexAttribArray(texture);
   };
-  if(view==GalleryView::Sandy && !preview)draw({0,width/2,height/2,width,height},true);
-  for(const auto& card:layout())draw(card,false);
+  if(view==GalleryView::Sandy && !preview) {
+    GalleryCard dust{0,width/2,height/2+(departing?departureTop:0),width,height};
+    dust.alpha=departing?1-std::min(1.F,departureProgress*3):1;draw(dust,true);
+  }
+  if(departing) {
+    const auto motion=departureMotion(settings.departureEffect,view);
+    for(std::size_t i=0;i<departureCards.size();++i)if(i!=departureSelection)
+      draw(departingCard(departureCards[i],motion,false,departureProgress,width,departureHeight),false);
+    draw(departingCard(departureCards[departureSelection],motion,true,departureProgress,width,departureHeight),false,true);
+  } else for(const auto& card:layout())draw(card,false);
 }
 }

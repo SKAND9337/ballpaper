@@ -96,11 +96,27 @@ arrows, mouse wheel or Page Up/Down to reach more controls in a small window.
 | Collection | Card width/height, spacing, tilt, corners |
 | Fan | Spread, wallpaper count, gap, screen edge, four focus distances, centre opening |
 
-Every layout also has a **Default transition** control, with its own duration
+Every layout also has an **App transition** control, with its own duration
 and supported directions. **Global setting** follows the Effects page; choosing
-an effect overrides it only when applying from that picker (main app or layer).
-This does not change the global effect or another picker's saved choice. Image
-transitions apply to still wallpapers; video playback is unchanged.
+an effect overrides it when applying from that picker in the main app.
+Layer pickers instead carry the selected image directly into fullscreen:
+Slices straightens and unfolds its slot, Depth lifts its card as the others recede,
+Wall drops the surrounding tiles back, Hex drops its neighbours while the chosen
+hex spins open, Sandy disperses its ring, Hand folds its other cards away,
+Collection slides its stack apart, and Fan peels away the surrounding sectors.
+The live desktop remains underneath this movement. Once the new background is
+installed, the fullscreen image fades to reveal the windows. In each layout's
+settings, scroll to **Departure effect**, **Departure duration**, and **Fullscreen
+hold**. **Picker default** uses the motions above; Unfold, Lift, Tile drop, Spin,
+Scatter, Fold away, Slide apart, and Peel away can be chosen for any picker while
+preserving its selected image's starting shape. Duration is independent of the
+App transition (500–10000 ms), and hold can be 0–3000 ms. Defaults are 2200 ms
+(2600 ms for Hex) and a 300 ms hold; older profiles retain longer saved timings.
+The first quarter separates the surrounding cards before expansion. Save keeps
+the current picker's choices; **Save & try layer** opens it immediately. **Reset**
+restores only that picker's defaults. Escape during movement restores the picker.
+This does not change the global effect or another picker's saved choice. These
+animations apply to still wallpapers; video playback is unchanged.
 
 **Reset** restores only the layout being edited. Wall and Hex default to a
 full-screen multi-row grid, independently of the Slices band. Depth and Sandy
@@ -312,7 +328,9 @@ fades away to reveal those windows with the new wallpaper already behind them.
 In **Settings → Effects → Window reveal**, set **Reveal starts** (0–100% through
 the effect) and **Fade duration** (100–5000 ms). The defaults start the reveal at
 70% and fade over 900 ms, overlapping the end of the effect. Save applies this
-timing to every picker, including those with their own transition. Reset and
+timing to main-app and command-line effects, including those with their own transition.
+Layer pickers use the fade duration after their selected image reaches fullscreen
+and the background is ready; **Reveal starts** applies to old-to-new effects only. Reset and
 Revert on this page affect only the window timing. The library preview remains
 an effect preview; try a wallpaper change to see the windows return.
 The temporary `ballpaper-transition` layer takes no keyboard focus
@@ -443,6 +461,8 @@ nix develop path:. --command python3 tests/layer_views.py
 nix develop path:. --command python3 tests/selector_profiles.py
 nix develop path:. --command python3 tests/grid_scroll.py
 nix develop path:. --command python3 tests/picker_transitions.py
+nix develop path:. --command python3 tests/picker_departure.py
+nix develop path:. --command python3 tests/departure_settings.py
 nix develop path:. --command python3 tests/appearance.py
 nix develop path:. --command python3 tests/transitions.py
 nix develop path:. --command python3 tests/transitions.py --community
