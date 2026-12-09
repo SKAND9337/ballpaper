@@ -27,10 +27,13 @@ try:
         return tuple(data[:3])==(40,100,180)
     wait_for(applied,'Installed wallpaper renderer failed')
     app=start([str(BIN/'ballpaper'),'--appearance','--directory',str(LIBRARY)],env,'app')
-    time.sleep(1)
+    wait_for(lambda:'"app_id": "ballpaper"' in sp.check_output(['swaymsg','-t','get_tree'],env=env).decode(),
+             'Installed app did not map a window')
+    time.sleep(0.2)
     assert app.poll() is None,'Installed app failed to open'
     sp.run(['grim',str(output/'appearance.png')],env=env,check=True)
-    sp.run(['wtype','-k','Escape','-k','Escape'],env=env,check=True)
+    # Allow Sway to advertise the new virtual keyboard before sending input.
+    sp.run(['wtype','-s','200','-k','Escape','-s','100','-k','Escape','-s','100'],env=env,check=True)
     wait_for(lambda:app.poll() is not None,'App did not close')
     assert app.returncode==0
     (output/'result.json').write_text(json.dumps(dict(result='passed',checks=['dependencies','commands','installed assets','wallpaper pixels','app launch','clean exit']))+'\n')
