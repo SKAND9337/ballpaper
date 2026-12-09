@@ -1,0 +1,17 @@
+{{- $target := .Destination -}}
+{{- $url := urls.Parse $target -}}
+{{- if and (eq .Page.Section "docs") (not $url.IsAbs) (not (strings.HasPrefix $target "//")) $url.Path -}}
+  {{- $path := $url.Path -}}
+  {{- $suffix := "" -}}{{- with $url.RawQuery }}{{ $suffix = printf "?%s" . }}{{ end -}}{{- with $url.Fragment }}{{ $suffix = printf "%s#%s" $suffix . }}{{ end -}}
+  {{- if eq .Page.Params.source "usage.md" -}}
+    {{- if eq $path "docs/SCENES.md" -}}{{- $target = printf "%s%s" ("docs/scenes/" | relURL) $suffix -}}
+    {{- else if and (strings.HasPrefix $path "docs/") (strings.HasSuffix $path ".md") (site.GetPage (strings.TrimSuffix ".md" $path)) -}}
+      {{- $target = printf "%s%s" (printf "%s/" (strings.TrimSuffix ".md" $path) | relURL) $suffix -}}
+    {{- else -}}{{- $target = printf "%s/blob/main/%s%s" site.Params.repository $path $suffix -}}{{- end -}}
+  {{- else if strings.HasPrefix $path "../" -}}
+    {{- if eq $path "../README.md" -}}{{- $target = printf "%s%s" ("docs/usage/" | relURL) $suffix -}}
+    {{- else -}}{{- $target = printf "%s/blob/main/%s%s" site.Params.repository (strings.TrimPrefix "../" $path) $suffix -}}{{- end -}}
+  {{- else if strings.HasSuffix $path ".md" -}}{{- $target = printf "%s%s" (printf "docs/%s/" (strings.TrimSuffix ".md" $path) | relURL) $suffix -}}
+  {{- end -}}
+{{- end -}}
+<a href="{{ $target | safeURL }}"{{ with .Title }} title="{{ . }}"{{ end }}>{{ .Text | safeHTML }}</a>

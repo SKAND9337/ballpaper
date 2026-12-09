@@ -9,7 +9,9 @@ This is a working development preview. The full scope remains in [DESIGN.md](DES
 
 ## Run
 
-Repository: [barrulus/ballpaper](https://github.com/barrulus/ballpaper).
+Repository: [weegulus/ballpaper](https://github.com/weegulus/ballpaper).
+Website and guides: [ballpaper.dev](https://ballpaper.dev).
+Start with [installation](docs/install.md) or [your first wallpaper](docs/getting-started.md).
 
 The app was previously called Papers. Installed `papers`, `papersctl` and
 `papersd` commands remain compatibility aliases. On first use, Ballpaper copies

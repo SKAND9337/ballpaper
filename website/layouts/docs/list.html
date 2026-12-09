@@ -1,0 +1,3 @@
+{{ define "main" }}<div class="wrap docs">{{ partial "docs-sidebar.html" . }}<article class="prose"><p class="eyebrow">The Ballpaper handbook</p><h1>{{ .Title }}</h1>{{ .Content }}
+<div class="search" hidden><label for="docs-search">Search the guides</label><input id="docs-search" type="search" placeholder="Try layouts, video, colours…" data-search-index="{{ "index.json" | relURL }}"><p id="search-status" role="status"></p><ul id="search-results"></ul></div>
+{{ range hugo.Data.navigation.groups }}<h2>{{ .title }}</h2><div class="guide-list">{{ range .items }}<a href="{{ printf "docs/%s/" .slug | relURL }}"><strong>{{ .title }}</strong><span>{{ .description }}</span></a>{{ end }}</div>{{ end }}</article></div>{{ end }}

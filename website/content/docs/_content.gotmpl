@@ -1,0 +1,16 @@
+{{ range hugo.Data.navigation.groups }}
+  {{ $group := .title }}
+  {{ range .items }}
+    {{ $source := .source | default (printf "docs/%s.md" .slug) }}
+    {{ $item := . }}
+    {{ with resources.Get $source }}
+      {{ $body := replaceRE `^# [^\n]+\n+` "" .Content }}
+      {{/* The existing README remains the canonical detailed reference. */}}
+      {{ $body = replace $body "https://github.com/barrulus/ballpaper" site.Params.repository }}
+      {{ $body = replace $body "[barrulus/ballpaper]" "[weegulus/ballpaper]" }}
+      {{ $.AddPage (dict "kind" "page" "path" $item.slug "title" $item.title "description" $item.description "params" (dict "group" $group "source" $source) "content" (dict "mediaType" "text/markdown" "value" $body)) }}
+    {{ else }}
+      {{ errorf "Missing canonical documentation: %s" $source }}
+    {{ end }}
+  {{ end }}
+{{ end }}

@@ -1,0 +1,1 @@
+{{ define "main" }}<div class="wrap docs">{{ partial "docs-sidebar.html" . }}<article class="prose"><p class="eyebrow">{{ .Params.group }}</p><h1>{{ .Title }}</h1><p class="intro">{{ .Description }}</p><details class="toc"><summary>On this page</summary>{{ .TableOfContents }}</details>{{ .Content }}</article></div>{{ end }}

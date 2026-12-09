@@ -1,0 +1,18 @@
+{{ define "main" }}
+<section class="hero wrap">
+  <div class="hero-copy"><p class="eyebrow">Native wallpaper tools for Wayland</p><h1>A little more<br><em>you</em> on your desktop.</h1>
+  <p class="lead">Rediscover your wallpaper collection. Browse eight expressive layouts, bring a backdrop to life, and find the colours that tie it all together.</p>
+  <div class="actions"><a class="button" href="{{ "docs/install/" | relURL }}">Try Ballpaper</a><a class="text-link" href="{{ "docs/getting-started/" | relURL }}">Take a look around</a></div>
+  <p class="note">Development preview · Linux / Wayland · MIT licensed</p></div>
+  <div class="hero-art" aria-hidden="true"><div class="paper p1"></div><div class="paper p2"></div><div class="paper p3"></div><div class="paper p4"></div><div class="paper p5"></div><span class="art-caption">A different perspective on your collection.</span></div>
+</section>
+<section class="strip"><div class="wrap strip-inner"><span>Made for your Wayland session</span><strong>Umbriel</strong><strong>Niri</strong><strong>Hyprland</strong><a href="{{ "docs/install/#compatibility" | relURL }}">Compatibility notes</a></div></section>
+<section class="wrap section"><div class="section-heading"><p class="eyebrow">Your collection, your way</p><h2>Find the one that fits.</h2><p>From a quick change to a full desktop refresh, keep your images, motion and colour in the same place.</p></div>
+<div class="features">
+<article><span class="feature-symbol" aria-hidden="true">▥</span><h3>Eight ways to browse</h3><p>Glide through Slices, explore a Wall, or fan out your favourites. Keep your selection as you switch perspectives.</p><a href="{{ "docs/usage/#main-wallpaper-picker" | relURL }}">Explore the picker</a></article>
+<article><span class="feature-symbol" aria-hidden="true">◐</span><h3>Give it some movement</h3><p>Set a local video as your wallpaper or choose an image transition. Apply to one display or across your workspace.</p><a href="{{ "docs/usage/#wallpaper-transition-effects" | relURL }}">See how effects work</a></article>
+<article><span class="feature-symbol palette" aria-hidden="true">● ● ●</span><h3>Carry the colours through</h3><p>Generate a palette with Hellwal, tune the light and dark colours, then export them to your own templates.</p><a href="{{ "docs/usage/#command-line" | relURL }}">Work with colour</a></article>
+</div></section>
+<section class="wrap section closer"><div><p class="eyebrow">Start with what you love</p><h2>Your wallpapers.<br>Your existing desktop.</h2><p>Point Ballpaper at a folder and start browsing. No replacement desktop session needed.</p></div><div class="terminal"><span>From your Ballpaper checkout</span><pre><code>nix run path:. -- \
+  --directory "$HOME/Pictures/Wallpapers"</code></pre><a href="{{ "docs/install/" | relURL }}">Installation and requirements</a></div></section>
+{{ end }}

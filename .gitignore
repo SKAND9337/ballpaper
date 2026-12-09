@@ -1,4 +1,5 @@
 /build/
+/build-codeql/
 /result
 *.log
 __pycache__/

@@ -1,0 +1,43 @@
+# Ballpaper website
+
+Custom Hugo site for `https://ballpaper.dev`, deployed by GitHub Pages Actions.
+No npm, theme dependency, external fonts, analytics or application server.
+
+## Build and preview
+
+```sh
+bash scripts/ci/website.sh
+hugo server --source website --bind 127.0.0.1
+```
+
+Use Hugo **0.170.1**. The build script downloads the Linux x86-64 release and
+checks its SHA-256 against the pin verified from the official release metadata.
+It fails on warnings and runs `website/check.py`. Generated `public/` output is
+ignored. The script accepts an optional output directory; it cleans that output,
+so use a dedicated generated-site directory.
+
+The checker validates internal links and fragments, assets, unique heading IDs,
+one h1 per page, all search entries and the custom domain. Remote URLs and visual
+layout still need separate review.
+
+## Content
+
+Edit guides in `docs/` and register them in `data/navigation.toml`. The content
+adapter reads the original Markdown without copying it. The detailed usage page
+comes from the repository README. `docs/VM_TESTING.md` and `docs/INFRASTRUCTURE.md`
+are contributor references, not published guide pages. The homepage illustration
+is abstract CSS artwork, not a product screenshot.
+
+Search loads the static index on demand and runs locally. All guides, navigation
+and the home page work without JavaScript. Site assets are fingerprinted and
+self-hosted; a meta CSP restricts browser resource loading. GitHub Pages does not
+provide configurable response headers, so the meta CSP cannot enforce
+`frame-ancestors` or replace server-level headers.
+
+## Publish
+
+The `CI` workflow builds on pull requests and main pushes. Only main in
+`weegulus/ballpaper` uploads a Pages artifact and deploys to the `github-pages`
+environment. See [the infrastructure runbook](../docs/INFRASTRUCTURE.md) for
+repository, ClouDNS, HTTPS and Cachix setup. Actions-based Pages must have the
+custom domain configured in GitHub settings; `static/CNAME` alone does not set it.

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="{{ .Description | default site.Params.description }}">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>{{ if not .IsHome }}{{ .Title }} · {{ end }}Ballpaper</title>
+  <link rel="canonical" href="{{ .Permalink }}">
+  <link rel="icon" href="{{ "ballpaper.svg" | relURL }}" type="image/svg+xml">
+  {{ $css := resources.Get "site.css" | minify | fingerprint }}
+  <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+  {{ $js := resources.Get "site.js" | minify | fingerprint }}
+  <script src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="header wrap">
+    <a class="brand" href="{{ "" | relURL }}"><img src="{{ "ballpaper.svg" | relURL }}" width="36" height="36" alt="">Ballpaper</a>
+    <nav aria-label="Main navigation">
+      <a href="{{ "docs/" | relURL }}">Documentation</a>
+      <a href="{{ site.Params.repository }}">GitHub</a>
+      <a class="button small" href="{{ "docs/install/" | relURL }}">Get started</a>
+    </nav>
+  </header>
+  <main id="main">{{ block "main" . }}{{ end }}</main>
+  <footer class="wrap footer"><p>Ballpaper · A desktop that feels like yours.</p><nav aria-label="Footer"><a href="{{ "docs/security/" | relURL }}">Security & privacy</a><a href="{{ site.Params.repository }}/blob/main/THIRD_PARTY.md">Credits & licences</a><a href="{{ site.Params.repository }}/issues">Report an issue</a></nav></footer>
+</body>
+</html>

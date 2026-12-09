@@ -1,0 +1,7 @@
+# Changes affecting publication and trust need a maintainer's review.
+/.github/ @barrulus
+/scripts/ci/ @barrulus
+/nix/ @barrulus
+/flake.nix @barrulus
+/flake.lock @barrulus
+/SECURITY.md @barrulus

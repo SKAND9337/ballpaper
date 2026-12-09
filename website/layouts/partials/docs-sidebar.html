@@ -1,0 +1,1 @@
+<aside class="sidebar"><nav aria-label="Documentation">{{ range hugo.Data.navigation.groups }}<p class="eyebrow">{{ .title }}</p><ul>{{ range .items }}<li><a href="{{ printf "docs/%s/" .slug | relURL }}"{{ if eq $.Title .title }} aria-current="page"{{ end }}>{{ .title }}</a></li>{{ end }}</ul>{{ end }}</nav></aside>

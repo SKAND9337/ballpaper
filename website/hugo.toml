@@ -1,0 +1,37 @@
+baseURL = 'https://ballpaper.dev/'
+locale = 'en-GB'
+title = 'Ballpaper'
+disableKinds = ['taxonomy', 'term', 'RSS']
+
+[params]
+description = 'A native Wayland wallpaper browser. Find your next backdrop, choose how it moves, and make your desktop your own.'
+repository = 'https://github.com/weegulus/ballpaper'
+
+[outputs]
+home = ['HTML', 'JSON']
+[markup.highlight]
+style = 'catppuccin-mocha'
+[markup.tableOfContents]
+startLevel = 2
+endLevel = 3
+
+[[module.mounts]]
+source = 'content'
+target = 'content'
+[[module.mounts]]
+source = 'assets'
+target = 'assets'
+[[module.mounts]]
+source = '../docs'
+target = 'assets/docs'
+[[module.mounts]]
+source = '../README.md'
+target = 'assets/usage.md'
+[[module.mounts]]
+source = 'static'
+target = 'static'
+[[module.mounts]]
+source = '../data/ballpaper.svg'
+target = 'static/ballpaper.svg'
+[module.hugoVersion]
+min = '0.170.1'

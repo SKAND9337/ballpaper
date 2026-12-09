@@ -8,7 +8,7 @@ stdenv.mkDerivation {
   src = lib.cleanSourceWith {
     src = ./..;
     filter = path: type: lib.cleanSourceFilter path type
-      && !(lib.elem (baseNameOf path) [ "build" "result" ".git" "__pycache__" ]);
+      && !(lib.elem (baseNameOf path) [ "build" "build-codeql" "result" ".git" "__pycache__" "website" ".github" ]);
   };
   nativeBuildInputs = [ meson ninja pkg-config wayland-scanner autoAddDriverRunpath makeWrapper ];
   buildInputs = [ wayland wayland-protocols libglvnd freetype fontconfig cairo pango

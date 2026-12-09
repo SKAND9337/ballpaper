@@ -1,0 +1,38 @@
+[[groups]]
+title = 'Start here'
+[[groups.items]]
+slug = 'install'
+title = 'Install Ballpaper'
+description = 'Build and run the development preview with Nix.'
+[[groups.items]]
+slug = 'getting-started'
+title = 'Your first wallpaper'
+description = 'Browse, preview and apply an image or video.'
+[[groups.items]]
+slug = 'usage'
+source = 'usage.md'
+title = 'Complete usage guide'
+description = 'Picker layouts, transitions, appearance, colours and commands.'
+[[groups]]
+title = 'Reference'
+[[groups.items]]
+slug = 'configuration'
+title = 'Configuration'
+description = 'Settings, state, keyboard controls and desktop integration.'
+[[groups.items]]
+slug = 'troubleshooting'
+title = 'Troubleshooting'
+description = 'Resolve launch, wallpaper, video and appearance problems.'
+[[groups.items]]
+slug = 'security'
+title = 'Security and privacy'
+description = 'Network access, local data and vulnerability reporting.'
+[[groups.items]]
+slug = 'development'
+title = 'Development and testing'
+description = 'Build from source and run the automated checks.'
+[[groups.items]]
+slug = 'scenes'
+source = 'docs/SCENES.md'
+title = 'Wallpaper Engine scenes'
+description = 'Current limitations and the scene-renderer evaluation.'
