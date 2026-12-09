@@ -40,7 +40,7 @@ try:
         env['WAYLAND_DISPLAY']=wait_for(lambda:next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket() and p.name not in before),None),'Niri did not start')
     start([str(BIN/'ballpaperd')],env,'daemon');wait_for(lambda:(RUNTIME/'ballpaper.sock').exists(),'Daemon failed')
     if args.niri:output=wait_for(lambda:ctl('status')['outputs'][0]['name'],'Missing Niri output')
-    app=start([str(BIN/'ballpaper'),'--settings'],env,'profile-settings');time.sleep(.8)
+    app=start([str(BIN/'ballpaper'),'--settings'],env,'profile-settings');time.sleep(.8);keys('-k','1')
     def save():
         keys('-M','ctrl','s','-m','ctrl');time.sleep(.15);return json.loads(config.read_text())
     state=save()
@@ -96,7 +96,7 @@ try:
         reset=save()
         assert reset['layouts']['hand']['angle']==70 and reset['layouts']['hand']['edge']=='bottom','Reset did not restore Hand'
         assert reset['layouts']['collection']==state['layouts']['collection'] and reset['gap']==18,'Reset changed another layout'
-    keys('-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'Settings did not close')
+    keys('-k','Escape','-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'Settings did not close')
     print(json.dumps(dict(result='passed',checks='App controls for all layouts, independent defaults/reset, four Hand edges, preview and compact pages',artifacts=str(ARTIFACTS)),indent=2),flush=True)
 finally:
     for process in reversed(processes):stop(process)

@@ -8,8 +8,9 @@ Launch Ballpaper inside your Wayland session:
 ballpaper --directory "$HOME/Pictures/Wallpapers"
 ```
 
-The directory is browsed recursively. Press **Ctrl+L** to change it, or **Ctrl+F**
-to search filenames. Use a folder you can read; your original images stay in place.
+The directory is browsed recursively. Choose **Folder…** or press **Ctrl+L**
+to edit the folder path, then choose **Open** (or press Enter). **Cancel** keeps
+the current library. Press **Ctrl+F** to search filenames. Use a folder you can read; your original images stay in place.
 
 ## Browse and apply
 
@@ -17,6 +18,7 @@ Hover or use the arrow keys and mouse wheel to browse. **Space** previews the
 whole image; **Escape** returns to the picker. Click or press **Enter** to apply.
 Choose an output in the picker when you want to change only one display.
 
+The library starts in Wall view. Open the **View** menu to choose another layout.
 The eight layouts are Slices, Depth, Wall, Hex, Sandy, Hand, Collection and Fan.
 Press **1–8** to select a layout or **G/Tab** to cycle. Your selected wallpaper,
 search and display target stay selected when you switch.
@@ -37,19 +39,37 @@ Bind `ballpaper --layer` to a shortcut in your compositor for quick access.
 
 ## Make it yours
 
-Open Settings or use these shortcuts:
+Use the persistent sidebar to open **Layer picker**, **Appearance**, **Effects**,
+or **Colours**. These shortcuts also work:
 
 | Shortcut | Page | What it changes |
 | --- | --- | --- |
-| F2 | Selector | Layout and per-layout styling |
+| F2 | Layer picker | Layout and per-layout styling |
 | F3 | Appearance | Glass, frosting and app background opacity |
 | F4 | Effects | Image transitions and window reveal timing |
 | C | Colours | Hellwal palette generation and editing |
 | W | Wallhaven | Online SFW search and downloads |
 
-Use each settings page's **Save** control to keep your changes. Previewing a
-transition does not apply a wallpaper. Palette generation previews colours;
-**Apply theme** exports them through your Hellwal templates.
+Scroll long pages with the wheel, touchpad, scrollbar or Page Up/Down. The sidebar,
+page tabs and bottom actions stay in place. Use each settings page's **Save**
+control to keep your changes.
+
+**Layer picker** shows a library of layouts. Choose a card, then drag within its
+miniature screen to adjust position, height, size or angle. The remaining settings
+have descriptions; **Fine controls** opens exact numbers when needed.
+For Fan, **Place focus** sets the origin and **Aim fan** points it toward any
+spot in the miniature. **Fan opening** independently controls how wide it spreads.
+Border colours have a visual picker. Check **Use theme colour** to select a
+colour that follows the saved Ballpaper palette, or leave it unchecked for a
+fixed custom colour. Hex input remains optional.
+
+**Effects** shows searchable preview cards. Hover to play a preview, select a card
+to edit it, or use **Remove** and **Add effects** to organise your library.
+**Import effect…** accepts custom JSON/GLSL files; see [custom effects](custom-effects.md).
+
+Previewing a transition does not apply a wallpaper. Palette generation previews colours;
+**Colours → Theme targets** chooses Noctalia or Hellwal templates, and **Apply
+now** exports the palette. Follow wallpaper changes is also configured there.
 
 See the [complete usage guide](../README.md) for individual layout controls,
 keyboard shortcuts, video playback and the command-line interface.

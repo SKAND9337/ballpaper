@@ -22,7 +22,7 @@ blur_c = custom_target('background-effect-code', input: blur_xml, output: 'ext-b
   command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
 common_deps = [dependency('nlohmann_json'), dependency('threads'), dependency('libcurl')]
-common = static_library('ballpaper-common', 'src/model.cpp', 'src/ipc.cpp', 'src/process.cpp', 'src/theme.cpp', 'src/theme_targets.cpp', 'src/layer_config.cpp', 'src/appearance.cpp', 'src/transition_config.cpp', 'src/online.cpp',
+common = static_library('ballpaper-common', 'src/model.cpp', 'src/ipc.cpp', 'src/process.cpp', 'src/theme.cpp', 'src/theme_targets.cpp', 'src/colour_picker.cpp', 'src/layer_config.cpp', 'src/appearance.cpp', 'src/transition_config.cpp', 'src/effect_library.cpp', 'src/online.cpp',
   dependencies: common_deps, include_directories: include_directories('src'))
 common_dep = declare_dependency(link_with: common, dependencies: common_deps,
   include_directories: include_directories('src'))
@@ -56,12 +56,12 @@ community_sources = files(
   'data/transitions/community/workspace-wipe.glsl')
 community_header = custom_target('community-shaders', input: community_sources, output: 'community_shaders.h',
   command: [find_program('python3'), files('scripts/embed_shaders.py'), '@OUTPUT@', '@INPUT@'])
-native = static_library('ballpaper-native', 'src/runtime.cpp', 'src/decoder.cpp', 'src/transition.cpp', 'src/studio_transition.cpp', studio_header, 'src/community_transition.cpp', community_header,
+native = static_library('ballpaper-native', 'src/runtime.cpp', 'src/decoder.cpp', 'src/transition.cpp', 'src/custom_transition.cpp', 'src/studio_transition.cpp', studio_header, 'src/community_transition.cpp', community_header,
   dependencies: [noctalia_ui_dep, dependency('libwebp'), common_dep])
 native_dep = declare_dependency(link_with: native,
   dependencies: [noctalia_ui_dep, dependency('libwebp'), common_dep])
 
-executable('ballpaper', ['src/picker.cpp', 'src/gallery.cpp', 'src/gallery_layout.cpp', 'src/glass.cpp', 'src/compositor_blur.cpp', blur_h, blur_c, 'src/slices.cpp', 'src/slice_node.cpp', 'src/background.cpp', layer_h, layer_c], dependencies: native_dep, install: true)
+executable('ballpaper', ['src/picker.cpp', 'src/layout_editor.cpp', 'src/gallery.cpp', 'src/gallery_layout.cpp', 'src/glass.cpp', 'src/compositor_blur.cpp', blur_h, blur_c, 'src/slices.cpp', 'src/slice_node.cpp', 'src/background.cpp', layer_h, layer_c], dependencies: native_dep, install: true)
 executable('ballpaperd', ['src/daemon.cpp', 'src/background.cpp', 'src/video.cpp', layer_h, layer_c],
   dependencies: native_dep, install: true)
 executable('ballpaperctl', 'src/control.cpp', dependencies: common_dep, install: true)
@@ -94,3 +94,9 @@ install_data('vendor/noctalia-ui/LICENSE', rename: 'noctalia-ui-LICENSE', instal
 install_subdir('data/umbriel', install_dir: get_option('datadir') / 'ballpaper')
 install_subdir('data/transitions', install_dir: get_option('datadir') / 'ballpaper')
 install_data('data/transitions/studio/SKWD-LICENSE', 'data/transitions/studio/THREE-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
+
+install_subdir('data/previews', install_dir: get_option('datadir') / 'ballpaper')
+
+test('effect-library', executable('effect-library-test', 'tests/effect_library_test.cpp', dependencies: common_dep))
+test('colour-picker', executable('colour-picker-test', 'tests/colour_picker_test.cpp', dependencies: common_dep))
+test('layout-editor', executable('layout-editor-test', 'tests/layout_editor_test.cpp', 'src/layout_editor.cpp', 'src/gallery_layout.cpp', dependencies: native_dep))

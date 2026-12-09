@@ -1,4 +1,5 @@
 #include "gallery.h"
+#include "colour_picker.h"
 #include "render/backend/render_backend.h"
 #include "render/core/shader_program.h"
 #include <set>
@@ -100,10 +101,10 @@ void main(){
   color=mix(color,failed>.5?vec3(.84,.36,.34):chosen>.5?gold:vec3(.60,.64,.70),border*(chosen>.5?.95:.45));
   if(chrome<.5){
     color=ready>.5?source.rgb*mix(1.0,source.a,unfold):color;
-    float rim=border_width>0.0?1.0-smoothstep(border_width,border_width+aa,-distance):0.0;
-    color=mix(color,border_color,rim*(1.0-unfold));
-    if(shape==5 && hovered>.5)color=mix(color,gold,(1.0-smoothstep(1.0,2.0,-distance))*.85*(1.0-unfold));
   }
+  float rim=border_width>0.0?1.0-smoothstep(border_width,border_width+aa,-distance):0.0;
+  color=mix(color,border_color,rim*(1.0-unfold));
+  if(chrome<.5 && shape==5 && hovered>.5)color=mix(color,gold,(1.0-smoothstep(1.0,2.0,-distance))*.85*(1.0-unfold));
   // Type badge, selection mark and video play indicator live inside the card mask.
   vec2 pixel=uv*card_size;
   if(chrome>.5 && card_size.x>100.0 && card_size.y>70.0){
@@ -323,7 +324,7 @@ void Gallery::draw(RenderBackend& backend,const CustomDrawContext& c)const{
   const auto settings=style?*style:defaultLayoutStyle(view);
   glUniform2f(loc("ring_size"),settings.ringWidth/200,settings.ringHeight/200);
   glUniform1f(loc("border_width"),style?style->borderWidth:0);
-  const auto border=style?std::stoul(style->borderColor.substr(1),nullptr,16):0xffffff;
+  const auto border=style?std::stoul(resolvedBorderColour(style->borderColor,style->borderThemeRole).substr(1),nullptr,16):0xffffff;
   glUniform3f(loc("border_color"),((border>>16)&255)/255.F,((border>>8)&255)/255.F,(border&255)/255.F);
   auto draw=[&](const GalleryCard& card,bool particles,bool chosenDeparture=false){
     const auto found=assets.find(card.index);const Asset* a=found==assets.end()?nullptr:found->second.get();

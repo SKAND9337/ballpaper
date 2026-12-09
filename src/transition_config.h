@@ -27,7 +27,7 @@ inline TransitionMotion transitionMotion(std::string_view effect) {
       effect == "workspace-crt-scanline" || effect == "workspace-noctalia-wave" ||
       effect == "workspace-transporter" || effect == "workspace-venetian-blinds")
     return TransitionMotion::Vertical;
-  if (effect == "slide" || effect == "wipe" || effect == "workspace-burn" ||
+  if (effect.starts_with("custom-") || effect == "slide" || effect == "wipe" || effect == "workspace-burn" ||
       effect == "workspace-melt" || effect == "witching-hour" || effect == "workspace-wipe" ||
       effect == "workspace-transation-vhs-ripple") return TransitionMotion::Cardinal;
   return TransitionMotion::Fixed;
@@ -47,10 +47,12 @@ struct TransitionConfig {
   std::string effect = "crossfade", direction = "left";
   int duration = 300, interval = 3000; // Milliseconds; interval is the settled preview dwell.
   int revealStart = 70, revealDuration = 900; // Percent of effect duration, then fade milliseconds.
+  std::string shader; // Resolved at load/configure time; never stored in transitions.json.
   bool operator==(const TransitionConfig&) const = default;
 };
 fs::path transitionConfigPath();
 void validateTransitionConfig(const TransitionConfig& config);
+TransitionConfig resolveTransitionConfig(TransitionConfig);
 TransitionConfig loadTransitionConfig();
 void saveTransitionConfig(const TransitionConfig& config);
 }

@@ -6,6 +6,7 @@ struct LayerConfig {
   float height = 100, position = 50, gap = 0, angle = 0, radius = 0, borderWidth = 0;
   std::string borderColor = "#ffffff", directory, view = "slices";
   std::array<LayoutStyle,galleryIds.size()> layouts=defaultLayoutStyles();
+  std::string borderThemeRole;
 };
 fs::path layerConfigPath();
 LayerConfig loadLayerConfig();

@@ -15,7 +15,10 @@ def shot(name):sp.run(['grim','-o','HEADLESS-1',str(ARTIFACTS/(name+'.png'))],en
 def save():
     keys('-M','ctrl','s','-m','ctrl')
     return json.loads(config.read_text())
-def row(index):keys('-k','8',*['-k' if n%2==0 else 'Down' for n in range(index*2)])
+def row(index):
+    # Aim angle follows Spread; retain the other controls' semantic indices here.
+    index+=index>=3
+    keys('-k','8',*['-k' if n%2==0 else 'Down' for n in range(index*2)])
 def ctl(*args):return json.loads(sp.check_output([str(BIN/'ballpaperctl'),*map(str,args)],env=env))
 def filled():
     raw=sp.check_output(['grim','-o','HEADLESS-1','-t','ppm','-'],env=env)
@@ -62,7 +65,7 @@ try:
         keys('-k','Right')
     sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position center'],env=env,check=True,stdout=sp.DEVNULL)
     for index in (2,6,10,13):row(index);shot('compact-fan-'+str(index))
-    keys('-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'Settings did not close')
+    keys('-k','Escape','-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'Settings did not close')
     for x,y,edge in ((50,100,'bottom'),(25,15,'left')):
         sample=json.loads(json.dumps(initial));sample['layouts']['fan'].update(focus_x_percent=x,focus_y_percent=y,edge=edge)
         config.write_text(json.dumps(sample))

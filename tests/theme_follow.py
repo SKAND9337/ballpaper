@@ -162,7 +162,7 @@ try:
     assert pointer.stdout.readline().strip() == 'ready'
     def point(command):
         pointer.stdin.write(command+'\n'); pointer.stdin.flush(); assert pointer.stdout.readline().strip() == 'ok'
-    point('move 610 480 1160 760'); point('click'); time.sleep(.3)
+    point('move 610 500 1160 760'); point('click'); time.sleep(.3)
     sp.run(['grim', '-o', 'HEADLESS-1', str(ARTIFACTS/'theme-targets-compact.png')], env=env, check=True)
     # Change wallpaper with the palette editor still open. Apply now must not restore
     # the snapshot loaded when this window first opened.

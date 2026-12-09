@@ -2,6 +2,7 @@
 #include "transition_shaders.h"
 #include "studio_transition.h"
 #include "community_transition.h"
+#include "custom_transition.h"
 #include "render/backend/render_backend.h"
 #include "render/core/shader_program.h"
 #include <algorithm>
@@ -43,6 +44,7 @@ int fitNumber(const std::string& fit) { return fit == "cover" ? 0 : fit == "cont
 }
 void TransitionNode::draw(RenderBackend& backend, const CustomDrawContext& c) const {
   if (!current.valid() || c.width <= 0 || c.height <= 0) return;
+  if (!config.shader.empty() && drawCustomTransition(*this,backend,c)) return;
   if (isStudioTransition(config.effect)) { drawStudioTransition(*this, backend, c); return; }
   if (communityTransitionIndex(config.effect) >= 0) { drawCommunityTransition(*this, backend, c); return; }
   auto& program = backend.extension<TransitionProgram>(); program.initialize();
@@ -81,13 +83,13 @@ void TransitionPlayer::clear() {
   current = {};
 }
 void TransitionPlayer::configure(const TransitionConfig& settings) {
-  config = settings;
+  config = resolveTransitionConfig(settings);
   if (config.effect == "instant") finish();
   if (changed) changed();
 }
 void TransitionPlayer::load(const std::string& path, const std::string& fit, const TransitionConfig& settings,
                             int decodeSize, std::function<void(bool)> completion) {
-  cancelPending(); config = settings;
+  cancelPending(); config = resolveTransitionConfig(settings);
   pending = ImageDecodeRequest{.path = path, .targetSize = decodeSize, .mipmap = true};
   pending->generation = cache.generation(path); cache.acquire(*pending);
   subscription = cache.subscribeReady(*pending, [this, fit, completion = std::move(completion)](TextureHandle texture) {

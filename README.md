@@ -28,7 +28,24 @@ nix run path:. -- --directory "$HOME/Pictures/Wallpapers"
 
 ### Main wallpaper picker
 
-`ballpaper` opens a fullscreen shader canvas with eight interchangeable views:
+`ballpaper` opens a wallpaper library with a persistent sidebar. Use **Library**
+for local files, **Wallhaven** for online search, and **Colours** for palettes and
+theme targets. **Layer picker**, **Effects**, and **Appearance** keep configuration
+in one predictable place. Folder, refresh, search, display and fit controls belong
+to the library; Save and Apply actions stay at the bottom of their page.
+
+Long forms and the effect catalogue scroll with the wheel, touchpad, scrollbar,
+or **Page Up/Down**. Headers and footer actions remain visible at 720×540.
+Layer picker opens a library of eight illustrated layouts. Choose one to drag its
+position, band height, card size or angle on a miniature screen. Explanations
+accompany the remaining controls; **Fine controls** exposes exact numeric values.
+Colours has **Palette** and **Theme targets** tabs; Effects has **My effects**, **Edit effect**
+and **Window reveal** tabs. **My effects** is a searchable library with hover
+previews; **Add effects** restores removed cards, and **Import effect…** adds
+custom JSON/GLSL transitions. See [custom effects](docs/custom-effects.md).
+
+The library starts with **Wall** unless you have saved another view. It has eight
+interchangeable views:
 
 | View | Layout |
 | --- | --- |
@@ -41,7 +58,7 @@ nix run path:. -- --directory "$HOME/Pictures/Wallpapers"
 | Collection | Tilted, layered wallpaper spread |
 | Fan | Tapered wallpaper cards radiating from a shared focal point |
 
-Click a view tab, use **1–8**, or press **G/Tab** to cycle. Switching keeps the
+Choose from the **View** menu, use **1–8**, or press **G/Tab** to cycle. Switching keeps the
 selected wallpaper, search and display target. The last view is saved in
 `~/.config/ballpaper/picker.json`. `ballpaper --view depth` chooses a view on launch;
 other IDs are `slices`, `wall` (or `grid`), `hex`, `sandy`, `hand`, `collection`, `fan`.
@@ -76,16 +93,36 @@ nix run path:. -- --layer --view hand
 nix run path:. -- --layer --output DP-1 --directory "$HOME/Pictures/Wallpapers"
 ```
 
-Open **Settings → Selector** in the app (or press **F2**, or run `ballpaper --settings`).
-Choose **Layout** to save Slices, Depth, Wall, Hex, Sandy, Hand, Collection or Fan for
+Open **Layer picker** in the app (or press **F2**, or run `ballpaper --settings`).
+Choose a layout card, arrange it visually, then **Save** Slices, Depth, Wall, Hex,
+Sandy, Hand, Collection or Fan for
 your usual `ballpaper --layer` hotkey. **1–8** or **G/Tab** switches and remembers the
 layout directly in the layer without applying a wallpaper. `--view` overrides
 the saved choice for that invocation. Hover/arrows/wheel browse; click/Enter
 applies and closes; Escape cancels. The layer has no toolbar, badges or labels.
 
-Each layout has its **own controls and saved style in the app**. Use the Layout
-arrows or **1–8/G** in Selector settings to choose which one to edit. Use the page
-arrows, mouse wheel or Page Up/Down to reach more controls in a small window.
+Each layout has its **own controls and saved style in the app**. Choose a card
+or press **1–8** to open its editor. **Position** places the band (or the fan's
+focus); **Band height** resizes it. Card layouts also offer **Card size** and
+**Angle**; Sandy adds **Ring size**, and Fan offers **Aim fan** and **Fan opening**. Drag within
+the miniature screen to edit the selected property. The preview uses the display's
+aspect ratio and the picker's layout geometry. The diagrams are schematic;
+**Save & try layer** shows the actual wallpaper layer.
+
+**Fine controls** exposes percentages and precise numeric values for detailed
+adjustments. Every setting includes a description. Use the mouse wheel,
+touchpad, scrollbar or Page Up/Down to reach additional controls. Save and
+Save & try layer remain visible while scrolling. Escape returns to the layout
+library before returning to wallpapers.
+
+**Border colour → Choose colour…** opens a visual shade/saturation square and
+hue strip. Hex input is optional. Check **Use theme colour** and choose Primary,
+Secondary, Tertiary, Outline, Text or Surface to follow the saved Ballpaper theme.
+These are the same semantic colours exported to Noctalia. Linked borders update
+when the saved palette changes, including in an open layer picker. Without a
+saved palette, the app uses its default theme colours. Unchecking restores your
+custom colour; old profiles keep their existing custom borders. Choose **Use
+colour**, then **Save** the layout.
 
 | Layout | Controls in addition to its own band and borders |
 | --- | --- |
@@ -96,7 +133,7 @@ arrows, mouse wheel or Page Up/Down to reach more controls in a small window.
 | Sandy | Card width/height, ring width/height, card tilt, corners |
 | Hand | Card width/height, spacing, curve angle, top/bottom/left/right edge, corners |
 | Collection | Card width/height, spacing, tilt, corners |
-| Fan | Spread, wallpaper count, gap, screen edge, four focus distances, centre opening |
+| Fan | Spread, aim angle, wallpaper count, gap, screen edge, four focus distances, centre opening |
 
 Every layout also has an **App transition** control, with its own duration
 and supported directions. **Global setting** follows the Effects page; choosing
@@ -143,6 +180,12 @@ a time from its current position, independently of which slice was hovered.
 describe the same coordinate, so they change together. Negative distances move
 it outside the canvas. **Screen edge** rotates the fan and its focus, while
 **Spread** can limit it to a semicircle or a smaller arc if desired.
+To aim from a corner, use **Place focus** to set the origin, then **Aim fan**
+and click or drag toward the opposite corner or any other point in the miniature.
+The arrow shows the centre direction. **Fan opening** changes the spread
+independently; reduce it below 360° to see the fan's outer edges. **Fine controls →
+Aim angle** provides exact clockwise degrees from up. The aim is saved for both
+the main app and the layer picker; old profiles retain their screen-edge direction.
 Old taper, length, corner and angle settings are ignored automatically; saved
 focus, edge, borders and transition preferences are retained. Fan still has its
 own default transition, and Hand is unchanged.
@@ -174,7 +217,7 @@ invocation. Defaults preserve the original full-height, gapless, straight slices
 
 ### Glass and app transparency
 
-Open **Settings → Appearance**, press **F3**, or run `ballpaper --appearance`.
+Open **Appearance**, press **F3**, or run `ballpaper --appearance`.
 From the fullscreen slice selector, F3 closes the layer and opens Appearance;
 F2 opens Selector settings. Neither shortcut applies the selected wallpaper. Glass buttons are translucent,
 with rounded rims and crisp text. Switch **Button finish** to **Flat** if preferred.
@@ -277,10 +320,11 @@ the existing desktop test VM.
 
 ### Wallpaper transition effects
 
-Open **Settings → Effects**, press **F4** in the app or selector, or run
-`ballpaper --effects`. The preview cycles through the images in your current local
-library (and current local search), starting with the selected image. There are
-no built-in demo wallpapers. From Wallhaven, Effects opens the local library;
+Open **Effects**, press **F4** in the app or selector, or run
+`ballpaper --effects`. Choose a card from **My effects** to open its editor.
+Its preview cycles through images in your current local library (and current
+local search), starting with the selected image. Empty libraries use two bundled
+samples, which also appear on the effect cards. From Wallhaven, Effects opens the local library;
 it never downloads remote originals just to preview an effect.
 
 Choose **Instant, Crossfade, Slide, Wipe or Dissolve**. Slide and Wipe use the
@@ -291,19 +335,21 @@ wrapping at its ends; **Play/Pause** or Space controls automatic cycling. Pause
 also freezes an active transition; manual browsing still plays one transition.
 Unreadable images are skipped. A single image remains still.
 
-The effect menu also includes three **skwd Studio** transitions from the
+The effect library also includes three **skwd Studio** transitions from the
 [reference animation](https://github.com/user-attachments/assets/5c082aa5-d946-4b7d-b613-488ee1afcb64):
 **Sunlit arcade** (camera movement through lit columns), **Spinning slats**
 (a rotating three-dimensional assembly), and **Photo cutout** (a scalloped mask,
-monochrome stage and colour reveal). Click the effect name for the menu, or use
+monochrome stage and colour reveal). Click the effect name to return to the library, or use
 the adjacent arrows / E to cycle effects. Choosing a Studio effect loads its
 original timing: 3.1 seconds for Arcade, 3.4 seconds for Slats/Cutout; duration
 remains editable. These effects follow their own choreography rather than the
 Slide/Wipe direction control. They use adapted MIT-licensed skwd shaders and
 lighting resources, with attribution in `THIRD_PARTY.md`; no Rust is required.
 
-The menu's bottom arrows switch between **Basic & Studio** and three
-**Community** pages. These add 22 MIT-licensed workspace transitions adapted
+The Effects library contains preview cards for Basic, Studio and Community
+effects. Search by name or description, hover to animate, and select a card to
+edit its timing. **Remove** hides a card from My effects; **Add effects** restores
+it. Removing a card preserves saved defaults and per-layout choices. Community adds 22 MIT-licensed workspace transitions adapted
 from the community Umbriel shader collection: Iris, Burn, Shatter, Tile Gravity,
 Glitch Phase, Dust Cloud, Wipe, Transporter, VHS Ripple, CRT Scanline, Melt,
 Noctalia Wave, Sand Collapse, Venetian Blinds, The Anomaly, Blood Sweep,
@@ -327,7 +373,7 @@ reads the saved effect, direction and duration without a daemon restart.
 
 Applying a still wallpaper plays the effect **above your open windows**, then
 fades away to reveal those windows with the new wallpaper already behind them.
-In **Settings → Effects → Window reveal**, set **Reveal starts** (0–100% through
+In **Effects → Window reveal**, set **Reveal starts** (0–100% through
 the effect) and **Fade duration** (100–5000 ms). The defaults start the reveal at
 70% and fade over 900 ms, overlapping the end of the effect. Save applies this
 timing to main-app and command-line effects, including those with their own transition.
@@ -369,8 +415,8 @@ Keyboard: **Ctrl+L** edits the folder, **Ctrl+F** searches, **arrows** select,
 **Enter** applies, **1–8/G** switches gallery layout, **Space** previews,
 **F11** toggles fullscreen, **C** opens Colours, **W** opens
 Wallhaven and **Ctrl+A/Ctrl+V** replaces or pastes text in editable fields. **Escape** dismisses the current editor/view or closes the picker.
-Wallhaven searches run on Enter. In Colours, **Page Up/Down** changes the role
-page, **Enter** edits the first visible role, **L** toggles light/dark, **G**
+Wallhaven searches run on Enter. In Colours, **Page Up/Down** scrolls the palette,
+**Enter** edits the first visible role, **L** toggles light/dark, **G**
 generates a new palette and **Ctrl+S** saves. Click any swatch to edit that role.
 
 ## Command line
@@ -520,6 +566,8 @@ nix develop path:. --command python3 tests/departure_settings.py
 nix develop path:. --command python3 tests/theme_follow.py
 # Optional: requires the native Noctalia shell on PATH.
 nix develop path:. --command python3 tests/noctalia_theme.py
+nix develop path:. --command python3 tests/libraries.py
+nix develop path:. --command python3 tests/usability.py
 nix develop path:. --command python3 tests/appearance.py
 nix develop path:. --command python3 tests/transitions.py
 nix develop path:. --command python3 tests/transitions.py --community

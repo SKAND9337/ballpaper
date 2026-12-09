@@ -20,6 +20,10 @@ slug = 'configuration'
 title = 'Configuration'
 description = 'Settings, state, keyboard controls and desktop integration.'
 [[groups.items]]
+slug = 'custom-effects'
+title = 'Custom effects'
+description = 'Import GLSL transitions and organise the effect library.'
+[[groups.items]]
 slug = 'troubleshooting'
 title = 'Troubleshooting'
 description = 'Resolve launch, wallpaper, video and appearance problems.'

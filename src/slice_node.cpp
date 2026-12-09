@@ -1,4 +1,5 @@
 #include "slice_node.h"
+#include "colour_picker.h"
 #include "render/backend/render_backend.h"
 #include "render/core/shader_program.h"
 #include <algorithm>
@@ -71,7 +72,7 @@ void SliceNode::draw(RenderBackend& backend, const CustomDrawContext& c) const {
   glUniform1f(location("yaw"), yaw);glUniform1f(location("depth"), depth);
   glUniform1f(location("radius"), style.radius); glUniform1f(location("border_width"), style.borderWidth);
   glUniform1f(location("aa"), 1 / std::max(c.pixelScaleX, 0.1F)); glUniform1f(location("opacity"), c.opacity);
-  const auto color = rgbHex(std::stoul(style.borderColor.substr(1), nullptr, 16));
+  const auto color = rgbHex(std::stoul(resolvedBorderColour(style.borderColor,style.borderThemeRole).substr(1), nullptr, 16));
   glUniform4f(location("border_color"), color.r, color.g, color.b, color.a);
   glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, texture.id.value()); glUniform1i(location("image"), 0);
   const GLfloat points[]{0,0, 1,0, 0,1, 0,1, 1,0, 1,1};

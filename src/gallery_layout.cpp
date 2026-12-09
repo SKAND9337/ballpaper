@@ -111,7 +111,7 @@ std::vector<GalleryCard> galleryLayout(GalleryView view,std::size_t count,std::s
     const float outer=std::hypot(std::max(std::abs(fx),std::abs(width-fx)),std::max(std::abs(fy),std::abs(height-fy)))+4;
     const float inner=std::min(outer-1,std::min(width,height)*settings.fanOpening/100);
     const float near=half>pi/2?outer*std::cos(half):inner*std::cos(half),center=(outer+near)/2;
-    const float base=settings.edge=="top"?pi:settings.edge=="left"?pi/2:settings.edge=="right"?-pi/2:0;
+    const float base=fanDirectionDegrees(settings)*pi/180;
     const bool closed=settings.fanSpread>=359.999F;
     // A full circle has no clipping seam: render exactly N complete sectors.
     // New library items blend into whole rear sectors as they recycle. An open

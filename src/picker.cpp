@@ -1,6 +1,7 @@
 #include "runtime.h"
 #include "ipc.h"
 #include "theme.h"
+#include "colour_picker.h"
 #include "theme_targets.h"
 #include "online.h"
 #include "slices.h"
@@ -10,6 +11,11 @@
 #include "compositor_blur.h"
 #include "transition.h"
 #include "gallery.h"
+#include "layout_editor.h"
+#include "effect_library.h"
+#include "custom_transition.h"
+#include "transition_shaders.h"
+#include "render/core/shader_program.h"
 #include "core/timer_manager.h"
 #include <fstream>
 #include <future>
@@ -102,9 +108,13 @@ public:
   explicit Picker(fs::path directory, bool settings = false, bool appearanceSettings = false, bool effectSettings = false, std::string initialView = {}, bool windowed = false) : directory(std::move(directory)), window(runtime.connection) {
     try { layerConfig = loadLayerConfig(); } catch (const std::exception& e) { settingsStatus = e.what(); }
     layerSettings = settings || appearanceSettings || effectSettings; appearanceTab = appearanceSettings; effectsTab = effectSettings;
-    if(layerSettings && !initialView.empty())layerConfig.view=initialView;
+    if(layerSettings && !initialView.empty()){layerConfig.view=initialView;selectorLibrary=false;}
+    savedLayerView=layerConfig.view;
+    effectMenu=effectSettings;
+    try{effectLibrary=loadEffectLibrary();}catch(const std::exception& e){effectsStatus=e.what();}
     try { appearance = savedAppearance = loadAppearance(); } catch (const std::exception& e) { appearanceStatus = e.what(); }
     try { transition = savedTransition = loadTransitionConfig(); } catch (const std::exception& e) { effectsStatus = e.what(); }
+    sampleA.changed = sampleB.changed = [this]{invalidate();};
     preview.changed = [this] {
       if (previewNode) preview.paint(*previewNode);
       window.requestRedraw();
@@ -128,6 +138,11 @@ public:
         if(gallery.moving())window.requestFrameTick();
       }
       if (effectsActive() && (previewPlaying || previewStepping)) preview.advance(dt);
+      if (layerSettings && effectsTab && effectMenu && !importingEffect && !hoveredEffect.empty()) {
+        effectPhase=std::fmod(effectPhase+dt/1600.F,1.4F);
+        for(auto& [id,node]:effectTileNodes)if(id==hoveredEffect){node->progress=std::min(effectPhase,1.F);node->markPaintDirty();}
+        window.requestRedraw();window.requestFrameTick();
+      }
 
     });
     runtime.connection.setPointerEventCallback([this](const PointerEvent& event) { pointer(event); });
@@ -138,14 +153,18 @@ public:
     gallery.changed = [this] { if(galleryNode)galleryNode->markPaintDirty(); window.requestRedraw(); };
     try {
       auto path=layerConfigPath().parent_path()/"picker.json";
-      auto value=initialView.empty() && fs::exists(path)?readState(path).value("view", "slices"):initialView;
+      auto value = initialView;
+      if (value.empty()) value = fs::exists(path) ? readState(path).value("view", "wall") : "wall";
       auto it=std::ranges::find(galleryIds,value);
       if(it!=galleryIds.end())gallery.setView(static_cast<GalleryView>(it-galleryIds.begin()));
     } catch(const std::exception& e) { std::cerr<<"ballpaper: "<<e.what()<<'\n'; }
     if(!windowed && !layerSettings)window.toggleFullscreen();
-    rescan(); invalidate();
+    refreshBorderTheme();themeColourTimer.startRepeating(std::chrono::seconds(1),[this]{if(refreshBorderTheme()){if(galleryNode)galleryNode->markPaintDirty();invalidate();}});
+    prepareEffectSamples(); rescan(); invalidate();
   }
   ~Picker() {
+    themeColourTimer.stop();
+    sampleA.changed=sampleB.changed={};sampleA.clear();sampleB.clear();
     gallery.changed = {}; galleryNode = nullptr;
     previewTimer.stop(); preview.changed = {}; preview.clear();
     runtime.connection.extension<CompositorBlur>().changed = {};
@@ -166,6 +185,24 @@ private:
   std::vector<std::size_t> filtered;
   std::vector<Hit> hits;
   std::vector<GlassControl> controls;
+  std::vector<Hit> controlBounds;
+  Node* scrollContent = nullptr;
+  float pageScroll = 0, scrollTop = 0, scrollBottom = 0, scrollLimit = 0;
+  bool draggingScroll = false, viewMenu = false;
+  float scrollGrab = 0;
+  std::string scrollPage;
+  EffectLibrary effectLibrary;
+  bool addingEffects=false, importingEffect=false, editingEffectSearch=false;
+  std::string importDraft, importError, hoveredEffect, effectQuery;
+  float effectPhase=0;
+  struct EffectCardHit { Hit bounds; std::string id; };
+  std::vector<EffectCardHit> effectCards;
+  std::vector<std::pair<std::string,TransitionNode*>> effectTileNodes;
+  TransitionPlayer sampleA{runtime.textures},sampleB{runtime.textures};
+  bool selectorLibrary=true, selectorAdvanced=false, draggingPlacement=false;
+  std::string savedLayerView;
+  PlacementTool placementTool=PlacementTool::Move;
+  Hit placementBounds{}, placementCanvas{};
   Appearance appearance, savedAppearance;
   TransitionConfig transition, savedTransition;
   Gallery gallery{runtime.textures};
@@ -179,7 +216,6 @@ private:
   std::vector<Item> previewItems;
   std::size_t previewIndex = 0;
   int previewDirection = 1;
-  int effectPage = 0;
   bool effectsTab = false, previewPlaying = true, previewStepping = false, effectMenu = false;
   bool revealSettings = false;
   std::string effectsStatus = "Preview only · Save sets the effect for future wallpaper changes.", previewCaption;
@@ -200,10 +236,15 @@ private:
   bool replaceHex = false;
   LayerConfig layerConfig;
   bool layerSettings = false, editingBorder = false;
+  Timer themeColourTimer;
+  HsvColour borderHsv;
+  std::string borderRoleDraft;
+  float borderReturnScroll=0;
+  int draggingColour=0;
+  Hit colourPlane{}, hueStrip{};
   int settingsRow = 0;
   ScrollInput gridWheel;
   std::string settingsStatus = "Save your style, then try the selector. Escape returns here.";
-  std::size_t rolePage = 0;
   bool paused = false, mutedAudio = true;
   int volume = 50;
   float px = 0, py = 0;
@@ -321,7 +362,7 @@ private:
       auto result = generatePalette(downloadWallhaven(item, &alive), selectedScheme, &alive);
       DeferredCall::callLater([this, draft, result = std::move(result)] mutable {
         if (!alive) return;
-        palette = std::move(result); generated = palette; paletteDraft = draft; rolePage = 0; editingRole.clear();
+        palette = std::move(result); generated = palette; paletteDraft = draft; pageScroll = 0; editingRole.clear();
         selectPaletteMode(palette, colorMode); invalidate();
       });
       return "Palette ready. Select a role to edit its hex colour.";
@@ -382,9 +423,17 @@ private:
     auto it = std::find(modes.begin(), modes.end(), mode);
     mode = ++it == modes.end() ? modes.front() : *it; invalidate();
   }
-  void beginPath() { layerSettings = editingBorder = false; editingPath = true; editingSearch = false; replaceInput = true; pathDraft = directory.string(); invalidate(); }
+  void beginPath() { colors = about = layerSettings = editingBorder = importingEffect = editingEffectSearch = false; editingRole.clear(); editingPath = true; editingSearch = false; replaceInput = true; pathDraft = directory.string(); invalidate(); }
+  void openFolder() {
+    std::error_code error;
+    const auto path = fs::absolute(pathDraft, error);
+    if (pathDraft.empty() || error || !fs::is_directory(path, error)) {
+      status = "Choose an existing, readable folder."; invalidate(); return;
+    }
+    directory = path; editingPath = false; remote = false; query.clear(); rescan();
+  }
   void paste() {
-    const auto field = editingBorder ? "border" : !editingRole.empty() ? "role" : editingPath ? "path" : "search";
+    const auto field = importingEffect ? "effect-import" : editingEffectSearch ? "effect-search" : editingBorder ? "border" : !editingRole.empty() ? "role" : editingPath ? "path" : "search";
     const auto role = editingRole;
     work([this, field = std::string(field), role] {
       const auto result = runTool({"wl-paste", "--no-newline", "--type", "text"}, std::chrono::seconds(3), &alive);
@@ -393,7 +442,9 @@ private:
       std::erase(value, '\n'); std::erase(value, '\r');
       DeferredCall::callLater([this, value, field, role] {
         if (!alive) return;
-        if (field == "border" && editingBorder) { hexDraft = value; replaceHex = false; }
+        if(field=="effect-search" && editingEffectSearch){effectQuery=value;pageScroll=0;replaceInput=false;}
+        else if(field=="effect-import" && importingEffect){importDraft=value;replaceInput=false;}
+        else if (field == "border" && editingBorder) { hexDraft = value; borderRoleDraft.clear();if(validHex(hexDraft))borderHsv=hsvFromHex(hexDraft);replaceHex = false; }
         else if (field == "role" && editingRole == role) { hexDraft = value; replaceHex = false; }
         else if ((field == "path" && editingPath) || (field == "search" && editingSearch)) {
           auto& text = editingPath ? pathDraft : query;
@@ -408,17 +459,19 @@ private:
   }
   void pointer(const PointerEvent& event) {
     if (event.surface != window.wlSurface()) return;
-    if (event.type == PointerEvent::Type::Leave) { gallery.setHover({});if(galleryNode)galleryNode->markPaintDirty();window.requestRedraw(); pointerInside = pointerDown = draggingOpacity = draggingFrosting = false; updateControls(); }
+    if (event.type == PointerEvent::Type::Leave) { draggingColour=0;gallery.setHover({});if(galleryNode)galleryNode->markPaintDirty();window.requestRedraw(); pointerInside = pointerDown = draggingOpacity = draggingFrosting = draggingScroll = draggingPlacement = false; hoveredEffect.clear(); updateControls(); invalidate(); }
     if (event.type == PointerEvent::Type::Enter || event.type == PointerEvent::Type::Motion) pointerInside = true;
     if (event.type == PointerEvent::Type::Button && event.button == BTN_LEFT) {
       pointerDown = event.pressed;
-      if (!event.pressed) draggingOpacity = draggingFrosting = false;
+      if (!event.pressed) {draggingColour=0;draggingOpacity = draggingFrosting = draggingScroll = draggingPlacement = false;}
       updateControls();
     }
     if (event.type == PointerEvent::Type::Enter || event.type == PointerEvent::Type::Motion) {
+      const bool wasInSidebar = px < 188;
       px = event.sx; py = event.sy; updateControls();
-      if(galleryActive()) {
-        auto hit=gallery.hit(px-24,py-178);
+      if (px < 188 || wasInSidebar) invalidate();
+      if(galleryActive() && !viewMenu) {
+        auto hit=gallery.hit(px-216,py-178);
         if(gallery.view==GalleryView::Fan && event.type==PointerEvent::Type::Enter)hit.reset();
         gallery.setHover(hit);
         if(galleryNode)galleryNode->markPaintDirty();
@@ -428,40 +481,62 @@ private:
           hoverAnchorX=px;hoverAnchorY=py;selectFromPointer(*hit);
         }
       }
+      if (draggingScroll && scrollLimit > 0) {
+        const float track = scrollBottom - scrollTop;
+        const float thumb = std::max(28.0F, track * track / (track + scrollLimit));
+        pageScroll = std::clamp((py - scrollTop - scrollGrab) / (track - thumb) * scrollLimit, 0.0F, scrollLimit);
+        invalidate();
+      }
+      if (draggingPlacement) updatePlacement();
+      if(draggingColour)updateBorderColour();
+      std::string hovered;
+      for(const auto& card:effectCards)if(inside(card.bounds,px,py)){hovered=card.id;break;}
+      if(hovered!=hoveredEffect){hoveredEffect=hovered;effectPhase=0; if(!hovered.empty())window.requestFrameTick();}
       if (draggingOpacity) setOpacityFromPointer();
       if (draggingFrosting) setFrostingFromPointer();
       if (event.type == PointerEvent::Type::Enter) runtime.connection.setCursorShape(event.serial, 1);
     }
     if (event.type == PointerEvent::Type::Button && event.button == BTN_LEFT && event.pressed) {
-      if (effectsActive() && effectMenu && !(px >= 216 && px < window.width() - 30 && py >= 196 && py < 476)) {
-        effectMenu = false; invalidate(); return;
+      if(editingBorder && borderRoleDraft.empty() && py>=scrollTop && py<scrollBottom){
+        const float cy=py+pageScroll;
+        if(inside(colourPlane,px,cy))draggingColour=1;
+        else if(inside(hueStrip,px,cy))draggingColour=2;
+        if(draggingColour){updateBorderColour();return;}
       }
-      if (layerSettings && appearanceTab && py >= 194 && py <= 226 && px >= 216 && px <= window.width() - 30) {
-        draggingOpacity = true; setOpacityFromPointer(); return;
+      if (scrollLimit > 0 && px >= window.width() - 22 && py >= scrollTop && py < scrollBottom) {
+        const float track = scrollBottom - scrollTop;
+        const float thumb = std::max(28.0F, track * track / (track + scrollLimit));
+        const float start = scrollTop + (track - thumb) * pageScroll / scrollLimit;
+        if (py >= start && py < start + thumb) { draggingScroll = true; scrollGrab = py - start; }
+        else scrollBy(py < start ? -track * .8F : track * .8F);
+        return;
       }
-      if (layerSettings && appearanceTab && py >= 356 && py <= 388 && px >= 216 && px <= window.width() - 30) {
-        draggingFrosting = true; setFrostingFromPointer(); return;
+      if(placementBounds.h>0 && inside(placementBounds,px,py)){
+        draggingPlacement=true;updatePlacement();return;
       }
-      if (!galleryActive() && py < 58 && px > 180 && px < window.width() - 60) { window.beginMove(event.serial); return; }
+      const float contentY = py + pageScroll;
+      if (layerSettings && appearanceTab && py >= scrollTop && py < scrollBottom && px >= 216 && px <= window.width() - 30) {
+        if (contentY >= 194 && contentY <= 226) { draggingOpacity = true; setOpacityFromPointer(); return; }
+        if (contentY >= 356 && contentY <= 388) { draggingFrosting = true; setFrostingFromPointer(); return; }
+      }
+      if (py < 58 && px > 188 && px < window.width() - 130) { window.beginMove(event.serial); return; }
       for (const auto& hit : hits) if (px >= hit.x && px < hit.x + hit.w && py >= hit.y && py < hit.y + hit.h) {
         auto action = hit.action; action(); return;
       }
+      if (viewMenu) { viewMenu = false; invalidate(); return; }
       if(galleryActive()) {
-        auto hit=gallery.hit(px-24,py-178);
+        auto hit=gallery.hit(px-216,py-178);
         if(hit){editingPath=editingSearch=false;selectFromPointer(*hit);apply();return;}
       }
       editingPath = editingSearch = false;
     }
-    if (event.type == PointerEvent::Type::Axis && event.axisValue != 0 && colors && !palette.empty()) {
-      if (event.axisValue > 0 && rolePage + colorPageSize() < palette["colors"].size()) rolePage += colorPageSize();
-      else if (event.axisValue < 0) rolePage = rolePage >= colorPageSize() ? rolePage - colorPageSize() : 0;
-      invalidate(); return;
+    if (event.type == PointerEvent::Type::Axis && event.axis == 0 && event.axisValue != 0
+        && !galleryActive() && !draggingPlacement && px >= 188 && py >= scrollTop && py < scrollBottom) {
+      const bool smooth = event.axisSource == WL_POINTER_AXIS_SOURCE_FINGER || event.axisSource == WL_POINTER_AXIS_SOURCE_CONTINUOUS;
+      scrollBy(smooth ? event.axisValue : (event.axisLines ? event.axisLines * 42 : event.axisValue * 2.8F));
+      return;
     }
-    if(event.type==PointerEvent::Type::Axis && event.axisValue!=0 && layerSettings && !appearanceTab && !effectsTab && !editingBorder) {
-      settingsRow=std::clamp(settingsRow+(event.axisValue>0?selectorPageSize():-selectorPageSize()),0,static_cast<int>(selectorRows().size())-1);
-      invalidate();return;
-    }
-    if (event.type == PointerEvent::Type::Axis && event.axisValue != 0 && galleryActive() && !filtered.empty()) {
+    if (event.type == PointerEvent::Type::Axis && event.axisValue != 0 && galleryActive() && !viewMenu && !filtered.empty() && px >= 216 && py >= 178 && py < window.height() - 152) {
       if(gallery.grid()) {
         if(event.axis!=0)return;
         hoverAnchorX=px;hoverAnchorY=py;
@@ -486,18 +561,24 @@ private:
     if (event.sym == XKB_KEY_F4) { openEffects(); return; }
     if ((event.modifiers & KeyMod::Ctrl) && (event.sym == XKB_KEY_l || event.sym == XKB_KEY_L)) { beginPath(); return; }
     if ((event.modifiers & KeyMod::Ctrl) && (event.sym == XKB_KEY_f || event.sym == XKB_KEY_F)) {
-      layerSettings = editingBorder = false;
+      if(layerSettings && effectsTab && effectMenu){importingEffect=false;editingEffectSearch=true;replaceInput=true;invalidate();return;}
+      colors = about = layerSettings = editingBorder = importingEffect = editingEffectSearch = false; editingRole.clear();
       editingSearch = true; editingPath = false; replaceInput = true; invalidate(); return;
     }
-    if ((editingPath || editingSearch || !editingRole.empty() || editingBorder) && (event.modifiers & KeyMod::Ctrl)) {
+    if ((importingEffect || editingEffectSearch || editingPath || editingSearch || !editingRole.empty() || editingBorder) && (event.modifiers & KeyMod::Ctrl)) {
       if (event.sym == XKB_KEY_a || event.sym == XKB_KEY_A) { replaceInput = replaceHex = true; invalidate(); return; }
       if (event.sym == XKB_KEY_v || event.sym == XKB_KEY_V) { paste(); return; }
     }
     if (event.sym == XKB_KEY_Escape) {
-      if (galleryActive() && gallery.preview) gallery.preview=false;
-      else if (effectMenu) effectMenu = false;
-      else if (editingBorder) editingBorder = false;
+      if(editingEffectSearch)editingEffectSearch=false;
+      else if (viewMenu) viewMenu = false;
+      else if (galleryActive() && gallery.preview) gallery.preview=false;
+      else if (importingEffect) {importingEffect=false;effectMenu=true;}
+      else if (layerSettings && effectsTab && !effectMenu && !revealSettings) effectMenu=true;
+      else if (layerSettings && effectMenu) {effectMenu=false;layerSettings=false;}
+      else if (editingBorder) closeBorderPicker();
       else if (layerSettings && effectsTab && revealSettings) closeWindowReveal();
+      else if (layerSettings && !appearanceTab && !effectsTab && !selectorLibrary) selectorLibrary=true;
       else if (layerSettings) layerSettings = false;
       else if (!editingRole.empty()) editingRole.clear();
       else if (colors && themeTargetsPage) themeTargetsPage = false;
@@ -507,8 +588,25 @@ private:
       else running = false;
       invalidate(); return;
     }
+    if(importingEffect || editingEffectSearch){
+      auto& input=importingEffect?importDraft:effectQuery;
+      if(event.sym==XKB_KEY_Return){if(importingEffect)importEffect();else editingEffectSearch=false;}
+      else if(event.sym==XKB_KEY_Page_Down || event.sym==XKB_KEY_Page_Up)scrollBy(event.sym==XKB_KEY_Page_Down?200:-200);
+      else if(event.sym==XKB_KEY_BackSpace){if(replaceInput)input.clear();else if(!input.empty()){auto n=input.size()-1;while(n && (static_cast<unsigned char>(input[n])&0xc0)==0x80)--n;input.erase(n);}replaceInput=false;}
+      else if(event.utf32>=32 && event.utf32!=127 && !(event.modifiers&(KeyMod::Ctrl|KeyMod::Alt|KeyMod::Super))){
+        if(replaceInput){input.clear();replaceInput=false;}char encoded[5]{};const int n=xkb_keysym_to_utf8(event.sym,encoded,sizeof(encoded));if(n>1 && input.size()<4096)input.append(encoded,n-1);
+      }
+      if(editingEffectSearch)pageScroll=0;
+      invalidate();return;
+    }
+    if (!galleryActive() && editingRole.empty()
+        && (event.sym == XKB_KEY_Page_Down || event.sym == XKB_KEY_Page_Up)) {
+      scrollBy((event.sym == XKB_KEY_Page_Down ? 1 : -1) * (scrollBottom - scrollTop) * .8F);
+      return;
+    }
     if (layerSettings) {
       if (effectsTab) {
+        if(effectMenu){if(event.sym==XKB_KEY_Return){effectMenu=false;closeWindowReveal();}return;}
         if ((event.modifiers & KeyMod::Ctrl) && (event.sym == XKB_KEY_s || event.sym == XKB_KEY_S)) saveEffects();
         else if (revealSettings) {
           if (event.sym == XKB_KEY_Up) adjustRevealStart(5);
@@ -538,26 +636,39 @@ private:
         else if (event.sym == XKB_KEY_g) { appearance.glassButtons = !appearance.glassButtons; previewAppearance(); }
         invalidate(); return;
       }
+      if(selectorLibrary){
+        if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_8)chooseSelectorLayout(event.sym-XKB_KEY_1);
+        else if(event.sym==XKB_KEY_Return)chooseSelectorLayout(selectorIndex());
+        return;
+      }
       if (editingBorder) {
         if (event.sym == XKB_KEY_Return) {
-          if (validHex(hexDraft)) { selectorBorderColor() = lower(hexDraft); editingBorder = false; settingsStatus = "Border colour updated. Save to keep it."; }
-          else settingsStatus = "Enter a border colour as #RRGGBB.";
+          commitBorderColour();
+        } else if((event.modifiers & KeyMod::Ctrl) && (event.sym==XKB_KEY_s || event.sym==XKB_KEY_S)) {
+          if(commitBorderColour())saveLayerSettings(false);
         } else if (event.sym == XKB_KEY_BackSpace) {
+          borderRoleDraft.clear();
           if (replaceHex) hexDraft.clear(); else if (!hexDraft.empty()) hexDraft.pop_back();
           replaceHex = false;
         } else if (event.utf32 < 128 && (std::isxdigit(static_cast<unsigned char>(event.utf32)) || event.utf32 == '#')) {
+          borderRoleDraft.clear();
           if (replaceHex) { hexDraft.clear(); replaceHex = false; }
           if (hexDraft.size() < 7) hexDraft += static_cast<char>(event.utf32);
         }
+        if(validHex(hexDraft))borderHsv=hsvFromHex(hexDraft);
       } else if ((event.modifiers & KeyMod::Ctrl) && (event.sym == XKB_KEY_s || event.sym == XKB_KEY_S)) saveLayerSettings(false);
       else if (event.sym == XKB_KEY_Return) saveLayerSettings(true);
       else if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_8) chooseSelectorLayout(event.sym-XKB_KEY_1);
       else if(event.sym==XKB_KEY_g) cycleSelectorLayout(1);
-      else if(event.sym==XKB_KEY_Page_Down) settingsRow=std::min(static_cast<int>(selectorRows().size())-1,settingsRow+selectorPageSize());
-      else if(event.sym==XKB_KEY_Page_Up) settingsRow=std::max(0,settingsRow-selectorPageSize());
       else if (event.sym == XKB_KEY_Up) settingsRow = (settingsRow + selectorRows().size()-1) % selectorRows().size();
       else if (event.sym == XKB_KEY_Down || event.sym == XKB_KEY_Tab) settingsRow = (settingsRow + 1) % selectorRows().size();
       else if (event.sym == XKB_KEY_Left || event.sym == XKB_KEY_Right) adjustLayerSetting(settingsRow, event.sym == XKB_KEY_Right ? 1 : -1);
+      if (!editingBorder && (event.sym == XKB_KEY_Up || event.sym == XKB_KEY_Down || event.sym == XKB_KEY_Tab)) {
+        if(!selectorAdvanced){selectorAdvanced=true;scrollPage="selector-fine";}
+        const float y = selectorRowY(settingsRow);
+        if (y < scrollTop + pageScroll) pageScroll = y - scrollTop;
+        else if (y + 38 > scrollBottom + pageScroll) pageScroll = y + 38 - scrollBottom;
+      }
       invalidate(); return;
     }
     if (colors && themeTargetsPage) {
@@ -586,17 +697,18 @@ private:
         if (!palette.empty()) selectPaletteMode(palette, colorMode);
       }
       if (!palette.empty()) {
-        if (event.sym == XKB_KEY_Page_Down && rolePage + colorPageSize() < palette["colors"].size()) rolePage += colorPageSize();
-        if (event.sym == XKB_KEY_Page_Up) rolePage = rolePage >= colorPageSize() ? rolePage - colorPageSize() : 0;
         if (event.sym == XKB_KEY_Return) {
-          editingRole = colorRoles().at(rolePage);
+          const auto roles = colorRoles();
+          const auto first = static_cast<std::size_t>(std::max(0.0F, std::ceil((scrollTop + pageScroll - 210) / 52))) * 2;
+          editingRole = roles[std::min(first, roles.size() - 1)]; pageScroll = scrollLimit;
           hexDraft = palette["colors"][editingRole][colorMode]["color"].get<std::string>(); replaceHex = true;
         }
       }
       invalidate(); return;
     }
+    if (about) return;
     if (event.sym == XKB_KEY_Return) {
-      if (editingPath) { directory = fs::absolute(pathDraft); editingPath = false; remote = false; rescan(); }
+      if (editingPath) openFolder();
       else if (editingSearch) { editingSearch = false; if (remote) searchRemote(); else invalidate(); }
       else apply();
       return;
@@ -633,23 +745,67 @@ private:
     if(step){galleryHeldKey=event.key;galleryRepeating=event.repeat;navigateGallery(step,event.repeat);}
   }
 
+  std::string pageId() const {
+    if(layerSettings && editingBorder)return "border-colour";
+    if (layerSettings) return appearanceTab ? "appearance" : effectsTab ? (importingEffect ? "import" : effectMenu ? (addingEffects?"add-effects":"effect-list") : revealSettings ? "reveal" : "effects") : selectorLibrary?"picker-library":selectorAdvanced?"selector-fine":"selector";
+    if (colors) return themeTargetsPage ? "theme-targets" : "palette";
+    return about ? "about" : remote ? "wallhaven" : "library";
+  }
+  void scrollBy(float delta) {
+    pageScroll = std::clamp(pageScroll + delta, 0.0F, scrollLimit);
+    invalidate();
+  }
+  // Page renderers use window coordinates; the clipped subtree translates them
+  // together. Hit and blur bounds use the same scroll offset in surface space.
+  void beginScroll(float top, float bottom, float contentBottom) {
+    scrollTop = top; scrollBottom = bottom;
+    scrollLimit = std::max(0.0F, contentBottom - bottom);
+    pageScroll = std::clamp(pageScroll, 0.0F, scrollLimit);
+    auto viewport = std::make_unique<RectNode>();
+    viewport->setPosition(188, top); viewport->setSize(window.width() - 188, bottom - top);
+    viewport->setStyle({.fillMode = FillMode::None}); viewport->setClipChildren(true);
+    auto content = std::make_unique<Node>();
+    content->setPosition(-188, -top - pageScroll); content->setSize(window.width(), contentBottom);
+    scrollContent = content.get(); viewport->addChild(std::move(content)); root->addChild(std::move(viewport));
+  }
+  void endScroll() {
+    scrollContent = nullptr;
+    if (scrollLimit <= 0) return;
+    const float track = scrollBottom - scrollTop;
+    const float thumb = std::max(28.0F, track * track / (track + scrollLimit));
+    rect(*root, window.width() - 15, scrollTop, 5, track, rgbHex(0x30363f), 2);
+    rect(*root, window.width() - 15, scrollTop + (track - thumb) * pageScroll / scrollLimit, 5, thumb, accent, 2);
+  }
+  Hit visibleBounds(float x, float y, float w, float h) const {
+    if (!scrollContent) return {x, y, w, h, {}};
+    const float top = std::max(scrollTop, y - pageScroll);
+    return {x, top, w, std::max(0.0F, std::min(scrollBottom, y - pageScroll + h) - top), {}};
+  }
+  void hit(float x, float y, float w, float h, std::function<void()> action) {
+    auto bounds = visibleBounds(x, y, w, h);
+    if (bounds.h <= 0) return;
+    bounds.action = std::move(action); hits.push_back(std::move(bounds));
+  }
+  Node& contentParent() { return scrollContent ? *scrollContent : *root; }
   RectNode* rect(Node& parent, float x, float y, float w, float h, Color fill, float radius = 0) {
     auto node = std::make_unique<RectNode>(); auto* ptr = node.get();
     node->setPosition(x, y); node->setSize(w, h); node->setStyle({.fill = fill, .radius = radius});
-    parent.addChild(std::move(node)); return ptr;
+    (scrollContent && &parent == root.get() ? *scrollContent : parent).addChild(std::move(node)); return ptr;
   }
-  void text(Node& parent, float x, float y, const std::string& value, float size, Color color, float width = 0) {
+  void text(Node& parent, float x, float y, const std::string& value, float size, Color color, float width = 0, TextEllipsize ellipsize = TextEllipsize::End) {
     auto node = std::make_unique<TextNode>();
     node->setPosition(x, y + size); node->setSize(width ? width : 600, size + 8);
     node->setText(value); node->setFontSize(size); node->setColor(color);
-    node->setMaxWidth(width); node->setMaxLines(1);
-    parent.addChild(std::move(node));
+    node->setMaxWidth(width); node->setMaxLines(1); node->setEllipsize(ellipsize);
+    (scrollContent && &parent == root.get() ? *scrollContent : parent).addChild(std::move(node));
   }
   void button(float x, float y, float w, const std::string& label, std::function<void()> action, bool strong = false, float height = 38) {
     auto node = std::make_unique<GlassNode>();
     node->setPosition(x, y); node->setSize(w, height);
-    auto* body = node.get(); root->addChild(std::move(node));
-    const bool hovered = pointerInside && px >= x && px < x + w && py >= y && py < y + height;
+    auto* body = node.get(); contentParent().addChild(std::move(node));
+    const auto bounds = visibleBounds(x, y, w, height);
+    controlBounds.push_back(bounds);
+    const bool hovered = pointerInside && px >= bounds.x && px < bounds.x + bounds.w && py >= bounds.y && py < bounds.y + bounds.h;
     controls.push_back({body, strong, hovered, hovered && pointerDown, label == "×"});
     styleGlass(controls.back(), appearance.glassButtons, appearance.frosting);
     const float padding = std::min(14.0F, w * 0.1F);
@@ -662,21 +818,24 @@ private:
     caption->setSize(labelWidth, 21); caption->setText(label); caption->setFontSize(13);
     caption->setMaxWidth(labelWidth); caption->setMaxLines(1);
     caption->setColor(strong && !appearance.glassButtons ? rgbHex(0x202226) : ink);
-    root->addChild(std::move(caption));
-    hits.push_back({x, y, w, height, std::move(action)});
+    contentParent().addChild(std::move(caption));
+    hit(x, y, w, height, std::move(action));
   }
   void updateCompositorBlur() {
     std::vector<BlurBox> boxes;
     if (appearance.glassButtons && !appearance.wallpaperBackdrop && appearance.frosting > 0) {
-      for (const auto& c : controls) {
-        const auto* n = c.body;
+      for (std::size_t i = 0; i < controls.size(); ++i) {
+        const auto* n = controls[i].body;
+        const auto& bounds = controlBounds[i];
+        const float screenY = n->y() - (n->parent() == root.get() ? 0 : pageScroll);
         // Surface-local integer scanlines follow the same 10px corners as GlassNode.
         const int height = static_cast<int>(n->height()), width = static_cast<int>(n->width());
         const float radius = std::min({10.0F, width / 2.0F, height / 2.0F});
         for (int row = 0; row < height; ++row) {
           const float edge = std::max(radius - (row + .5F), row + .5F - (height - radius));
           const int inset = edge > 0 ? static_cast<int>(std::ceil(radius - std::sqrt(std::max(0.0F, radius * radius - edge * edge)))) : 0;
-          if (width > inset * 2) boxes.push_back({static_cast<int>(n->x()) + inset, static_cast<int>(n->y()) + row, width - inset * 2, 1});
+          if (width > inset * 2 && screenY + row >= bounds.y && screenY + row < bounds.y + bounds.h)
+            boxes.push_back({static_cast<int>(n->x()) + inset, static_cast<int>(screenY) + row, width - inset * 2, 1});
         }
       }
     }
@@ -684,10 +843,11 @@ private:
   }
   void updateControls() {
     bool changed = false;
-    for (auto& control : controls) {
-      const auto* node = control.body;
-      const bool hovered = pointerInside && px >= node->x() && px < node->x() + node->width()
-        && py >= node->y() && py < node->y() + node->height();
+    for (std::size_t i = 0; i < controls.size(); ++i) {
+      auto& control = controls[i];
+      const auto& bounds = controlBounds[i];
+      const bool hovered = pointerInside && px >= bounds.x && px < bounds.x + bounds.w
+        && py >= bounds.y && py < bounds.y + bounds.h;
       const bool pressed = hovered && pointerDown;
       if (hovered == control.hovered && pressed == control.pressed) continue;
       control.hovered = hovered; control.pressed = pressed; styleGlass(control, appearance.glassButtons, appearance.frosting); changed = true;
@@ -714,7 +874,7 @@ private:
     catch (const std::exception& e) { appearanceStatus = e.what(); }
     invalidate();
   }
-  bool effectsActive() const { return layerSettings && effectsTab && !revealSettings; }
+  bool effectsActive() const { return layerSettings && effectsTab && !effectMenu && !importingEffect && !revealSettings; }
   void schedulePreview() {
     if (!effectsActive() || !previewPlaying || preview.animating() || preview.loading() || previewItems.size() < 2 || previewTimer.active()) return;
     previewTimer.start(std::chrono::milliseconds(transition.interval), [this] { if (effectsActive() && previewPlaying) stepPreview(1); });
@@ -750,10 +910,13 @@ private:
         previewItems.push_back(item);
       }
     }
+    if(previewItems.empty()){
+      for(const auto* name:{"warm.png","cool.png"}){const auto path=previewAsset(name);if(fs::exists(path)){Item item;item.path=path.string();item.name="Example wallpaper";previewItems.push_back(item);}}
+    }
     loadPreview();
   }
   void openEffects() {
-    openLayerSettings(); effectsTab = true; revealSettings = false;
+    openLayerSettings(); effectsTab = true; revealSettings = false; effectMenu=true; addingEffects=false; importingEffect=false; prepareEffectSamples();
     if (remote) { remote = false; query.clear(); rescan(); }
     else if (!scanning) resetPreview();
     invalidate();
@@ -778,22 +941,19 @@ private:
     else schedulePreview();
     invalidate();
   }
-  void chooseEffect(std::size_t index) {
-    const bool wasPreset = isStudioTransition(transition.effect) || communityTransitionIndex(transition.effect) >= 0;
-    const auto effect = transitionEffects.at(index);
-    if (effect != transition.effect) {
-      if (isStudioTransition(effect)) transition.duration = studioDuration(effect);
-      else if (communityTransitionIndex(effect) >= 0) {
-        transition.duration = communityDuration(effect);
-        transition.direction = defaultTransitionDirection(effect);
-      }
-      else if (wasPreset) transition.duration = 300;
-    }
-    transition.effect = effect; effectMenu = false; changeEffectSettings(true);
+  void chooseEffectId(const std::string& id) {
+    const auto* effect=effectLibrary.find(id);if(!effect)return;
+    if(transition.effect!=id){transition.duration=effect->duration;transition.direction=std::string(defaultTransitionDirection(id));}
+    transition.effect=id;transition.shader=effect->shader;effectMenu=importingEffect=editingEffectSearch=revealSettings=false;
+    changeEffectSettings(true);
+    if(!preview.ready())resetPreview();
   }
-  void cycleEffect(int direction = 1) {
-    auto i = std::ranges::find(transitionEffects, transition.effect) - transitionEffects.begin();
-    chooseEffect((i + transitionEffects.size() + direction) % transitionEffects.size());
+  void cycleEffect(int direction=1) {
+    std::vector<std::string> ids;for(const auto& e:effectLibrary.effects)if(e.enabled)ids.push_back(e.id);
+    if(ids.empty())return;
+    const auto found=std::ranges::find(ids,transition.effect);
+    int index=found==ids.end()?0:found-ids.begin();
+    chooseEffectId(ids[(index+direction+ids.size())%ids.size()]);
   }
   void cycleDirection() {
     const auto motion = transitionMotion(transition.effect);
@@ -826,12 +986,151 @@ private:
     catch (const std::exception& e) { effectsStatus = e.what(); }
     invalidate();
   }
+  static bool inside(const Hit& b,float x,float y){return x>=b.x && x<b.x+b.w && y>=b.y && y<b.y+b.h;}
+  void paragraph(float x,float y,const std::string& value,float width,float size=12,int lines=3){
+    auto node=std::make_unique<TextNode>();node->setPosition(x,y+size);node->setSize(width,(size+6)*lines);
+    node->setText(value);node->setFontSize(size);node->setColor(muted);node->setMaxWidth(width);node->setMaxLines(lines);
+    contentParent().addChild(std::move(node));
+  }
+  std::pair<float,float> editorDisplay() const {
+    for(const auto& display:runtime.connection.outputs())if(output=="*" || output==display.connectorName){
+      const auto w=display.logicalWidth>0?display.logicalWidth:display.width;
+      const auto h=display.logicalHeight>0?display.logicalHeight:display.height;
+      if(w>0 && h>0)return {static_cast<float>(w),static_cast<float>(h)};
+    }
+    return {1920,1080};
+  }
+  void diagram(float x,float y,float width,float height,int index,bool guides=false){
+    auto box=std::make_unique<RectNode>();box->setPosition(x,y);box->setSize(width,height);
+    box->setStyle({.fill=rgbHex(0x101722),.radius=6});box->setClipChildren(true);
+    auto node=std::make_unique<LayoutDiagramNode>();node->setSize(width,height);node->config=layerConfig;node->index=index;
+    const auto [dw,dh]=editorDisplay();node->displayWidth=dw;node->displayHeight=dh;node->guides=guides;node->tool=placementTool;
+    box->addChild(std::move(node));contentParent().addChild(std::move(box));
+  }
+  void renderPickerLibrary(float left,float area,float /*w*/,float h){
+    const int columns=area>=760?3:2;const float cell=(area-(columns-1)*16)/columns;
+    beginScroll(126,h-88,126+((8+columns-1)/columns)*210);
+    for(int i=0;i<8;++i){
+      const float x=left+(i%columns)*(cell+16),y=126+(i/columns)*210;
+      rect(*root,x,y,cell,194,rgbHex(0x222a34),10);
+      diagram(x+10,y+10,cell-20,108,i);
+      text(*root,x+12,y+128,std::string(galleryNames[i]),16,ink,cell-24);
+      paragraph(x+12,y+153,std::string(layoutDescription(i)),cell-24,11,2);
+      if(savedLayerView==galleryIds[i])text(*root,x+cell-100,y+12,"Saved picker",10,accent,90);
+      hit(x,y,cell,194,[this,i]{chooseSelectorLayout(i);});
+    }
+    endScroll();text(*root,left,h-61,"Choose a card to edit · 1–8 opens a layout · Changes apply when saved",11,muted,area);
+  }
+  float placementHeight(float area) const {
+    const auto [dw,dh]=editorDisplay();return std::min(std::clamp(window.height()-390.F,130.F,260.F),area*dh/dw);
+  }
+  void renderPlacement(float left,float area){
+    const int index=selectorIndex();
+    std::vector<std::pair<PlacementTool,std::string>> modes{{PlacementTool::Move,index==7?"Place focus":"Position"},{PlacementTool::Height,"Band height"}};
+    if(index==7)modes.insert(modes.begin()+1,{PlacementTool::Aim,"Aim fan"});
+    if(index==1 || index==4 || index==5 || index==6)modes.push_back({PlacementTool::Cards,"Card size"});
+    if(index!=2 && index!=3)modes.push_back({PlacementTool::Angle,index==7?"Fan opening":"Angle"});
+    if(index==4)modes.push_back({PlacementTool::Ring,"Ring size"});
+    const float cell=(area-(modes.size()-1)*6)/modes.size();
+    for(std::size_t i=0;i<modes.size();++i){const auto [tool,label]=modes[i];
+      button(left+i*(cell+6),182,cell,label,[this,tool]{placementTool=tool;invalidate();},placementTool==tool,34);
+    }
+    paragraph(left,232,std::string(placementHelp(index,placementTool)),area,12,2);
+    const auto [dw,dh]=editorDisplay();const float height=placementHeight(area),width=height*dw/dh;
+    const float x=left+(area-width)/2,y=278;
+    diagram(x,y,width,height,index,true);
+    placementBounds=visibleBounds(x,y,width,height);
+    // Keep the original canvas dimensions for pointer mapping even when partly clipped.
+    placementCanvas={x,y,width,height,{}};
+    if(placementTool==PlacementTool::Angle || placementTool==PlacementTool::Aim){
+      const auto style=editorStyle(layerConfig,index);const float degrees=placementTool==PlacementTool::Aim?fanDirectionDegrees(style):index==7?style.fanSpread:style.angle;
+      text(*root,left,y+height+10,std::to_string(static_cast<int>(std::round(degrees)))+(placementTool==PlacementTool::Aim?"° · 0° up · 90° right · 180° down · 270° left":"° · drag left / right to adjust"),12,accent,area);
+    }else text(*root,left,y+height+10,"Screen preview · "+std::to_string(static_cast<int>(dw))+" × "+std::to_string(static_cast<int>(dh)),11,muted,area);
+  }
+  void updatePlacement(){
+    if(placementCanvas.w<=0 || placementCanvas.h<=0)return;
+    const float x=(px-placementCanvas.x)/placementCanvas.w,y=(py+pageScroll-placementCanvas.y)/placementCanvas.h;
+    const auto [dw,dh]=editorDisplay();placeLayout(layerConfig,selectorIndex(),placementTool,x,y,dw,dh);
+    settingsStatus="Placement updated. Save to use it with your hotkey.";invalidate();
+  }
+  fs::path previewAsset(const char* name) const {
+    auto local=fs::read_symlink("/proc/self/exe").parent_path().parent_path()/"data/previews"/name;
+    if(fs::exists(local))return local;
+    return fs::path(BALLPAPER_INSTALL_ASSETS).parent_path()/"previews"/name;
+  }
+  void prepareEffectSamples(){
+    if(sampleA.ready() && sampleB.ready())return;
+    const auto a=previewAsset("warm.png"),b=previewAsset("cool.png");
+    if(fs::exists(a) && !sampleA.loading())sampleA.load(a.string(),"cover",{},320,[](bool){});
+    if(fs::exists(b) && !sampleB.loading())sampleB.load(b.string(),"cover",{},320,[](bool){});
+  }
+  void changeEffectMembership(const std::string& id,bool enabled){
+    try{
+      auto next=effectLibrary;auto* e=next.find(id);if(!e)return;e->enabled=enabled;
+      saveEffectLibrary(next);effectLibrary=std::move(next);
+      effectsStatus=enabled?"Added to My effects.":"Removed from My effects. Restore it under Add effects; saved settings are unchanged.";
+      hoveredEffect.clear();invalidate();
+    }catch(const std::exception& e){effectsStatus=e.what();invalidate();}
+  }
+  void renderEffectLibrary(float left,float area,float w,float h){
+    button(left,126,140,addingEffects?"← My effects":"Add effects",[this]{addingEffects=!addingEffects;effectQuery.clear();editingEffectSearch=false;invalidate();});
+    button(w-192,126,162,"Import effect…",[this]{importingEffect=true;editingEffectSearch=false;importError.clear();replaceInput=true;invalidate();},true);
+    rect(*root,left,174,area,28,rgbHex(0x222a34),6);
+    text(*root,left+10,182,effectQuery.empty()&&!editingEffectSearch?"Find effects…  ·  Ctrl+F":effectQuery+(editingEffectSearch?"│":""),12,muted,area-20);
+    hit(left,174,area,28,[this]{editingEffectSearch=true;replaceInput=true;invalidate();});
+    std::vector<const EffectDefinition*> entries;for(const auto& e:effectLibrary.effects)if(e.enabled!=addingEffects && (effectQuery.empty() || lower(e.name+" "+e.description).find(lower(effectQuery))!=std::string::npos))entries.push_back(&e);
+    const int columns=area>=760?3:2;const float cell=(area-(columns-1)*14)/columns;
+    beginScroll(208,h-112,208+((entries.size()+columns-1)/columns)*206);
+    TransitionNode from,to;sampleA.paint(from);sampleB.paint(to);
+    for(std::size_t i=0;i<entries.size();++i){
+      const auto& e=*entries[i];const float x=left+(i%columns)*(cell+14),y=208+(i/columns)*206;
+      if(y+194-pageScroll<scrollTop || y-pageScroll>scrollBottom)continue;
+      rect(*root,x,y,cell,194,rgbHex(0x222a34),10);
+      auto node=std::make_unique<TransitionNode>();node->setPosition(x+8,y+8);node->setSize(cell-16,88);
+      node->current=to.current;node->previous=from.current;node->config.effect=e.id;node->config.shader=e.shader;
+      node->config.direction=std::string(defaultTransitionDirection(e.id));node->config.duration=e.duration;
+      node->progress=hoveredEffect==e.id?std::min(effectPhase,1.F):.42F;
+      effectTileNodes.push_back({e.id,node.get()});contentParent().addChild(std::move(node));
+      text(*root,x+10,y+105,e.name,14,ink,cell-20);
+      paragraph(x+10,y+129,e.description,cell-20,11,2);
+      text(*root,x+10,y+171,e.id==savedTransition.effect?"Desktop default":e.custom()?"Imported":"Built-in",10,accent,cell-94);
+      button(x+cell-82,y+162,72,addingEffects?"Add":"Remove",[this,id=e.id]{changeEffectMembership(id,addingEffects);},false,26);
+      effectCards.push_back({visibleBounds(x,y,cell,158),e.id});
+      hit(x,y,cell,158,[this,id=e.id]{chooseEffectId(id);});
+    }
+    if(entries.empty())paragraph(left,228,!effectQuery.empty()?"No matching effects. Try a different name or clear the search.":addingEffects?"All available effects are already in My effects. Import a JSON package or GLSL transition to add more.":"Your effect library is empty. Choose Add effects to restore effects or import your own.",area,15,4);
+    endScroll();paragraph(left,h-96,effectsStatus,area,11,3);
+  }
+  void importEffect(){
+    try{
+      auto definition=readEffectImport(importDraft);
+      if(!runtime.renderer.makeCurrent(window.renderTarget()))throw std::runtime_error("Could not prepare the effect preview.");
+      ShaderProgram validation;validation.create(transitionVertex,customTransitionFragment(definition.shader).c_str());
+      auto next=effectLibrary;const auto id=addEffect(next,std::move(definition));saveEffectLibrary(next);effectLibrary=std::move(next);
+      importError.clear();chooseEffectId(id);effectsStatus="Imported into My effects. Preview it, then Save to use it on your desktop.";
+    }catch(const std::exception& e){importError=e.what();invalidate();}
+  }
+  void renderEffectImport(float left,float area,float w,float h){
+    beginScroll(126,h-112,480);
+    text(*root,left,128,"Import a custom effect",21,ink,area);
+    paragraph(left,164,"Choose a Ballpaper effect JSON package or a GLSL transition file. The app copies it into your library after checking that it compiles.",area,13,3);
+    rect(*root,left,232,area,38,rgbHex(0x222a34),8);
+    text(*root,left+12,243,importDraft.empty()?"Paste the file path here…":importDraft+"│",13,ink,area-24,TextEllipsize::Start);
+    hit(left,232,area,38,[this]{replaceInput=true;invalidate();});
+    paragraph(left,292,"GLSL effects use transition(vec2 uv), progress, getFromColor(uv) and getToColor(uv). See docs/custom-effects.md for the format and a working example.",area,12,4);
+    if(!importError.empty())paragraph(left,378,importError,area,12,5);
+    endScroll();
+    button(left,h-60,110,"Cancel",[this]{importingEffect=false;effectMenu=true;invalidate();});
+    button(w-192,h-60,162,"Import & preview",[this]{importEffect();},true);
+  }
   void renderEffects(float left, float area, float w, float h) {
+    if(importingEffect){renderEffectImport(left,area,w,h);return;}
+    if(effectMenu){renderEffectLibrary(left,area,w,h);return;}
     if (revealSettings) { renderWindowReveal(left, area, w, h); return; }
-    text(*root, left, 123, scanning ? "Reading your library…" : "Your library · preview only", 12, muted, area - 170);
-    button(w - 184, 116, 154, "Window reveal…", [this] { revealSettings = true; effectMenu = false; previewTimer.stop(); invalidate(); }, false, 28);
-    const auto index = std::ranges::find(transitionEffects, transition.effect) - transitionEffects.begin();
-    button(left, 150, area - 88, std::string(transitionLabels.at(index)) + "  ▾", [this, index] { effectPage = index < 8 ? 0 : 1 + (index - 8) / 10; effectMenu = !effectMenu; invalidate(); }, true);
+    const float contentHeight = std::max(h, 700.0F);
+    beginScroll(116, h - 112, contentHeight - 106);
+    text(*root, left, 123, "Preview only · Save makes this your default", 12, muted, area);
+    button(left, 150, area - 88, effectName(transition.effect), [this] { effectMenu = !effectMenu; invalidate(); }, true);
     button(w - 110, 150, 36, "←", [this] { cycleEffect(-1); });
     button(w - 66, 150, 36, "→", [this] { cycleEffect(1); });
     button(left, 196, 128, transitionMotion(transition.effect) == TransitionMotion::Fixed ? "Fixed motion" : transitionMotion(transition.effect) == TransitionMotion::Falling ? "Falls down" : transition.effect == "vampire-blood-wash" ? (transition.direction == "up" ? "Up-right" : "Down-right") : "Direction: " + transition.direction, [this] { cycleDirection(); });
@@ -839,44 +1138,28 @@ private:
     button(w - 228, 196, 34, "−", [this] { adjustDuration(-100); });
     text(*root, w - 184, 207, std::to_string(transition.duration) + " ms", 13, ink, 110);
     button(w - 64, 196, 34, "+", [this] { adjustDuration(100); });
-    text(*root, left, 253, "Hold each image", 13, ink, area - 220);
+    text(*root, left, 253, "Preview pause", 13, ink, area - 220);
     button(w - 228, 242, 34, "−", [this] { adjustInterval(-500); });
     text(*root, w - 184, 253, std::to_string(transition.interval / 1000) + (transition.interval % 1000 ? ".5 s" : ".0 s"), 13, ink, 110);
     button(w - 64, 242, 34, "+", [this] { adjustInterval(500); });
-    const float previewHeight = std::max(64.0F, h - 472);
+    const float previewHeight = contentHeight - 472;
     rect(*root, left, 288, area, previewHeight, rgbHex(0x101218));
     auto node = std::make_unique<TransitionNode>(); previewNode = node.get();
-    node->setPosition(left, 288); node->setSize(area, previewHeight); preview.paint(*node); root->addChild(std::move(node));
-    text(*root, left, h - 178, previewCaption, 12, muted, area);
-    button(left, h - 148, 90, "Previous", [this] { stepPreview(-1); });
-    button(left + 98, h - 148, 100, previewPlaying ? "Pause" : "Play", [this] { togglePreview(); }, previewPlaying);
-    button(left + 206, h - 148, 90, "Next", [this] { stepPreview(1); });
-    text(*root, left + 310, h - 137, "← → browse · Space pause", 10, muted, area - 310);
+    node->setPosition(left, 288); node->setSize(area, previewHeight); preview.paint(*node); contentParent().addChild(std::move(node));
+    text(*root, left, contentHeight - 178, previewCaption, 12, muted, area);
+    button(left, contentHeight - 148, 90, "Previous", [this] { stepPreview(-1); });
+    button(left + 98, contentHeight - 148, 100, previewPlaying ? "Pause" : "Play", [this] { togglePreview(); }, previewPlaying);
+    button(left + 206, contentHeight - 148, 90, "Next", [this] { stepPreview(1); });
+    text(*root, left + 310, contentHeight - 137, "← → browse · Space pause", 10, muted, area - 310);
+    endScroll();
     text(*root, left, h - 96, effectsStatus, 12, muted, area);
     button(left, h - 60, 92, "Reset", [this] { transition = {}; changeEffectSettings(); });
     button(w - 278, h - 60, 100, "Revert", [this] { transition = savedTransition; changeEffectSettings(); });
     button(w - 168, h - 60, 138, "Save", [this] { saveEffects(); }, true);
-    if (effectMenu) {
-      rect(*root, left, 196, area, 280, rgbHex(0x20252c), 10);
-      const auto first = hits.size();
-      const float column = (area - 24) / 2;
-      const std::size_t start = effectPage == 0 ? 0 : 8 + (effectPage - 1) * 10;
-      const auto end = std::min(transitionEffects.size(), start + (effectPage == 0 ? 8 : 10));
-      for (std::size_t i = start; i < end; ++i) {
-        const auto slot = i - start;
-        const float x = left + 8 + (slot < 5 ? 0 : column + 8), y = 204 + (slot % 5) * 44;
-        button(x, y, column, std::string(transitionLabels[i]), [this, i] { chooseEffect(i); }, transition.effect == transitionEffects[i]);
-      }
-      button(left + 8, 434, 36, "←", [this] { effectPage = (effectPage + 3) % 4; invalidate(); });
-      text(*root, left + 54, 445, effectPage == 0 ? "Basic & Studio" : "Community · " + std::to_string(effectPage) + "/3", 12, ink, area - 108);
-      button(w - 74, 434, 36, "→", [this] { effectPage = (effectPage + 1) % 4; invalidate(); });
-      // The popup is painted last; its hits must also precede the controls underneath.
-      std::rotate(hits.begin(), hits.begin() + first, hits.end());
-    }
   }
   void renderWindowReveal(float left, float area, float w, float h) {
+    beginScroll(116, h - 112, 432);
     text(*root, left, 123, "Wallpaper effects and window fade timing", 12, muted, area);
-    button(left, 150, 180, "← Effect preview", [this] { closeWindowReveal(); });
     text(*root, left, 207, "Reveal starts", 14, ink, area - 220);
     button(w - 228, 196, 34, "−", [this] { adjustRevealStart(-5); });
     text(*root, w - 184, 207, std::to_string(transition.revealStart) + "%", 14, ink, 110);
@@ -889,6 +1172,7 @@ private:
     text(*root, left, 339, "Longer fades bring your windows back more gently.", 12, muted, area);
     text(*root, left, 367, "Layer pickers begin fading after expanding to fullscreen.", 12, muted, area);
     text(*root, left, 401, "↑ ↓ start · ← → duration · Ctrl+S saves", 11, muted, area);
+    endScroll();
     text(*root, left, h - 96, effectsStatus, 12, muted, area);
     button(left, h - 60, 92, "Reset", [this] {
       transition.revealStart = TransitionConfig{}.revealStart; transition.revealDuration = TransitionConfig{}.revealDuration;
@@ -901,6 +1185,7 @@ private:
     button(w - 168, h - 60, 138, "Save", [this] { saveEffects(); }, true);
   }
   void renderAppearance(float left, float area, float w, float h) {
+    beginScroll(116, h - 112, 452);
     text(*root, left, 123, appearance.wallpaperBackdrop ? "Glass bends and frosts the selected wallpaper." : runtime.connection.extension<CompositorBlur>().supported() ? "Desktop blur available · strength follows compositor settings" : "Client blur unavailable · compositor rules may still provide blur", 12, muted, area);
     text(*root, left, 161, "Background opacity", 14, ink, area - 230);
     button(w - 240, 150, 34, "−", [this] { changeOpacity(-5); });
@@ -926,25 +1211,110 @@ private:
     button(w - 230, 396, 200, appearance.wallpaperBackdrop ? "Wallpaper" : "Desktop", [this] {
       appearance.wallpaperBackdrop = !appearance.wallpaperBackdrop; previewAppearance();
     }, appearance.wallpaperBackdrop);
+    endScroll();
     text(*root, left, h - 96, appearanceStatus, 12, muted, area);
     button(left, h - 60, 92, "Reset", [this] { appearance = {}; previewAppearance(); });
     button(w - 278, h - 60, 100, "Revert", [this] { appearance = savedAppearance; appearanceStatus = "Saved appearance restored."; invalidate(); });
     button(w - 168, h - 60, 138, "Save", [this] { saveAppAppearance(); }, true);
   }
   void openLayerSettings() {
-    appearanceTab = effectsTab = effectMenu = false;
+    appearanceTab = effectsTab = effectMenu = importingEffect = editingEffectSearch = false; selectorLibrary=true; selectorAdvanced=false;
     layerSettings = true; colors = about = editingPath = editingSearch = editingBorder = false;
     editingRole.clear(); invalidate();
   }
   int selectorIndex() const {return std::ranges::find(galleryIds,layerConfig.view)-galleryIds.begin();}
   std::string& selectorBorderColor() {return selectorIndex()==0?layerConfig.borderColor:layerConfig.layouts[selectorIndex()].borderColor;}
+  std::string& selectorBorderRole() {return selectorIndex()==0?layerConfig.borderThemeRole:layerConfig.layouts[selectorIndex()].borderThemeRole;}
+  void openBorderPicker(){
+    refreshBorderTheme();borderReturnScroll=pageScroll;editingBorder=true;
+    hexDraft=selectorBorderColor();borderRoleDraft=selectorBorderRole();borderHsv=hsvFromHex(hexDraft);replaceHex=true;invalidate();
+  }
+  void closeBorderPicker(){
+    editingBorder=false;draggingColour=0;pageScroll=borderReturnScroll;scrollPage=pageId();invalidate();
+  }
+  bool commitBorderColour(){
+    if(!borderRoleDraft.empty() && !validHex(hexDraft))hexDraft=selectorBorderColor();
+    if(!validHex(hexDraft)){settingsStatus="Choose a colour or enter a complete #RRGGBB value.";invalidate();return false;}
+    selectorBorderColor()=lower(hexDraft);selectorBorderRole()=borderRoleDraft;
+    closeBorderPicker();settingsStatus="Border colour updated. Save to keep it.";return true;
+  }
+  void updateBorderColour(){
+    if(draggingColour==1){borderHsv.saturation=std::clamp((px-colourPlane.x)/colourPlane.w,0.F,1.F);borderHsv.value=1-std::clamp((py+pageScroll-colourPlane.y)/colourPlane.h,0.F,1.F);}
+    else if(draggingColour==2)borderHsv.hue=std::clamp((py+pageScroll-hueStrip.y)/hueStrip.h,0.F,.99999F);
+    hexDraft=hsvToHex(borderHsv);replaceHex=true;invalidate();
+  }
+  void colourGradient(float x,float y,float w,float h,Color a,Color b,bool vertical=false){
+    auto node=std::make_unique<RectNode>();node->setPosition(x,y);node->setSize(w,h);
+    node->setStyle({.fillMode=FillMode::LinearGradient,.gradientDirection=vertical?GradientDirection::Vertical:GradientDirection::Horizontal,
+      .gradientStops={{{0,a},{1,b},{1,b},{1,b}}}});contentParent().addChild(std::move(node));
+  }
+  void renderBorderPicker(float left,float area,float w,float h){
+    button(left,126,area,"← Back to "+std::string(galleryNames[selectorIndex()])+" settings",[this]{closeBorderPicker();});
+    beginScroll(174,h-112,570);
+    const bool themed=!borderRoleDraft.empty();
+    rect(*root,left,186,24,24,themed?accent:rgbHex(0x39414b),4);
+    if(themed)text(*root,left+5,187,"✓",16,rgbHex(0x171b21),20);
+    text(*root,left+36,188,"Use theme colour",16,ink,area-36);
+    hit(left,178,area,40,[this]{borderRoleDraft=borderRoleDraft.empty()?"primary":"";invalidate();});
+    paragraph(left,232,themed?"Choose a theme role. The border follows that colour when your theme changes.":"Drag in the colour square for shade and saturation; use the rainbow strip for hue.",area,12,2);
+    if(themed){
+      const auto& theme=borderTheme();const float cell=(area-16)/3;
+      for(std::size_t i=0;i<theme.colours.size();++i){const auto& swatch=theme.colours[i];const float x=left+(i%3)*(cell+8),y=278+(i/3)*64;
+        rect(*root,x,y,cell,56,swatch.role==borderRoleDraft?rgbHex(0x454b52):rgbHex(0x252b33),6);
+        rect(*root,x+8,y+8,24,24,rgbHex(std::stoul(swatch.hex.substr(1),nullptr,16)),4);
+        text(*root,x+40,y+10,swatch.label,12,ink,cell-44);text(*root,x+8,y+38,swatch.hex,10,muted,cell-16);
+        hit(x,y,cell,56,[this,role=swatch.role]{borderRoleDraft=role;invalidate();});
+      }
+      paragraph(left,420,theme.source,area,12,2);
+    }else{
+      colourPlane={left,278,area-52,170,{}};hueStrip={w-62,278,32,170,{}};
+      const auto full=hsvToHex({borderHsv.hue,1,1});
+      colourGradient(left,278,area-52,170,rgbHex(0xffffff),rgbHex(std::stoul(full.substr(1),nullptr,16)));
+      colourGradient(left,278,area-52,170,rgba(0,0,0,0),rgba(0,0,0,1),true);
+      for(int i=0;i<6;++i){const auto a=hsvToHex({i/6.F,1,1}),b=hsvToHex({(i+1)/6.F,1,1});
+        colourGradient(w-62,278+i*170.F/6,32,170.F/6+.2F,rgbHex(std::stoul(a.substr(1),nullptr,16)),rgbHex(std::stoul(b.substr(1),nullptr,16)),true);
+      }
+      const float cx=left+borderHsv.saturation*(area-52),cy=278+(1-borderHsv.value)*170;
+      rect(*root,cx-5,cy-5,10,10,rgbHex(0xffffff),5);rect(*root,cx-3,cy-3,6,6,rgbHex(0x101218),3);
+      rect(*root,w-65,278+borderHsv.hue*170-2,38,4,rgbHex(0xffffff),1);
+      button(left,462,area,"Hex (optional): "+hexDraft,[this]{replaceHex=true;invalidate();});
+    }
+    const auto sample=resolvedBorderColour(validHex(hexDraft)?hexDraft:selectorBorderColor(),borderRoleDraft);
+    rect(*root,left,514,area,44,rgbHex(std::stoul(sample.substr(1),nullptr,16)),8);
+    rect(*root,left+3,517,area-6,38,rgbHex(0x20252c),6);text(*root,left+14,527,"Border preview",13,ink,area-28);
+    endScroll();
+    text(*root,left,h-96,validHex(hexDraft)?"Preview only · Use colour, then Save the layout":"Choose a colour or enter a complete #RRGGBB value.",11,muted,area);
+    button(left,h-60,110,"Cancel",[this]{closeBorderPicker();});
+    button(w-192,h-60,162,"Use colour",[this]{commitBorderColour();},true);
+  }
   void chooseSelectorLayout(int index) {
-    layerConfig.view=galleryIds[index];settingsRow=0;editingBorder=false;
+    layerConfig.view=galleryIds[index];settingsRow=0;pageScroll=0;editingBorder=false;selectorLibrary=false;selectorAdvanced=false;placementTool=PlacementTool::Move;
     settingsStatus=index==7?"Widths and reach are automatic. Gap 0 joins the slices.":"Editing "+std::string(galleryNames[index])+" only. Save to keep changes.";invalidate();
   }
   void cycleSelectorLayout(int direction) {chooseSelectorLayout((selectorIndex()+direction+static_cast<int>(galleryIds.size()))%galleryIds.size());}
-  int selectorPageSize() const {return std::clamp(static_cast<int>((window.height()-320)/42),4,12);}
   struct SelectorRow {std::string label,value;bool color=false;std::function<void(int)> adjust;};
+  std::string selectorSection(const SelectorRow& row, int index) const {
+    if (index == 0) return "Layout & geometry";
+    if (row.label == "Border width") return "Borders";
+    if (row.label == "App transition") return "In-app wallpaper changes";
+    if (row.label == "Departure effect") return "Layer departure";
+    return {};
+  }
+  bool visualSetting(const std::string& label) const {
+    return label=="Band height" || label=="Band position" || label=="Card width" || label=="Card height" || label=="Aim angle"
+      || label=="Ring width" || label=="Ring height" || label=="Spread" || label.starts_with("Distance from")
+      || label=="Slice angle" || label=="Perspective angle" || label=="Curve angle" || label=="Card tilt";
+  }
+  float selectorRowY(int index) {
+    const auto rows=selectorRows();float y=selectorAdvanced?182:332+placementHeight(window.width()-246);
+    for(int i=0;i<=index && i<static_cast<int>(rows.size());++i){
+      if(!selectorAdvanced && visualSetting(rows[i].label))continue;
+      if(!selectorSection(rows[i],i).empty())y+=32;
+      if(i==index)return y;
+      y+=88;
+    }
+    return y;
+  }
   std::vector<SelectorRow> selectorRows() {
     std::vector<SelectorRow> rows;
     auto add=[&](std::string label,float& value,float low,float high,float step,std::string unit) {
@@ -960,6 +1330,7 @@ private:
       add("Band height",s.height,10,100,5,"%");add("Band position",s.position,0,100,5,"% from top");
       if(index==7) {
         add("Spread",s.fanSpread,30,360,15," degrees");
+        rows.push_back({"Aim angle",std::to_string(static_cast<int>(std::round(fanDirectionDegrees(s))))+"°",false,[p=&s](int d){p->fanRotation=std::fmod(p->fanRotation+d*5+360.F,360.F);}});
         rows.push_back({"Wallpaper count",std::to_string(s.fanCount),false,[p=&s.fanCount](int d){*p=std::clamp(*p+d,3,24);}});
         add("Gap",s.fanGap,0,80,2," px");
         rows.push_back({"Screen edge",s.edge,false,[p=&s](int d){
@@ -998,16 +1369,12 @@ private:
       if(index!=3 && index!=7)add("Corner radius",s.radius,0,80,4," px");
       add("Border width",s.borderWidth,0,12,1," px");
     }
-    rows.push_back({"Border colour",editingBorder?hexDraft+"|":selectorBorderColor(),true,[this](int){
-      editingBorder=true;hexDraft=selectorBorderColor();replaceHex=true;
-    }});
-    const auto effect=std::ranges::find(transitionEffects,s.transition);
-    rows.push_back({"App transition",effect==transitionEffects.end()?"Global setting":std::string(transitionLabels[effect-transitionEffects.begin()]),false,[p=&s](int d){
-      const auto it=std::ranges::find(transitionEffects,p->transition);
-      int index=it==transitionEffects.end()?0:1+(it-transitionEffects.begin());index=(index+d+31)%31;
-      p->transition=index?transitionEffects[index-1]:"global";
-      p->transitionDirection=defaultTransitionDirection(p->transition);
-      p->transitionDuration=isStudioTransition(p->transition)?studioDuration(p->transition):communityTransitionIndex(p->transition)>=0?communityDuration(p->transition):300;
+    rows.push_back({"Border colour",selectorBorderRole().empty()?"Choose colour…":"Theme · "+selectorBorderRole(),true,[this](int){openBorderPicker();}});
+    rows.push_back({"App transition",s.transition=="global"?"Global setting":effectName(s.transition),false,[this,p=&s](int d){
+      std::vector<std::string> ids{"global"};for(const auto& e:effectLibrary.effects)if(e.enabled)ids.push_back(e.id);
+      const auto it=std::ranges::find(ids,p->transition);const int old=it==ids.end()?0:it-ids.begin();
+      p->transition=ids[(old+d+ids.size())%ids.size()];p->transitionDirection=defaultTransitionDirection(p->transition);
+      const auto* e=effectLibrary.find(p->transition);p->transitionDuration=e?e->duration:300;
     }});
     if(s.transition!="global") {
       rows.push_back({"Transition duration",std::to_string(s.transitionDuration)+" ms",false,[p=&s.transitionDuration](int d){*p=std::clamp(*p+d*100,100,5000);}});
@@ -1037,17 +1404,15 @@ private:
       LayerConfig defaults;layerConfig.layouts[0]=defaults.layouts[0];
       layerConfig.height=defaults.height;layerConfig.position=defaults.position;layerConfig.gap=defaults.gap;
       layerConfig.angle=defaults.angle;layerConfig.radius=defaults.radius;layerConfig.borderWidth=defaults.borderWidth;layerConfig.borderColor=defaults.borderColor;
+      layerConfig.borderThemeRole=defaults.borderThemeRole;
     } else layerConfig.layouts[selectorIndex()]=defaultLayoutStyle(static_cast<GalleryView>(selectorIndex()));
-    editingBorder=false;settingsRow=0;settingsStatus="This layout's defaults restored. Save to keep them.";invalidate();
+    editingBorder=false;settingsRow=0;pageScroll=0;settingsStatus="This layout's defaults restored. Save to keep them.";invalidate();
   }
   void saveLayerSettings(bool preview) {
     if (busy) return;
     try {
-      if (editingBorder) {
-        if (!validHex(hexDraft)) throw std::runtime_error("Enter a border colour as #RRGGBB.");
-        selectorBorderColor() = lower(hexDraft); editingBorder = false;
-      }
-      layerConfig.directory = directory.string(); saveLayerConfig(layerConfig);
+      if (editingBorder && !commitBorderColour())return;
+      layerConfig.directory = directory.string(); saveLayerConfig(layerConfig); savedLayerView=layerConfig.view;
       settingsStatus = "Saved. Your hotkey will use this style and library.";
       if (preview) {
         const auto executable = fs::read_symlink("/proc/self/exe").string();
@@ -1062,27 +1427,30 @@ private:
     invalidate();
   }
   void renderLayerSettings(float left,float area,float w,float h) {
-    button(left,126,34,"←",[this]{cycleSelectorLayout(-1);});
-    button(left+42,126,area-84,"Layout: "+std::string(galleryNames[selectorIndex()]),[this]{cycleSelectorLayout(1);},true);
-    button(w-64,126,34,"→",[this]{cycleSelectorLayout(1);});
+    if(editingBorder){renderBorderPicker(left,area,w,h);return;}
+    if(selectorLibrary){renderPickerLibrary(left,area,w,h);return;}
+    button(left,126,140,"← Picker library",[this]{selectorLibrary=true;invalidate();});
+    text(*root,left+156,135,std::string(galleryNames[selectorIndex()]),18,ink,area-302);
+    button(w-170,126,140,selectorAdvanced?"Visual placement":"Fine controls",[this]{selectorAdvanced=!selectorAdvanced;invalidate();},false);
     auto rows=selectorRows();settingsRow=std::clamp(settingsRow,0,static_cast<int>(rows.size())-1);
-    const int count=selectorPageSize(),first=settingsRow/count*count;
-    for(int i=first;i<std::min(first+count,static_cast<int>(rows.size()));++i) {
-      const auto& row=rows[i];const float y=174+(i-first)*42;
+    beginScroll(174,h-112,selectorRowY(rows.size()-1)+92);
+    if(!selectorAdvanced)renderPlacement(left,area);
+    for(int i=0;i<static_cast<int>(rows.size());++i){
+      const auto& row=rows[i];if(!selectorAdvanced && visualSetting(row.label))continue;
+      const float y=selectorRowY(i);const auto section=selectorSection(row,i);
+      if(!section.empty())text(*root,left,y-26,section,12,accent,area);
       text(*root,left,y+10,row.label,13,settingsRow==i?accent:ink,area-260);
-      if(row.color) {
-        rect(*root,w-246,y+7,24,24,rgbHex(std::stoul(selectorBorderColor().substr(1),nullptr,16)),4);
+      if(row.color){
+        rect(*root,w-246,y+7,24,24,rgbHex(std::stoul(resolvedBorderColour(selectorBorderColor(),selectorBorderRole()).substr(1),nullptr,16)),4);
         button(w-212,y,182,row.value,[this,i]{adjustLayerSetting(i,1);},editingBorder);
-      } else {
+      }else{
         button(w-270,y,32,"−",[this,i]{adjustLayerSetting(i,-1);});
         text(*root,w-228,y+10,row.value,12,ink,158);
         button(w-62,y,32,"+",[this,i]{adjustLayerSetting(i,1);});
       }
+      paragraph(left,y+44,std::string(settingHelp(row.label)),area,12,2);
     }
-    text(*root,left,h-132,"1–8/G layout · "+std::to_string(first+1)+"–"+std::to_string(std::min(first+count,static_cast<int>(rows.size())))+" of "+std::to_string(rows.size()),11,muted,area-110);
-    text(*root,left,h-108,"Departure controls affect layers; App transition affects the library.",11,muted,area);
-    button(w-114,h-144,38,"↑",[this,count]{settingsRow=std::max(0,settingsRow-count);invalidate();});
-    button(w-68,h-144,38,"↓",[this,count]{settingsRow=std::min(static_cast<int>(selectorRows().size())-1,settingsRow+count);invalidate();});
+    endScroll();
     text(*root,left,h-82,settingsStatus,12,muted,area);
     button(left,h-60,92,"Reset",[this]{resetSelector();});
     button(w-306,h-60,92,"Save",[this]{saveLayerSettings(false);});
@@ -1095,10 +1463,9 @@ private:
       std::sort(roles.begin(), roles.end(), [](const auto& a, const auto& b) { return a.size() == b.size() ? a < b : a.size() < b.size(); });
     return roles;
   }
-  std::size_t colorPageSize() const { return 2 * static_cast<std::size_t>(std::clamp(static_cast<int>((window.height() - 414) / 52), 2, 12)); }
   void renderColors(float left, float area, float w, float h) {
     if (themeTargetsPage) {
-      text(*root, left, 90, "Apply theme", 26, ink, area);
+      beginScroll(126, h - 112, 414);
       text(*root, left, 136, "Choose where Ballpaper sends your palette.", 14, muted, area);
       const std::vector<std::pair<std::string, std::string>> targets{{"noctalia", "Noctalia"}, {"hellwal", "Hellwal templates"}};
       for (std::size_t i = 0; i < targets.size(); ++i) {
@@ -1123,55 +1490,51 @@ private:
         persistThemeSettings();
       });
       text(*root, left, 382, "Only applied wallpapers update the theme. Browsing never does.", 12, muted, area);
-      text(*root, left, h - 108, status, 12, muted, area);
-      button(left, h - 78, 160, "Back to palette", [this] { themeTargetsPage = false; invalidate(); });
-      button(w - 174, h - 78, 144, busy ? "Working…" : "Apply now", [this] { saveColors(true); }, true);
+      endScroll();
+      text(*root, left, h - 96, status, 12, muted, area);
+
+      button(w - 174, h - 60, 144, busy ? "Working…" : "Apply now", [this] { saveColors(true); }, true);
       return;
     }
-    button(left, 80, 112, colorMode == "dark" ? "Dark palette" : "Light palette", [this] {
+    const float sampleY = palette.empty() ? 300 : 174 + ((colorRoles().size() + 1) / 2) * 52 + 20;
+    beginScroll(126, h - 112, sampleY + 112);
+    button(left, 126, 112, colorMode == "dark" ? "Dark palette" : "Light palette", [this] {
       colorMode = colorMode == "dark" ? "light" : "dark"; editingRole.clear();
       if (!palette.empty()) selectPaletteMode(palette, colorMode);
       invalidate();
     });
-    button(left + 122, 80, area - 270, scheme, [this] {
+    button(left + 122, 126, area - 270, scheme, [this] {
       const std::vector<std::string> choices{"comfort", "classic", "neon", "monochrome"};
       auto it = std::find(choices.begin(), choices.end(), scheme);
       scheme = it == choices.end() || ++it == choices.end() ? choices.front() : *it; invalidate();
     });
-    button(w - 168, 80, 138, "Generate", [this] { generateColors(); });
-    text(*root, left, 138, !palette.empty() ? "Editing palette from " + fs::path(palette.value("wallpaper", "")).filename().string() :
+    button(w - 168, 126, 138, "Generate", [this] { generateColors(); });
+    text(*root, left, 174, !palette.empty() ? "Editing palette from " + fs::path(palette.value("wallpaper", "")).filename().string() :
       filtered.empty() ? "Select a wallpaper in Local library to generate a palette." : "Generate from " + items[filtered[selected]].name, 12, muted, area);
     if (palette.empty()) {
       text(*root, left, 210, "Give your desktop a colour story.", 24, ink, area);
       text(*root, left, 258, "Generate a palette, edit its roles, then choose your theme targets.", 14, muted, area);
     } else {
       const auto roles = colorRoles();
-      const auto count = colorPageSize();
-      if (rolePage >= roles.size()) rolePage = 0;
       const float cell = (area - 16) / 2;
-      for (std::size_t i = 0; i < std::min(count, roles.size() - rolePage); ++i) {
-        const auto role = roles[rolePage + i];
+      for (std::size_t i = 0; i < roles.size(); ++i) {
+        const auto role = roles[i];
         const auto hex = palette["colors"][role][colorMode]["color"].get<std::string>();
-        const float x = left + (i % 2) * (cell + 16), y = 174 + (i / 2) * 52;
+        const float x = left + (i % 2) * (cell + 16), y = 210 + (i / 2) * 52;
         rect(*root, x, y, cell, 44, role == editingRole ? rgbHex(0x343b44) : rgbHex(0x20252c), 8);
         rect(*root, x + 10, y + 8, 28, 28, rgbHex(std::stoul(hex.substr(1), nullptr, 16)), 6);
         std::string label = role; std::replace(label.begin(), label.end(), '_', ' ');
         text(*root, x + 48, y + 4, label, 12, ink, cell - 58);
         text(*root, x + 48, y + 24, hex, 10, muted, cell - 58);
-        hits.push_back({x, y, cell, 44, [this, role, hex] {
-          editingRole = role; hexDraft = hex; replaceHex = true; invalidate();
-        }});
+        hit(x, y, cell, 44, [this, role, hex] {
+          editingRole = role; hexDraft = hex; replaceHex = true; pageScroll = scrollLimit; invalidate();
+        });
       }
-      const float navigation = h - 234;
-      text(*root, left, navigation + 10, std::to_string(rolePage + 1) + "–" +
-        std::to_string(std::min(rolePage + count, roles.size())) + " of " + std::to_string(roles.size()) + " colour roles", 12, muted, area - 190);
-      button(w - 210, navigation, 82, "←", [this, count] { rolePage = rolePage >= count ? rolePage - count : 0; invalidate(); });
-      button(w - 118, navigation, 88, "→", [this, count] { if (rolePage + count < palette["colors"].size()) rolePage += count; invalidate(); });
       if (!editingRole.empty()) {
-        rect(*root, left, h - 184, area, 60, rgbHex(0x20252c), 10);
-        text(*root, left + 14, h - 176, editingRole + " · " + colorMode, 11, muted, area - 225);
-        text(*root, left + 14, h - 154, hexDraft + "│", 18, ink, area - 225);
-        button(w - 228, h - 174, 92, "Reset", [this] {
+        rect(*root, left, sampleY + 36, area, 60, rgbHex(0x20252c), 10);
+        text(*root, left + 14, sampleY + 44, editingRole + " · " + colorMode, 11, muted, area - 225);
+        text(*root, left + 14, sampleY + 66, hexDraft + "│", 18, ink, area - 225);
+        button(w - 228, sampleY + 46, 92, "Reset", [this] {
           if (generated.contains("colors") && generated["colors"].contains(editingRole)) {
             hexDraft = generated["colors"][editingRole][colorMode]["color"].get<std::string>();
             setPaletteRole(palette, editingRole, colorMode, hexDraft);
@@ -1179,7 +1542,7 @@ private:
           }
           invalidate();
         });
-        button(w - 128, h - 174, 98, "Update", [this] {
+        button(w - 128, sampleY + 46, 98, "Update", [this] {
           try { setPaletteRole(palette, editingRole, colorMode, hexDraft); paletteDraft = true; editingRole.clear(); status = "Colour updated. Save or apply to keep your edits."; }
           catch (const std::exception& e) { status = e.what(); }
           invalidate();
@@ -1189,22 +1552,27 @@ private:
           if (!palette["colors"].contains(role)) return rgbHex(fallback);
           return rgbHex(std::stoul(palette["colors"][role][colorMode]["color"].get<std::string>().substr(1), nullptr, 16));
         };
-        rect(*root, left, h - 184, area, 60, roleColor("color0", 0x20252c), 10);
-        text(*root, left + 16, h - 168, "A preview of your atmosphere", 17, roleColor("color15", 0xffffff), area - 150);
-        rect(*root, w - 150, h - 170, 104, 32, roleColor("color4", 0xeac59b), 8);
-        text(*root, w - 136, h - 164, "Make it yours", 11, roleColor("color0", 0x101319), 90);
+        rect(*root, left, sampleY + 36, area, 60, roleColor("color0", 0x20252c), 10);
+        text(*root, left + 16, sampleY + 52, "A preview of your atmosphere", 17, roleColor("color15", 0xffffff), area - 150);
+        rect(*root, w - 150, sampleY + 50, 104, 32, roleColor("color4", 0xeac59b), 8);
+        text(*root, w - 136, sampleY + 56, "Make it yours", 11, roleColor("color0", 0x101319), 90);
       }
     }
-    text(*root, left, h - 108, status, 12, muted, area);
-    button(left, h - 78, 120, "Library", [this] { colors = false; invalidate(); });
-    button(w - 346, h - 78, 160, "Save palette", [this] { saveColors(false); });
-    button(w - 174, h - 78, 144, "Apply theme", [this] { themeTargetsPage = true; editingRole.clear(); invalidate(); }, true);
+    endScroll();
+    text(*root, left, h - 96, status, 12, muted, area);
+    button(w - 346, h - 60, 160, "Save palette", [this] { saveColors(false); });
+    button(w - 174, h - 60, 144, "Apply theme", [this] { themeTargetsPage = true; editingRole.clear(); invalidate(); }, true);
   }
 
   bool galleryActive() const { return !layerSettings && !colors && !about; }
+  LayoutStyle galleryStyle(GalleryView view) const {
+    auto style=layerConfig.layouts[static_cast<int>(view)];
+    if(view==GalleryView::Slices){style.borderColor=layerConfig.borderColor;style.borderThemeRole=layerConfig.borderThemeRole;style.borderWidth=layerConfig.borderWidth;}
+    return style;
+  }
   void setGalleryView(GalleryView view) {
     layerSettings = colors = about = editingBorder = false;
-    gallery.preview = false; gallery.style=layerConfig.layouts[static_cast<int>(view)];gallery.setView(view); gallery.select(selected,false);
+    gallery.preview = false; gallery.style=galleryStyle(view);gallery.setView(view); gallery.select(selected,false);
     try { writeState(layerConfigPath().parent_path()/"picker.json", {{"version",1},{"view",galleryIds[static_cast<int>(view)]}}); }
     catch(const std::exception& e) { status=e.what(); }
     invalidate();
@@ -1218,70 +1586,75 @@ private:
     select(next);
   }
   void renderGallery(float w,float h) {
-    auto fill=rgbHex(0x101319);fill.a=appearance.opacity/100;
-    rect(*root,0,0,w,h,fill);
-    window.setOpaque(appearance.opacity==100);
-    if(appearance.wallpaperBackdrop && !filtered.empty()) {
-      auto image=std::make_unique<Image>();image->setSize(w,h);image->setFit(ImageFit::Cover);image->setOpacity(.22F*appearance.opacity/100);
-      const auto& item=items[filtered[selected]];
-      image->setSourceFile(window.renderTarget().renderer(),item.preview.empty()?item.path:item.preview,{.targetSize=800,.blurRadius=18});
-      root->addChild(std::move(image));
-    }
-    gallery.style=layerConfig.layouts[static_cast<int>(gallery.view)];
-    gallery.setSize(w-48,h-310,layerConfig.angle,window.effectiveBufferScale());
+    const float left = 216, area = w - left - 30;
+    gallery.style=galleryStyle(gallery.view);
+    gallery.setSize(area,h-330,layerConfig.angle,window.effectiveBufferScale());
     auto canvas=std::make_unique<GalleryNode>(gallery);galleryNode=canvas.get();
-    canvas->setPosition(24,178);canvas->setSize(w-48,h-310);root->addChild(std::move(canvas));
+    canvas->setPosition(left,178);canvas->setSize(area,h-330);root->addChild(std::move(canvas));
     if(filtered.empty()) {
-      text(*root,44,h*.45F,scanning?"Reading your collection…":"Your next atmosphere starts here.",25,ink,w-88);
-      text(*root,44,h*.45F+44,remote?"Search Wallhaven above and press Enter.":"Choose a folder with images or videos. Ctrl+L changes the folder.",14,muted,w-88);
+      text(*root,left,h*.45F,scanning?"Reading your collection…":"Choose your next wallpaper",23,ink,area);
+      text(*root,left,h*.45F+40,remote?"Search Wallhaven above and press Enter.":"Choose a folder with images or videos to get started.",13,muted,area);
     }
-    text(*root,24,27,"Ballpaper",23,ink,132);
-    button(162,22,82,"Library",[this]{localLibrary();},!remote);
-    button(252,22,102,"Wallhaven",[this]{query.clear();searchRemote();},remote);
-    button(362,22,92,"Folder…",[this]{beginPath();});
-    button(w-240,22,114,"Settings",[this]{openLayerSettings();});
-    button(w-118,22,44,window.fullscreen()?"↙":"↗",[this]{window.toggleFullscreen();});
-    button(w-66,22,42,"×",[this]{running=false;});
-    const float tab=(w-48-(galleryNames.size()-1)*6)/galleryNames.size();
-    for(int i=0;i<static_cast<int>(galleryNames.size());++i)button(24+i*(tab+6),76,tab,std::string(galleryNames[i]),[this,i]{setGalleryView(static_cast<GalleryView>(i));},static_cast<int>(gallery.view)==i);
-    const float searchWidth=w-370;
-    rect(*root,24,128,searchWidth,36,rgbHex(0x20252c),10);
-    text(*root,36,137,editingPath?"Folder: "+pathDraft+"│":(query.empty()?"Search your wallpapers…":query)+(editingSearch?"│":""),13,editingSearch||editingPath?ink:muted,searchWidth-24);
-    hits.push_back({24,128,searchWidth,36,[this]{if(!editingPath)editingSearch=true;invalidate();}});
-    button(w-338,126,174,output=="*"?"All displays":output,[this]{nextOutput();});
-    button(w-156,126,132,"Fit: "+mode,[this]{nextMode();});
+    text(*root,left,59,remote?"SFW search · Downloads are saved to your library":directory.string(),10,muted,area);
+    const float searchWidth = area - (remote && !editingPath ? 94 : 190);
+    rect(*root,left,80,searchWidth,36,rgbHex(0x20252c),10);
+    text(*root,left+12,89,editingPath?pathDraft+"│":editingSearch?query+"│":query.empty()?(remote?"Search Wallhaven…":"Search wallpapers…"):query,13,editingSearch||editingPath?ink:muted,searchWidth-24,editingPath||editingSearch?TextEllipsize::Start:TextEllipsize::End);
+    hit(left,80,searchWidth,36,[this]{if(!editingPath)editingSearch=true;invalidate();});
+    if (!remote || editingPath) button(w-212,80,88,editingPath?"Cancel":"Folder…",[this]{if(editingPath){editingPath=false;invalidate();}else beginPath();});
+    button(w-116,80,86,editingPath?"Open":remote?"Search":"Refresh",[this]{if(editingPath)openFolder();else if(remote)searchRemote();else rescan();});
+    button(left,126,156,"View: "+std::string(galleryNames[static_cast<int>(gallery.view)])+" ▾",[this]{viewMenu=!viewMenu;invalidate();});
+    const float targetWidth = area - 156 - 16 - 124;
+    button(left+164,126,targetWidth,output=="*"?"All displays":output,[this]{nextOutput();});
+    button(w-154,126,124,"Fit: "+mode,[this]{nextMode();});
     if(!filtered.empty()) {
       const auto& item=items[filtered[selected]];
       const bool video=isVideo(item.path);
-      text(*root,24,h-119,item.name,19,ink,video?w-370:w-48);
+      text(*root,left,h-142,item.name,18,ink,area);
       if(video){
-        button(w-324,h-122,92,paused?"Resume":"Pause",[this]{paused=!paused;playback("pause",paused);});
-        button(w-224,h-122,92,mutedAudio?"Unmute":"Mute",[this]{mutedAudio=!mutedAudio;playback("mute",mutedAudio);});
-        button(w-124,h-122,100,"Vol "+std::to_string(volume),[this]{volume=volume>=100?0:volume+10;playback("volume",volume);});
-      }
-      text(*root,24,h-88,std::to_string(selected+1)+" / "+std::to_string(filtered.size())+" · "+(isVideo(item.path)?"Video · poster preview":"Image")+" · "+status,11,muted,w-48);
+        button(left,h-110,90,paused?"Resume":"Pause",[this]{paused=!paused;playback("pause",paused);},false,28);
+        button(left+98,h-110,90,mutedAudio?"Unmute":"Mute",[this]{mutedAudio=!mutedAudio;playback("mute",mutedAudio);},false,28);
+        button(left+196,h-110,100,"Vol "+std::to_string(volume),[this]{volume=volume>=100?0:volume+10;playback("volume",volume);},false,28);
+      } else text(*root,left,h-108,std::to_string(selected+1)+" / "+std::to_string(filtered.size())+" · "+status,11,muted,area);
+    } else text(*root,left,h-108,status,12,muted,area);
+    button(left,h-64,36,"←",[this]{if(remote){if(remotePage>1)searchRemote(remotePage-1);}else navigateGallery(-1);});
+    button(left+44,h-64,36,"→",[this]{if(remote){if(remotePage<remoteLastPage)searchRemote(remotePage+1);}else navigateGallery(1);});
+    button(left+88,h-64,104,gallery.preview?"Back to view":"Preview",[this]{gallery.preview=!gallery.preview;invalidate();});
+    button(w-174,h-64,144,busy?"Working…":remote?"Download + set":"Set wallpaper",[this]{apply();},true);
+    text(*root,left,h-20,remote?"Page "+std::to_string(remotePage)+" of "+std::to_string(remoteLastPage)+" · ← → buttons change page":"Arrows browse · Enter applies · Space previews · 1–8 changes view",10,muted,area);
+    if (viewMenu) {
+      rect(*root,left,170,area,108,rgbHex(0x20252c),10);
+      const auto first = hits.size();
+      const float cell = (area - 40) / 4;
+      for (int i=0;i<static_cast<int>(galleryNames.size());++i)
+        button(left+8+(i%4)*(cell+8),178+(i/4)*46,cell,std::string(galleryNames[i]),
+          [this,i]{viewMenu=false;setGalleryView(static_cast<GalleryView>(i));},static_cast<int>(gallery.view)==i);
+      std::rotate(hits.begin(),hits.begin()+first,hits.end());
     }
-    button(24,h-64,36,"←",[this]{navigateGallery(-1);});
-    button(68,h-64,36,"→",[this]{navigateGallery(1);});
-    button(112,h-64,104,gallery.preview?"Back to view":"Preview",[this]{gallery.preview=!gallery.preview;invalidate();});
-    if(remote) {
-      button(224,h-64,100,"Page "+std::to_string(remotePage),[this]{searchRemote(remotePage<remoteLastPage?remotePage+1:1);});
-    } else button(224,h-64,88,"Refresh",[this]{rescan();});
-    button(w-302,h-64,126,"Colours",[this]{theme();});
-    button(w-168,h-64,144,busy?"Working…":remote?"Download + set":"Set wallpaper",[this]{apply();},true);
-    text(*root,24,h-20,"Hover / arrows browse · Click / Enter apply · Space preview · 1–8 / G view · F11 fullscreen",10,muted,w-48);
-    window.setSceneRoot(root.get());
     if(gallery.moving())window.requestFrameTick();
+  }
+  void navigation(float y, const std::string& label, std::function<void()> action, bool active) {
+    if (active) rect(*root, 14, y, 160, 38, rgbHex(0x34383e), 8);
+    else if (pointerInside && px >= 14 && px < 174 && py >= y && py < y + 38)
+      rect(*root, 14, y, 160, 38, rgbHex(0x20252c), 8);
+    if (active) rect(*root, 14, y + 10, 3, 18, accent, 1);
+    text(*root, 28, y + 10, label, 13, active ? ink : muted, 140);
+    hit(14, y, 160, 38, [this, action=std::move(action)] {
+      viewMenu = editingPath = editingSearch = editingBorder = importingEffect = editingEffectSearch = false; hoveredEffect.clear();
+      editingRole.clear(); action();
+    });
   }
 
   void rebuild() {
-    dirty = false; hits.clear(); controls.clear(); previewNode = nullptr; galleryNode=nullptr;
-    if (!layerSettings || !effectsTab) { previewTimer.stop(); preview.clear(); }
+    dirty = false; hits.clear(); controls.clear(); controlBounds.clear(); previewNode = nullptr; galleryNode=nullptr;
+    scrollContent = nullptr; scrollLimit = 0; placementBounds={};colourPlane={};hueStrip={}; effectCards.clear();effectTileNodes.clear();
+    const auto currentPage = pageId();
+    if (scrollPage != currentPage) { pageScroll = 0; draggingScroll = false; scrollPage = currentPage; }
+    if (!effectsActive()) previewTimer.stop();
+    if (!layerSettings || !effectsTab) preview.clear();
     window.setSceneRoot(nullptr);
     root = std::make_unique<RectNode>();
     const float w = window.width(), h = window.height(), left = 216, area = w - left - 30;
     root->setSize(w, h); root->setStyle({.fillMode = FillMode::None}); root->setClipChildren(true);
-    if(galleryActive()){renderGallery(w,h);return;}
     const float opacity = appearance.opacity / 100;
     bool hasWallpaper = false;
     if (appearance.wallpaperBackdrop && selected < filtered.size()) {
@@ -1306,38 +1679,43 @@ private:
     window.setOpaque(appearance.opacity == 100 && !hasWallpaper);
     rect(*root, 24, 26, 32, 32, accent, 10); text(*root, 34, 29, "B", 21, rgbHex(0x171a20));
     text(*root, 68, 30, "Ballpaper", 23, ink);
-    text(*root, 26, 100, "YOUR COLLECTION", 10, muted, 150);
-    button(18, 128, 152, "Local library", [this] { localLibrary(); }, !about && !colors && !remote && !layerSettings);
-    button(18, 174, 152, "Wallhaven", [this] { query.clear(); searchRemote(); }, remote && !colors && !layerSettings);
-    button(18, 220, 152, "Folder…", [this] { beginPath(); });
-    button(18, 266, 152, "Refresh", [this] { rescan(); });
-    button(18, 312, 152, "Colours", [this] { theme(); }, colors);
-    text(*root, 26, 358, "VIEW", 10, muted, 150);
-    button(18, 380, 72, "Picker", [this] { layerSettings = colors = about = false; invalidate(); });
-    button(98, 380, 72, "Wall", [this] { setGalleryView(GalleryView::Wall); });
-    button(18, 426, 152, "Settings", [this] { openLayerSettings(); }, layerSettings);
-    if (h > 620) text(*root, 26, h - 112, "Your space, your colours.", 11, muted, 150);
-    button(18, h - 72, 152, "About Ballpaper", [this] { about = !about; colors = layerSettings = editingBorder = false; invalidate(); });
-    text(*root, left, 27, "A different atmosphere.", 23, ink, area - 70);
-    button(w - 58, 22, 34, "×", [this] { running = false; });
+    text(*root, 26, 88, "WALLPAPERS", 10, muted, 150);
+    navigation(110,"Library",[this]{if(remote)localLibrary();else{layerSettings=colors=about=false;invalidate();}},galleryActive()&&!remote);
+    navigation(154,"Wallhaven",[this]{if(remote){layerSettings=colors=about=false;invalidate();}else{query.clear();searchRemote();}},galleryActive()&&remote);
+    navigation(198,"Colours",[this]{theme();},colors);
+    text(*root, 26, 266, "CUSTOMISE", 10, muted, 150);
+    navigation(288,"Layer picker",[this]{openLayerSettings();},layerSettings&&!appearanceTab&&!effectsTab);
+    navigation(332,"Effects",[this]{openEffects();},layerSettings&&effectsTab);
+    navigation(376,"Appearance",[this]{openLayerSettings();appearanceTab=true;invalidate();},layerSettings&&appearanceTab);
+    navigation(h-64,"About",[this]{about=true;colors=layerSettings=editingBorder=false;editingRole.clear();invalidate();},about);
+    const std::string title = galleryActive() ? (remote ? "Wallhaven" : "Library") : colors ? "Colours" : about ? "About Ballpaper" : appearanceTab ? "Appearance" : effectsTab ? "Wallpaper effects" : editingBorder?"Border colour":"Layer picker";
+    text(*root,left,27,title,23,ink,area-110);
+    button(w-116,22,38,window.fullscreen()?"↙":"↗",[this]{window.toggleFullscreen();});
+    button(w-68,22,38,"×",[this]{running=false;});
+    if(galleryActive()){renderGallery(w,h);window.setSceneRoot(root.get());return;}
     if (layerSettings) {
-      button(left, 78, 112, "Selector", [this] { appearanceTab = effectsTab = false; editingBorder = false; invalidate(); }, !appearanceTab && !effectsTab);
-      button(left + 122, 78, 142, "Appearance", [this] { appearanceTab = true; effectsTab = false; editingBorder = false; invalidate(); }, appearanceTab);
-      button(left + 274, 78, 112, "Effects", [this] { openEffects(); }, effectsTab);
+      if (effectsTab) {
+        button(left,80,140,"My effects",[this]{effectMenu=true;addingEffects=importingEffect=editingEffectSearch=revealSettings=false;effectQuery.clear();invalidate();},effectMenu&&!addingEffects&&!importingEffect);
+        button(left+150,80,140,"Edit effect",[this]{effectMenu=importingEffect=editingEffectSearch=false;closeWindowReveal();},!effectMenu&&!importingEffect&&!revealSettings);
+        button(left+300,80,area-300,"Window reveal",[this]{revealSettings=true;effectMenu=importingEffect=editingEffectSearch=false;previewTimer.stop();invalidate();},revealSettings);
+      } else text(*root,left,84,appearanceTab?"How Ballpaper looks on your desktop.":editingBorder?"Choose a custom colour or follow your theme.":selectorLibrary?"Choose a layout, then arrange it on your screen.":"Arrange this picker visually, then save it for your hotkey.",13,muted,area);
       if (effectsTab) renderEffects(left, area, w, h);
       else if (appearanceTab) renderAppearance(left, area, w, h);
       else renderLayerSettings(left, area, w, h);
       window.setSceneRoot(root.get()); return;
     }
     if (colors) {
+      button(left,80,126,"Palette",[this]{themeTargetsPage=false;invalidate();},!themeTargetsPage);
+      button(left+136,80,168,"Theme targets",[this]{themeTargetsPage=true;editingRole.clear();invalidate();},themeTargetsPage);
       renderColors(left, area, w, h); window.setSceneRoot(root.get()); return;
     }
+    beginScroll(116,h-40,366);
     text(*root,left,160,"Ballpaper / native Wayland",25,ink,area);
     text(*root,left,212,"Inspired by skwd-wall, by liixini. MIT-licensed reference.",14,muted,area);
     text(*root,left,248,"Native UI components: Noctalia Authors, MIT.",14,muted,area);
     text(*root,left,284,"C++ · Wayland · EGL · no Qt or GTK",14,accent,area);
     text(*root,left,322,"Eight views. One library. Your atmosphere.",18,ink,area);
-    button(left,h-70,140,"Back to library",[this]{about=false;invalidate();});
+    endScroll();
     window.setSceneRoot(root.get());
   }
 };

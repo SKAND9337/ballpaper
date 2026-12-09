@@ -29,20 +29,21 @@ int main() {
       "Per-layout controls did not round trip");
     require(profiles.radius==24 && profiles.gap==12 && profiles.layouts[4].cardWidth==32,"Changing one profile altered another");
     auto& fan=c.layouts[7];fan.fanSpread=270;fan.fanCount=9;fan.fanGap=6;
-    fan.fanX=-20;fan.fanY=135;fan.fanOpening=15;c.view="fan";
+    fan.fanX=-20;fan.fanY=135;fan.fanOpening=15;fan.fanRotation=37;c.view="fan";
     saveLayerConfig(c);const auto fanConfig=loadLayerConfig();
     require(fanConfig.view=="fan" && fanConfig.layouts[7].fanSpread==270 && fanConfig.layouts[7].fanCount==9
       && fanConfig.layouts[7].fanGap==6 && fanConfig.layouts[7].fanX==-20
-      && fanConfig.layouts[7].fanY==135 && fanConfig.layouts[7].fanOpening==15,"Fan settings did not round trip");
+      && fanConfig.layouts[7].fanY==135 && fanConfig.layouts[7].fanOpening==15 && fanConfig.layouts[7].fanRotation==37,"Fan settings did not round trip");
     require(fanConfig.layouts[5].angle==110 && fanConfig.layouts[5].edge=="left","Fan settings changed Hand");
     auto legacy=Json::parse(std::ifstream(layerConfigPath()));
     legacy["layouts"]["fan"].erase("fan_spread_degrees");legacy["layouts"]["fan"].erase("fan_gap_px");
     legacy["layouts"]["fan"].erase("fan_opening_percent");
+    legacy["layouts"]["fan"].erase("fan_rotation_degrees");legacy["layouts"]["fan"]["edge"]="right";
     legacy["layouts"]["fan"]["top_width_percent"]=0;legacy["layouts"]["fan"]["bottom_width_percent"]=0;
     legacy["layouts"]["fan"]["fan_radius_percent"]=100;legacy["layouts"]["fan"]["angle"]=0;
     writeState(layerConfigPath(),legacy);const auto migrated=loadLayerConfig().layouts[7];
     require(migrated.fanSpread==360 && migrated.fanGap==0 && migrated.fanOpening==0
-      && migrated.fanX==-20 && migrated.fanY==135,"Legacy Fan did not become radial while retaining its focus");
+      && migrated.fanX==-20 && migrated.fanY==135 && migrated.fanRotation==0 && fanDirectionDegrees(migrated)==270,"Legacy Fan did not retain its focus and orientation");
     fan.fanSpread=0;bool invalidSpread=false;
     try {saveLayerConfig(c);}catch(...){invalidSpread=true;}
     require(invalidSpread,"Invisible radial fan accepted");fan.fanSpread=270;c.view="hand";

@@ -105,6 +105,8 @@ try:
         assignment_state=ARTIFACTS/'state/ballpaper/state.json'
         unchanged=assignment_state.stat().st_mtime_ns
         app=start([str(BIN/'ballpaper'),'--effects','--directory',str(LIBRARY)],env,'effects')
+        wait_for(lambda:pixel(screen(),220,250)==(34,42,52),'Effects library did not appear');time.sleep(1);keys('-k','Return')
+        time.sleep(.5);screenshot('initial-editor')
         wait_for(lambda:pixel(screen(),800,450)==red,'Preview did not use the first library image')
         keys('-k','space') # Pause before the first automatic step.
         before=screen();time.sleep(1.2);assert pixel(screen(),800,450)==red,'Paused preview kept cycling'
@@ -116,7 +118,7 @@ try:
         assert json.loads(settings.read_text())['effect']=='crossfade','Preview unexpectedly saved settings'
         keys('-k','e','-k','d','-k','Up','-M','ctrl','-k','s','-m','ctrl')
         saved=json.loads(settings.read_text())
-        assert (saved['effect'],saved['direction'],saved['duration_ms'])==('slide','right',700),'Effect controls/save failed'
+        assert (saved['effect'],saved['direction'],saved['duration_ms'])==('slide','right',400),'Effect controls/save failed'
         if args.studio:
             # From Slide, cycle into each reference effect and check its original timing.
             keys('-k','e','-k','e','-k','e','-M','ctrl','-k','s','-m','ctrl')
@@ -135,17 +137,18 @@ try:
             processes.append(pointer);assert pointer.stdout.readline().strip()=='ready'
             def point(command):
                 pointer.stdin.write(command+'\n');pointer.stdin.flush();assert pointer.stdout.readline().strip()=='ok'
-            point('move 500 170 1440 1000');point('click');time.sleep(.1);screenshot('studio-effect-menu')
-            point('move 1000 220 1440 1000');point('click');keys('-M','ctrl','-k','s','-m','ctrl')
-            wait_for(lambda:json.loads(settings.read_text())['effect']=='sunlit-arcade','Studio menu click missed Arcade')
-            point('move 500 170 1440 1000');point('click');time.sleep(.1)
-            point('move 1000 310 1440 1000');point('click');keys('-M','ctrl','-k','s','-m','ctrl')
-            wait_for(lambda:json.loads(settings.read_text())['effect']=='photo-cutout','Studio menu click missed Cutout')
-            assert json.loads(settings.read_text())['preview_interval_ms']==1000,'Popup activated a control underneath'
-            point('move 190 700 1440 1000')
-            # Return to Slide for the existing pause/resume and handoff checks.
-            keys(*(['-k','e']*25),'-k','d','-k','d','-k','Up','-k','Up','-k','Up','-k','Up','-M','ctrl','-k','s','-m','ctrl')
-            wait_for(lambda:json.loads(settings.read_text())['effect']=='slide','Classic effect choice did not save')
+            def select_effect(query):
+                point('move 280 98 1440 1000');point('click')
+                keys('-M','ctrl','f','-m','ctrl',query,'-k','Return')
+                point('move 350 250 1440 1000');point('click')
+                keys('-M','ctrl','s','-m','ctrl')
+            select_effect('sunlit');screenshot('studio-effect-library')
+            wait_for(lambda:json.loads(settings.read_text())['effect']=='sunlit-arcade','Studio library click missed Arcade')
+            select_effect('photo cutout')
+            wait_for(lambda:json.loads(settings.read_text())['effect']=='photo-cutout','Studio library click missed Cutout')
+            assert json.loads(settings.read_text())['preview_interval_ms']==1000,'Library activated a control underneath'
+            select_effect('slide')
+            keys('-k','d','-k','Up','-M','ctrl','s','-m','ctrl')
             saved=json.loads(settings.read_text())
         if args.community:
             pointer=sp.Popen([str(ROOT/'build/pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True)
@@ -154,19 +157,16 @@ try:
                 for command in (f'move {x} {y} 1440 1000','click'):
                     pointer.stdin.write(command+'\n');pointer.stdin.flush();assert pointer.stdout.readline().strip()=='ok'
                 time.sleep(.15)
-            click(500,170)
-            for page in range(1,4):
-                click(1380,450);screenshot('community-menu-'+str(page))
-            click(400,260) # Last page, second row: Workspace Wipe.
-            keys('-M','ctrl','-k','s','-m','ctrl')
-            wait_for(lambda:json.loads(settings.read_text())['effect']=='workspace-wipe','Last community page is not selectable')
+            def select_effect(query,x=350,y=250):
+                keys('-k','F4','-M','ctrl','f','-m','ctrl',query,'-k','Return')
+                click(x,y);keys('-M','ctrl','s','-m','ctrl')
+            select_effect('workspace wipe');screenshot('community-library-selection')
+            wait_for(lambda:json.loads(settings.read_text())['effect']=='workspace-wipe','Last community effect is not selectable')
             assert json.loads(settings.read_text())['duration_ms']==500,'Upstream preset duration missing'
             assert json.loads(settings.read_text())['direction']=='down','Community selection retained the old horizontal direction'
-            assert json.loads(settings.read_text())['preview_interval_ms']==1000,'Popup clicked through'
-            # Reopening the menu follows the selected page; restore Slide from Basic & Studio.
-            click(500,170);screenshot('community-selected-page');click(1380,450);click(400,300)
-            keys('-k','d','-k','d',*(['-k','Up']*4),'-M','ctrl','-k','s','-m','ctrl')
-            wait_for(lambda:json.loads(settings.read_text())['effect']=='slide','Basic group unavailable')
+            assert json.loads(settings.read_text())['preview_interval_ms']==1000,'Library clicked through'
+            select_effect('slide')
+            keys('-k','d','-k','Up','-M','ctrl','s','-m','ctrl')
             saved=json.loads(settings.read_text())
         screenshot('effects-library-preview')
         keys('-k','space')
@@ -183,25 +183,25 @@ try:
         keys('-k','space')
         assert pixel(screen(),1350,450)==green,'Resume counted paused time and jumped to the end'
         wait_for(lambda:pixel(screen(),1350,450)==blue,'Resume did not complete the transition')
-        keys('-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'App failed to close')
+        keys('-k','Escape','-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'App failed to close')
         assert app.returncode==0
         # F4 releases the selector's exclusive keyboard before opening the same library preview.
         app=start([str(BIN/'ballpaper'),'--layer','--directory',str(LIBRARY)],env,'layer-to-effects')
         time.sleep(.5);keys('-k','F4')
         wait_for(lambda:b'--effects' in Path(f'/proc/{app.pid}/cmdline').read_bytes(),'F4 did not hand off to the app')
+        wait_for(lambda:pixel(screen(),220,250)==(34,42,52),'Effects library did not appear');time.sleep(1);keys('-k','Return')
         wait_for(lambda:pixel(screen(),800,450)==red,'F4 did not open the library preview')
-        keys('-k','space','-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'F4 handoff failed to close')
+        keys('-k','space','-k','Escape','-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'F4 handoff failed to close')
         assert app.returncode==0
         app=start([str(BIN/'ballpaper'),'--effects','--directory',str(LIBRARY)],env,'reopened-effects')
+        wait_for(lambda:pixel(screen(),220,250)==(34,42,52),'Effects library did not appear');time.sleep(1);keys('-k','Return')
         wait_for(lambda:pixel(screen(),800,450)==red,'Reopened preview failed')
         keys('-k','space','-M','ctrl','s','-m','ctrl')
         assert json.loads(settings.read_text())==saved,'Saved controls did not survive restart'
         sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position center'],env=env,check=True,stdout=sp.DEVNULL)
         time.sleep(.2);screenshot('effects-small-window')
         if args.community:
-            click(800,400);click(1015,680);screenshot('community-small-menu')
-            click(900,495) # Vine Plait in the right column, second row.
-            keys('-M','ctrl','-k','s','-m','ctrl')
+            select_effect('vine plait',650,480);screenshot('community-small-library')
             wait_for(lambda:json.loads(settings.read_text())['effect']=='vine-plait','Small-window community selection failed')
             assert json.loads(settings.read_text())['duration_ms']==2600,'Vine preset timing missing'
             assert json.loads(settings.read_text())['direction']=='down','Vine did not default to vertical travel'
@@ -209,7 +209,7 @@ try:
                 keys('-k','d','-M','ctrl','-k','s','-m','ctrl')
                 wait_for(lambda:json.loads(settings.read_text())['direction']==expected,'Vertical control offered the wrong direction')
             keys('-k','Right');time.sleep(.7);screenshot('community-library-transition')
-        keys('-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'Reopened app did not close')
+        keys('-k','Escape','-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'Reopened app did not close')
         assert app.returncode==0
     print(json.dumps(dict(result='passed',effects=results,library_preview=not bool(args.umbriel or args.niri),artifacts=str(ARTIFACTS)),indent=2),flush=True)
 finally:
