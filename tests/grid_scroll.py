@@ -57,11 +57,11 @@ try:
         command=[str(BIN/'ballpaper'),'--view',view,'--directory',str(args.library or LIBRARY)]
         if layer:command+=['--layer','--output',output]
         begin=time.monotonic();app=start(command,env,('layer-' if layer else 'main-')+view)
-        sample=(120,100 if layer else 300)
+        sample=(120 if layer else 300,100 if layer else 300)
         if not args.library:wait_for(lambda:pixel(frame(),*sample)==colors[0],'Initial grid did not load',timeout=15)
         else:time.sleep(1.5)
         timings.append(dict(view=view,layer=layer,initial_seconds=round(time.monotonic()-begin,3)))
-        point(f'move 120 {sample[1]} 1440 1000');time.sleep(.3)
+        point(f'move {sample[0]} {sample[1]} 1440 1000');time.sleep(.3)
         initial=frame();point('wheel 1');time.sleep(.05);during=frame();time.sleep(.7);settled=frame()
         assert during!=initial and during!=settled,'Grid did not animate between rows'
         if not args.library:assert pixel(settled,*sample)==colors[6],'One wheel notch did not advance exactly one row'
@@ -75,7 +75,7 @@ try:
         if not args.library:assert pixel(frame(),*sample)==colors[6],'Smooth deltas were lost'
         point('wheel -1');time.sleep(.8)
         for _ in range(6):point('wheel 1')
-        point('wheel -1');point(f'move 121 {sample[1]+1} 1440 1000')
+        point('wheel -1');point(f'move {sample[0]+1} {sample[1]+1} 1440 1000')
         time.sleep(1);stopped=frame();time.sleep(.4)
         assert stopped==frame(),'Wheel burst continued moving after settling'
         for _ in range(6):point('wheel -3')

@@ -68,11 +68,11 @@ try:
         pointer=sp.Popen([str(ROOT/'build/pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True)
         processes.append(pointer);assert pointer.stdout.readline().strip()=='ready'
         def point(command):pointer.stdin.write(command+'\n');pointer.stdin.flush();assert pointer.stdout.readline().strip()=='ok'
-        point('move 148 299 1440 1000');time.sleep(.4);shot('hover-swatches')
+        point('move 320 299 1440 1000');time.sleep(.4);shot('hover-swatches')
         point('click');wait_for(lambda:current()==str(LIBRARY/'00-wallpaper.png'),'Hover/click did not apply the visible card')
         keys('-k','4');time.sleep(.3)
         stamp=(ARTIFACTS/'state/ballpaper/state.json').stat().st_mtime_ns
-        point('move 40 194 1440 1000');point('click');time.sleep(.3)
+        point('move 232 194 1440 1000');point('click');time.sleep(.3)
         assert (ARTIFACTS/'state/ballpaper/state.json').stat().st_mtime_ns==stamp,'Hex transparent corner activated a card'
         point('move 1420 950 1440 1000')
         keys('-k','space');time.sleep(.3);shot('preview');keys('-k','Escape')

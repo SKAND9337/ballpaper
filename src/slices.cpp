@@ -4,6 +4,8 @@
 #include "gallery.h"
 #include "background.h"
 #include "core/deferred_call.h"
+#include "core/timer_manager.h"
+#include "colour_picker.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -46,8 +48,10 @@ public:
     runtime.connection.setKeyboardEventCallback([this](const KeyboardEvent& event) { keyboard(event); });
     runtime.connection.setPointerEventCallback([this](const PointerEvent& event) { pointer(event); });
     if (!surface.initialize()) throw std::runtime_error("This compositor cannot create a wallpaper selection layer");
+    refreshBorderTheme();themeColourTimer.startRepeating(std::chrono::seconds(1),[this]{if(refreshBorderTheme())rebuild();});
   }
   ~Slices() {
+    themeColourTimer.stop();
     gallery.changed = {};
     alive = false;
     departurePlayer.clear();
@@ -68,6 +72,7 @@ private:
     long long index = 0;
   };
   Runtime runtime;
+  Timer themeColourTimer;
   std::vector<Item> items;
   std::vector<std::size_t> order;
   std::string target;

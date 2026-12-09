@@ -62,7 +62,7 @@ try:
     wait_for(lambda: (RUNTIME/'ballpaper.sock').exists(), 'Daemon failed')
     app = start([str(BIN/'ballpaper'), '--settings', '--directory', str(LIBRARY)], env, 'settings')
     time.sleep(.7)
-    previous = save()
+    keys('-k', '1'); previous = save()
     for i, view in enumerate(views):
         # Three Up presses from the first row reach the departure controls.
         keys('-k', str(i+1), *steps('Up', 3), *steps('Right', choices.index(effects[i])))
@@ -77,7 +77,7 @@ try:
             if other != view: assert state['layouts'][other] == previous['layouts'][other], (view, 'Changed another picker', other)
         previous = state
     shot('departure-controls')
-    keys('-k', 'Escape', '-k', 'Escape'); wait_for(lambda: app.poll() is not None, 'Settings did not close')
+    keys('-k', 'Escape', '-k', 'Escape', '-k', 'Escape'); wait_for(lambda: app.poll() is not None, 'Settings did not close')
     assert settings.read_bytes() == original_global
     samples = {}
     for i, view in enumerate(views):
@@ -114,7 +114,7 @@ try:
     sp.run(['swaymsg', '[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position center'], env=env, check=True, stdout=sp.DEVNULL)
     keys('-k', '8', *steps('Up', 3)); shot('compact-departure-effect')
     keys('-k', 'Down', '-k', 'Down'); shot('compact-departure-timing')
-    keys('-k', 'Escape', '-k', 'Escape'); wait_for(lambda: app.poll() is not None, 'Settings did not close')
+    keys('-k', 'Escape', '-k', 'Escape', '-k', 'Escape'); wait_for(lambda: app.poll() is not None, 'Settings did not close')
     assert settings.read_bytes() == original_global and daemon.poll() is None
     print(json.dumps(dict(result='passed', artifacts=str(ARTIFACTS))), flush=True)
 finally:

@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cmath>
 #include <string>
 #include <string_view>
 namespace ballpaper {
@@ -15,14 +16,21 @@ inline GalleryView departureMotion(std::string_view effect,GalleryView picker) {
 struct LayoutStyle {
   float height=100, position=50, cardWidth=32, cardHeight=66, gap=28, angle=10;
   float radius=16, borderWidth=0, falloff=280, ringWidth=66, ringHeight=40;
-  float fanX=50, fanY=100, fanSpread=360, fanGap=0, fanOpening=0;
+  float fanX=50, fanY=100, fanSpread=360, fanGap=0, fanOpening=0, fanRotation=0;
   int fanCount=12;
   int columns=6, rows=3;
   std::string borderColor="#ffffff", edge="bottom", transition="global", transitionDirection="left";
+  std::string borderThemeRole;
   int transitionDuration=300;
   std::string departureEffect="default";
   int departureDuration=2200,fullscreenHold=300;
 };
+inline float fanBaseDegrees(const LayoutStyle& style) {
+  return style.edge=="top"?180:style.edge=="left"?90:style.edge=="right"?270:0;
+}
+inline float fanDirectionDegrees(const LayoutStyle& style) {
+  return std::fmod(fanBaseDegrees(style)+style.fanRotation,360.F);
+}
 inline LayoutStyle defaultLayoutStyle(GalleryView view) {
   LayoutStyle s;
   switch(view) {

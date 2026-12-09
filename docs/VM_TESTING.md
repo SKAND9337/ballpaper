@@ -40,13 +40,14 @@ particle ring), with no toolbar, badges or labels. Verify saved layout selection
 hover/click, Enter, held-key release and F2 settings handoff. Check desktop pixels
 remain visible outside the configured band, including while cards animate.
 
-In the app's Selector settings, switch layouts with the Layout arrows or 1–7/G.
+In the app's Layer picker library, choose a card or press 1–8. Drag its position,
+height, size and angle in the visual editor. Open Fine controls for exact values.
 Change each layout's card/grid controls, Save, reopen and verify the changes.
 Wall and Hex should initially fill the screen even if Slices uses a narrow band.
 Change Depth's card size, perspective and corners; Sandy's card and ring sizes;
 Hand's curve, spacing and all four screen edges; Collection's size and spacing.
 Reset one layout and verify the others retain their settings. At 720×540 use the
-page arrows or Page Up/Down to reach the remaining controls. Save & try layer
+wheel, touchpad, scrollbar or Page Up/Down to reach the remaining controls. Save & try layer
 must show the chosen layout, and Escape must return to its settings.
 
 Scroll Wall and Hex with single wheel notches, fast bursts and small touchpad

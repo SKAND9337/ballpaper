@@ -58,7 +58,7 @@ try:
     configure('instant'); ctl('apply', LIBRARY/'01.png')
     wait_for(lambda: current() == str(LIBRARY/'01.png'), 'Baseline failed')
     window = start([str(BIN/'ballpaper'), '--effects', '--directory', str(preview)], env, 'window')
-    time.sleep(.6); keys('-k', 'F11')
+    time.sleep(1.5); keys('-k', 'Return', '-k', 'F11')
     wait_for(lambda: coverage(frame()[1], green) > .3, 'Window missing')
     window_coverage = coverage(frame()[1], green)
     configure('wipe')

@@ -61,7 +61,8 @@ try:
     if args.niri:output=wait_for(lambda:ctl('status')['outputs'][0]['name'],'Niri output missing')
     configure('instant');apply(paths[0]);wait_for(lambda:near(pixel(frame()),red),'Baseline failed')
     app=start([str(BIN/'ballpaper'),'--effects','--directory',str(preview)],env,'window')
-    time.sleep(.6);keys('-k','F11')
+    wait_for(lambda:near(pixel(frame(),220,250),(34,42,52)),'Effects library missing');time.sleep(1);keys('-k','Return','-k','F11')
+    time.sleep(.5);shot('initial-editor')
     wait_for(lambda:near(pixel(frame()),green),'Opaque preview window missing');shot('window-before')
     configure();apply(paths[2]);rows=sample(1.8)
     (ARTIFACTS/'samples.json').write_text(json.dumps(rows))
@@ -89,13 +90,13 @@ try:
     assert all(near(c,green) for _,c in sample(.6)),'Restore covered the window'
     # Keyboard focus stays on the app even while its fullscreen content is covered.
     configure(duration=1800);apply(paths[2]);time.sleep(.2)
-    keys('-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'Overlay took keyboard focus')
+    keys('-k','Escape','-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'Overlay took keyboard focus')
     wait_for(lambda:near(pixel(frame()),blue),'Desktop did not retain the new wallpaper')
     time.sleep(.5)
     if not args.niri:
         # The overlay's empty input region must also pass clicks to the window.
         app=start([str(BIN/'ballpaper'),'--effects','--directory',str(preview)],env,'click-window')
-        time.sleep(.6);keys('-k','F11')
+        wait_for(lambda:near(pixel(frame(),220,250),(34,42,52)),'Effects library missing');time.sleep(1);keys('-k','Return','-k','F11')
         wait_for(lambda:near(pixel(frame()),green),'Click-test window missing')
         pointer=sp.Popen([str(ROOT/'build/pointer-test-driver'),output],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True)
         processes.append(pointer);assert pointer.stdout.readline().strip()=='ready'

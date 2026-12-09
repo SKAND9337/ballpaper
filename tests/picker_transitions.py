@@ -54,7 +54,7 @@ try:
     # App transition settings remain independent of Wall's layer departure.
     keys('-k','3',*sum((['-k','Down'] for _ in range(9)),[]),*sum((['-k','Right'] for _ in range(7)),[]),'-M','ctrl','s','-m','ctrl')
     assert json.loads(config.read_text())['layouts']['wall']['transition_duration_ms']==1000
-    keys('-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'Settings did not close')
+    keys('-k','Escape','-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'Settings did not close')
     assert global_effect.read_bytes()==original_global,'Picker settings changed the global transition'
     ctl('apply',LIBRARY/'00-wallpaper.png','--output',output);wait_for(lambda:current()==str(LIBRARY/'00-wallpaper.png'),'Baseline failed');time.sleep(.3)
     app=start([str(BIN/'ballpaper'),'--layer','--view','wall','--output',output],env,'wall-apply');time.sleep(.7)

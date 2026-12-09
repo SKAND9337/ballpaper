@@ -33,7 +33,7 @@ try:
             pointer.stdin.write(command+'\n');pointer.stdin.flush();assert pointer.stdout.readline().strip()=='ok'
         time.sleep(.1)
     app=start([str(BIN/'ballpaper'),'--effects','--directory',str(LIBRARY)],env,'app')
-    time.sleep(.7);click(1320,130);shot('window-reveal-defaults')
+    time.sleep(.7);click(590,98);shot('window-reveal-defaults')
     saved=save();assert (saved['window_reveal_start_percent'],saved['window_reveal_duration_ms'])==(70,900)
     # Both pointer controls must persist independently of the effect's timing.
     click(1228,214);click(1392,306);saved=save()
@@ -47,14 +47,14 @@ try:
     assert (saved['effect'],saved['duration_ms'])==('wipe',1500)
     keys('-k','Down','-k','Right');saved=save();stop(app)
     app=start([str(BIN/'ballpaper'),'--effects','--directory',str(LIBRARY)],env,'reopened')
-    time.sleep(.6);click(1320,130)
+    time.sleep(.6);click(590,98)
     assert save()==saved,'Window timing did not survive reopening'
     # Fit controls and explanatory text in the existing 720x540 minimum size.
     sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
     time.sleep(.3);shot('window-reveal-compact')
     click(672,214);click(508,306);saved=save()
     assert (saved['window_reveal_start_percent'],saved['window_reveal_duration_ms'])==(70,900),saved
-    click(270,166);wait_for(preview_visible,'Library preview did not resume after window settings');shot('effects-compact')
+    click(420,98);wait_for(preview_visible,'Library preview did not resume after window settings');shot('effects-compact')
     # The new small button must not intercept the effect menu directly below it.
     click(320,170);shot('effects-menu-compact');keys('-k','Escape')
     print(json.dumps({'result':'passed','artifacts':str(ARTIFACTS)},indent=2),flush=True)

@@ -259,10 +259,10 @@ def main():
              'Compositor did not resize the colour editor')
     time.sleep(0.3)
     subprocess.run(['grim', '-o', 'HEADLESS-1', str(ARTIFACTS / 'picker-compact-colours.png')], env=env, check=True)
-    subprocess.run(['wtype', '-s', '200', '-k', 'Page_Down', '-k', 'Return', '#456789', '-k', 'Return',
+    subprocess.run(['wtype', '-s', '200', '-k', 'Page_Up', '-k', 'Page_Up', '-k', 'Page_Up', '-k', 'Page_Down', '-k', 'Return', '#456789', '-k', 'Return',
                     '-M', 'ctrl', 's', '-m', 'ctrl', '-s', '200'], env=env, check=True)
-    wait_for(lambda: ctl('colors', 'show')['colors']['color4']['dark']['color'] == '#456789',
-             'Paged editor keyboard order differs from visible colour order')
+    wait_for(lambda: ctl('colors', 'show')['colors']['color8']['dark']['color'] == '#456789',
+             'Scrolled editor keyboard order differs from visible colour order')
     subprocess.run(['wtype', '-s', '200', '-k', 'Escape', '-s', '100', '-k', 'Escape', '-s', '100'], env=env, check=True)
     wait_for(lambda: picker.poll() is not None, 'Picker did not exit')
     assert picker.returncode == 0, 'Picker crashed on shutdown'

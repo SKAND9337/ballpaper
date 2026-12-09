@@ -1,0 +1,8 @@
+{
+  "format": "ballpaper-effect",
+  "version": 1,
+  "name": "Soft diamond",
+  "description": "Reveal the new wallpaper through an expanding diamond.",
+  "duration_ms": 1200,
+  "shader": "vec4 transition(vec2 p) {\n  vec2 q = abs(p - vec2(0.5));\n  float distance = q.x + q.y;\n  float reveal = 1.0 - smoothstep(progress - 0.04, progress + 0.04, distance);\n  return mix(getFromColor(p), getToColor(p), reveal);\n}"
+}
