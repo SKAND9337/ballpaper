@@ -1,8 +1,8 @@
 # Install Ballpaper
 
-Ballpaper is a development preview. There are no stable releases or distribution
-packages yet. The supported build recipe uses Nix with the dependencies pinned in
-`flake.lock`; both x86-64 and ARM64 Linux packages are defined.
+Ballpaper is a development preview. Native development packages are available for
+the distributions below. Nix builds use dependencies pinned in `flake.lock` and
+support both x86-64 and ARM64 Linux. There is no stable release yet.
 
 ## Development downloads
 
