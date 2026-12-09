@@ -1,6 +1,8 @@
 #include "ipc.h"
 #include "theme.h"
 #include "theme_targets.h"
+#include "appearance.h"
+#include "app_palette.h"
 #include <fstream>
 #include <iostream>
 
@@ -10,11 +12,19 @@ int main(int argc, char** argv) {
     "       ballpaperctl apply FILE [--output NAME] [--mode cover|contain|stretch|center]\n"
     "       ballpaperctl pause|resume|mute|unmute [OUTPUT]\n       ballpaperctl volume 0..100 [OUTPUT]\n"
     "       ballpaperctl colors generate FILE [comfort|classic|neon|monochrome] | show | mode dark|light | set ROLE '#RRGGBB' | apply [noctalia|hellwal]\n"
-    "       ballpaperctl colors targets [noctalia hellwal|none] | follow on|off | style comfort|classic|neon|monochrome\n";
+    "       ballpaperctl colors targets [noctalia hellwal|none] | follow on|off | style comfort|classic|neon|monochrome\n"
+    "       ballpaperctl appearance source builtin|noctalia | connect-noctalia\n";
   try {
     if (argc < 2 || std::string(argv[1]) == "--help") { std::cout << help; return argc < 2 ? 1 : 0; }
     Json message{{"command", argv[1]}};
     const std::string command = argv[1];
+    if(command=="appearance") {
+      if(argc==3 && std::string(argv[2])=="connect-noctalia")connectNoctaliaAppPalette();
+      else if(argc==4 && std::string(argv[2])=="source") {
+        auto settings=loadAppearance();settings.colourSource=argv[3];saveAppearance(settings);
+      }else throw std::runtime_error(help);
+      std::cout<<Json{{"ok",true},{"colour_source",loadAppearance().colourSource},{"palette",noctaliaAppPalettePath().string()}}.dump(2)<<'\n';return 0;
+    }
     if (command == "colors") {
       if (argc < 3) throw std::runtime_error(help);
       const std::string action = argv[2];

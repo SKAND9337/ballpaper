@@ -255,6 +255,35 @@ with rounded rims and crisp text. Switch **Button finish** to **Flat** if prefer
 The old Wallpaper backdrop setting migrates to Desktop wallpaper; the old Desktop
 setting migrates to None. No mode uses the highlighted library thumbnail.
 
+**Colour source → Noctalia** makes Ballpaper follow Noctalia's application palette
+and resolved light/dark mode. Start native Noctalia, select **Noctalia**, then
+**Save**. Selection connects automatically; **Connect / refresh Noctalia** retries
+setup if the shell was unavailable. **Built-in** restores Ballpaper's own colours.
+The source changes surfaces, text, accents, glass/flat controls and theme-linked
+picker borders. Custom border colours and the app backdrop remain independent.
+
+Ballpaper registers `theme.templates.user.ballpaper_ui` through Noctalia's
+`config-set` IPC and requests `templates-apply`. Noctalia renders the active app
+colours to `$XDG_CONFIG_HOME/ballpaper/noctalia-ui.json`; Ballpaper checks it every
+second and keeps the last valid palette if an update is missing or malformed.
+Before the first valid export it uses built-in colours. A separate shell-mode
+override in Noctalia does not change the mode used by applications.
+This requires native Noctalia with `config-set` and `templates-apply` support.
+The connection does not select a Noctalia theme or export Ballpaper colours to it.
+Existing **Colours → Theme targets** export settings remain explicit and separate.
+
+For setup from the command line:
+
+```sh
+ballpaperctl appearance connect-noctalia
+ballpaperctl appearance source noctalia
+# Restore the built-in colours:
+ballpaperctl appearance source builtin
+```
+
+CLI source changes take effect when the app next opens. Selecting Built-in stops
+following the export; the registered template remains available for reconnecting.
+
 When no backdrop image is drawn, glass requests real desktop blur inside the
 rounded buttons using `ext-background-effect-v1`. This optional protocol is supported by Umbriel,
 [Niri 26.04+](https://github.com/niri-wm/niri/wiki/Window-Effects), and
@@ -297,7 +326,8 @@ or set `backdrop_effect = "off"` to disable that compositor-owned effect. Normal
 client-requested blur needs no custom preset and is the portable default.
 
 Drag **Background opacity**, use minus/plus, or press Left/Right for five-point
-steps. Home/End select 0%/100%; G changes finish and B changes backdrop.
+steps. Home/End select 0%/100%; G changes finish, B changes backdrop and C changes
+colour source while Appearance is open.
 Changes preview live; **Save** (Ctrl+S) keeps them and **Revert** restores the
 last save. Backgrounds start at 75% opacity. Text, colour swatches and gallery
 images stay opaque; glass buttons transmit the backdrop. Settings live in

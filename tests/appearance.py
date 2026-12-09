@@ -38,7 +38,7 @@ def opacity_matches(percent):
     pixels = screen()
     for x,color in ((500,(21,25,31)),(50,(16,19,25))):
         expected = tuple(round(c*percent/100+b*(1-percent/100)) for c,b in zip(color,background))
-        if any(abs(a-b)>2 for a,b in zip(pixel(pixels,x,600),expected)):
+        if any(abs(a-b)>2 for a,b in zip(pixel(pixels,x,850),expected)):
             return False
     return True
 
@@ -52,7 +52,7 @@ try:
     start([str(BIN/'ballpaperd')],env,'daemon')
     wait_for(lambda: (RUNTIME/'ballpaper.sock').exists(),'Daemon did not start')
     sp.run([str(BIN/'ballpaperctl'),'apply',str(LIBRARY/'blue.png')],env=env,check=True,stdout=sp.DEVNULL)
-    wait_for(lambda: pixel(screen(),500,600)==background,'Background not ready')
+    wait_for(lambda: pixel(screen(),500,850)==background,'Background not ready')
     app = start([str(BIN/'ballpaper'),'--appearance','--directory',str(LIBRARY)],env,'settings')
     wait_for(lambda: opacity_matches(75),'Default background opacity incorrect')
     keys('-k','F3')
@@ -102,7 +102,7 @@ try:
     keys(*sum((['-k','Down'] for _ in range(20)),[]));clear_fallback=screen()
     keys(*sum((['-k','Up'] for _ in range(20)),[]));tinted_fallback=screen()
     assert sum(pixel(tinted_fallback,1380,300)) < sum(pixel(clear_fallback,1380,300)), 'Missing blur did not enable tinted controls'
-    assert pixel(tinted_fallback,500,600)==pixel(clear_fallback,500,600), 'Fallback changed body opacity'
+    assert pixel(tinted_fallback,500,850)==pixel(clear_fallback,500,850), 'Fallback changed body opacity'
     screenshot('desktop-tint-fallback')
     keys(*sum((['-k','Down'] for _ in range(10)),[]))
     pointer('move 1212 955 1440 1000');pointer('click')
@@ -119,7 +119,7 @@ try:
     saved=json.loads(settings.read_text());saved.update(background_opacity=100,backdrop='custom',backdrop_path=str(LIBRARY/'blue.png'),frosting=0)
     settings.write_text(json.dumps(saved))
     app=start([str(BIN/'ballpaper'),'--appearance','--directory',str(LIBRARY)],env,'frosted-settings')
-    wait_for(lambda: pixel(screen(),506,600)[0]>100,'Wallpaper backdrop not ready')
+    wait_for(lambda: pixel(screen(),506,850)[0]>100,'Wallpaper backdrop not ready')
     keys('-k','F3');time.sleep(.3)
     clear=screen();screenshot('clear-glass')
     keys(*sum((['-k','Up'] for _ in range(20)),[]))
@@ -128,16 +128,16 @@ try:
         samples=[sum(pixel(data,x,y)) for x in range(1310,1390)]
         return max(samples)-min(samples)
     assert contrast(frosted,300)<contrast(clear,300)*.6,'Frosting did not diffuse the wallpaper stripes'
-    assert contrast(frosted,650)>contrast(frosted,300)*1.5,'Frosting leaked outside buttons'
+    assert contrast(frosted,850)>contrast(frosted,300)*1.5,'Frosting leaked outside buttons'
     # Near the upper rounded lens rim, refraction must move stripe edges relative to the untouched backdrop.
-    assert sum(pixel(clear,1213,289))+40 < sum(pixel(clear,1213,650)), 'Glass rim did not move the stripe boundary'
+    assert sum(pixel(clear,1213,289))+40 < sum(pixel(clear,1213,850)), 'Glass rim did not move the stripe boundary'
     pointer('move 813 372 1440 1000');pointer('down');pointer('up')
     keys('-M','ctrl','s','-m','ctrl')
     wait_for(lambda: json.loads(settings.read_text())['frosting']==50,'Frosting slider/save failed')
     # Wallpaper mode must preserve background opacity rather than stacking two alpha layers.
     keys(*sum((['-k','Left'] for _ in range(10)),[]))
     def wallpaper_half():
-        a=pixel(clear,506,600); b=pixel(screen(),506,600)
+        a=pixel(clear,506,850); b=pixel(screen(),506,850)
         return all(abs(v-round((u+bg)/2))<=3 for v,u,bg in zip(b,a,background))
     wait_for(wallpaper_half,'Wallpaper backdrop changed the opacity semantics')
     keys('-k','End')
@@ -152,7 +152,7 @@ try:
 except Exception:
     try:
         pixels=screen()
-        print('Observed body/sidebar:',pixel(pixels,500,600),pixel(pixels,50,600),flush=True)
+        print('Observed body/sidebar:',pixel(pixels,500,850),pixel(pixels,50,600),flush=True)
         screenshot('failure')
     except Exception:
         pass

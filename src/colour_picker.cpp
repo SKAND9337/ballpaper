@@ -1,5 +1,7 @@
 #include "colour_picker.h"
 #include "theme_targets.h"
+#include "appearance.h"
+#include "app_palette.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -26,6 +28,17 @@ BorderTheme loadTheme() {
   BorderTheme result{{{{"primary","Primary","#eac59b"},{"secondary","Secondary","#adbcd2"},{"tertiary","Tertiary","#92c8be"},
     {"outline","Outline","#68717d"},{"text","Text","#ece9e3"},{"surface","Surface","#20252c"}}},"Default theme · save a palette in Colours to use its colours"};
   try {
+    static AppPaletteFollower incoming;
+    const auto source=loadAppearance().colourSource;
+    incoming.refresh(source);
+    if(source=="noctalia") {
+      const auto& p=incoming.palette;
+      const std::array values{p.primary,p.secondary,p.tertiary,p.outline,p.onSurface,p.surface};
+      for(std::size_t i=0;i<values.size();++i) {
+        char hex[8];std::snprintf(hex,sizeof(hex),"#%06x",values[i]);result.colours[i].hex=hex;
+      }
+      result.source=incoming.status;return result;
+    }
     const auto path=palettePath();if(!fs::exists(path) || fs::file_size(path)>1024*1024)return result;
     std::ifstream input(path);const auto palette=Json::parse(input);validatePalette(palette);
     const auto mode=palette.value("mode","dark");

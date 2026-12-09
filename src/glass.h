@@ -1,5 +1,6 @@
 #pragma once
 #include "render/scene/custom_draw_node.h"
+#include "render/core/color.h"
 namespace ballpaper {
 // Samples the application's framebuffer; desktop pixels remain compositor-owned.
 class GlassNode final : public CustomDrawNode {
@@ -7,6 +8,8 @@ public:
   bool glass = true, selected = false, hovered = false, pressed = false, destructive = false;
   bool tintFallback = false;
   float frosting = 50;
+  Color base=rgba(.145F,.165F,.188F), sheen=rgba(.72F,.78F,.85F);
+  Color accent=rgba(.918F,.773F,.608F), error=rgba(.894F,.588F,.569F);
   void draw(RenderBackend&, const CustomDrawContext&) const override;
 };
 struct GlassControl {

@@ -9,7 +9,9 @@ Prefer the app's settings pages to editing files while it is running.
 | --- | --- |
 | `~/.config/ballpaper/picker.json` | Last main-picker view |
 | `~/.config/ballpaper/layer.json` | Selector layouts and saved library |
-| `~/.config/ballpaper/appearance.json` | App glass, blur and opacity |
+| `~/.config/ballpaper/appearance.json` | App glass, blur, opacity, backdrop and colour source |
+| `~/.config/ballpaper/noctalia-ui.template.json` | Input template registered with native Noctalia |
+| `~/.config/ballpaper/noctalia-ui.json` | Incoming resolved Noctalia application colours |
 | `~/.config/ballpaper/transitions.json` | Image effects and reveal timing |
 | `~/.config/ballpaper/theme.json` | Enabled theme targets, automatic updates and Hellwal style |
 | `~/.config/noctalia/palettes/ballpaper.json` | Generated Noctalia dark/light and terminal palette |
@@ -32,6 +34,20 @@ The `--directory`, `--output` and `--view` options choose values for a particula
 invocation. Run `ballpaper --help` for accepted options.
 
 ## Colours and templates
+
+To use Noctalia's colours inside Ballpaper, start native Noctalia and choose
+**Appearance → Colour source → Noctalia → Save**. The app registers its template
+through Noctalia's IPC and follows palette and application light/dark changes
+while open. **Connect / refresh Noctalia** retries setup. **Built-in** restores
+Ballpaper's own colours. Noctalia's selected theme is unchanged by connecting.
+Missing or invalid updates retain the last valid palette, with built-in colours
+used until the first valid export. Theme-linked borders also use this source;
+custom border colours and backdrop images are independent.
+
+For scripted setup, run `ballpaperctl appearance connect-noctalia`, then
+`ballpaperctl appearance source noctalia` before opening Ballpaper. The connection
+owns only `theme.templates.user.ballpaper_ui` in Noctalia's persisted overrides.
+It requires native Noctalia's `config-set` and `templates-apply` commands.
 
 Hellwal templates normally live in `~/.config/hellwal/templates/`. Applying a
 palette renders them under `~/.cache/hellwal/`. Applications need to be configured

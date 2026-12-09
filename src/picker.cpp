@@ -7,6 +7,7 @@
 #include "slices.h"
 #include "layer_config.h"
 #include "appearance.h"
+#include "app_palette.h"
 #include "decoder.h"
 #include "glass.h"
 #include "compositor_blur.h"
@@ -45,7 +46,6 @@
 extern char** environ;
 namespace ballpaper {
 namespace {
-constexpr auto ink = rgbHex(0xf3f0e8), muted = rgbHex(0x999fa6), accent = rgbHex(0xeac59b);
 struct Hit { float x, y, w, h; std::function<void()> action; };
 int spawn(const std::vector<std::string>& args, bool detached = false) {
   std::vector<char*> argv;
@@ -161,7 +161,7 @@ public:
       if(it!=galleryIds.end())gallery.setView(static_cast<GalleryView>(it-galleryIds.begin()));
     } catch(const std::exception& e) { std::cerr<<"ballpaper: "<<e.what()<<'\n'; }
     if(!windowed && !layerSettings)window.toggleFullscreen();
-    refreshBorderTheme();themeColourTimer.startRepeating(std::chrono::seconds(1),[this]{if(refreshBorderTheme()){if(galleryNode)galleryNode->markPaintDirty();invalidate();}});
+    refreshAppColours();refreshBorderTheme();themeColourTimer.startRepeating(std::chrono::seconds(1),[this]{refreshAppColours();if(refreshBorderTheme()){if(galleryNode)galleryNode->markPaintDirty();invalidate();}});
     updateAppBackdrop();refreshDesktopBackdrop();
     backdropTimer.startRepeating(std::chrono::seconds(1),[this]{refreshDesktopBackdrop();});
     prepareEffectSamples(); rescan(); invalidate();
@@ -209,6 +209,10 @@ private:
   PlacementTool placementTool=PlacementTool::Move;
   Hit placementBounds{}, placementCanvas{};
   Appearance appearance, savedAppearance;
+  AppPaletteFollower appColours;
+  Color ink=rgbHex(0xf3f0e8), muted=rgbHex(0x999fa6), accent=rgbHex(0xeac59b);
+  bool connectingNoctalia=false;
+  std::string noctaliaConnectionStatus;
   TransitionPlayer appBackdrop{runtime.textures};
   Timer backdropTimer;
   std::string desktopBackdrop, loadedBackdrop, backdropError, backdropDraft;
@@ -261,6 +265,25 @@ private:
   std::uint64_t scanGeneration = 0;
 
   void invalidate() { dirty = true; window.requestUpdate(); }
+  void refreshAppColours() {
+    if(!appColours.refresh(appearance.colourSource))return;
+    ink=rgbHex(appColours.palette.onSurface);muted=rgbHex(appColours.palette.muted);accent=rgbHex(appColours.palette.primary);
+    invalidate();
+  }
+  void connectNoctalia() {
+    if(connectingNoctalia)return;
+    connectingNoctalia=true;noctaliaConnectionStatus="Connecting to Noctalia…";invalidate();
+    launch([this]{
+      std::string result="Connected. Save to keep Noctalia as the app's colour source.";
+      try{connectNoctaliaAppPalette(&alive);}catch(const std::exception& e){result=e.what();}
+      if(!alive)return;
+      DeferredCall::callLater([this,result]{if(!alive)return;connectingNoctalia=false;noctaliaConnectionStatus=result;refreshAppColours();invalidate();});
+    });
+  }
+  void chooseColourSource(const std::string& source) {
+    appearance.colourSource=source;refreshAppColours();previewAppearance();
+    if(source=="noctalia")connectNoctalia();
+  }
   std::string backdropDisplay() const {
     const auto* info=runtime.connection.findOutputByWl(runtime.connection.outputForSurface(window.wlSurface()));
     return info?info->connectorName:std::string{};
@@ -740,6 +763,7 @@ private:
         else if (event.sym == XKB_KEY_Down) changeFrosting(-5);
         else if (event.sym == XKB_KEY_b) { chooseBackdrop(appearance.backdrop=="none"?"desktop":appearance.backdrop=="desktop"?"custom":"none"); }
         else if (event.sym == XKB_KEY_i && appearance.backdrop=="custom")beginBackdropPath();
+        else if (event.sym == XKB_KEY_c)chooseColourSource(appearance.colourSource=="builtin"?"noctalia":"builtin");
         else if (event.sym == XKB_KEY_Home) { appearance.opacity = 0; previewAppearance(); }
         else if (event.sym == XKB_KEY_End) { appearance.opacity = 100; previewAppearance(); }
         else if (event.sym == XKB_KEY_g) { appearance.glassButtons = !appearance.glassButtons; previewAppearance(); }
@@ -888,7 +912,7 @@ private:
     if (scrollLimit <= 0) return;
     const float track = scrollBottom - scrollTop;
     const float thumb = std::max(28.0F, track * track / (track + scrollLimit));
-    rect(*root, window.width() - 15, scrollTop, 5, track, rgbHex(0x30363f), 2);
+    rect(*root, window.width() - 15, scrollTop, 5, track, rgbHex(appColours.palette.outline), 2);
     rect(*root, window.width() - 15, scrollTop + (track - thumb) * pageScroll / scrollLimit, 5, thumb, accent, 2);
   }
   Hit visibleBounds(float x, float y, float w, float h) const {
@@ -916,6 +940,10 @@ private:
   }
   void button(float x, float y, float w, const std::string& label, std::function<void()> action, bool strong = false, float height = 38) {
     auto node = std::make_unique<GlassNode>();
+    if(appearance.colourSource=="noctalia") {
+      node->base=rgbHex(appColours.palette.container);node->sheen=rgbHex(appColours.palette.onSurface);
+      node->accent=accent;node->error=rgbHex(appColours.palette.error);
+    }
     node->setPosition(x, y); node->setSize(w, height);
     auto* body = node.get(); contentParent().addChild(std::move(node));
     const auto bounds = visibleBounds(x, y, w, height);
@@ -932,7 +960,7 @@ private:
                          y + (height - metrics.inkTop - metrics.inkBottom) / 2);
     caption->setSize(labelWidth, 21); caption->setText(label); caption->setFontSize(13);
     caption->setMaxWidth(labelWidth); caption->setMaxLines(1);
-    caption->setColor(strong && !appearance.glassButtons ? rgbHex(0x202226) : ink);
+    caption->setColor(strong && !appearance.glassButtons ? rgbHex(appColours.palette.onPrimary) : ink);
     contentParent().addChild(std::move(caption));
     hit(x, y, w, height, std::move(action));
   }
@@ -970,7 +998,7 @@ private:
     if (changed) window.requestRedraw();
   }
   void previewAppearance() {
-    updateAppBackdrop();refreshDesktopBackdrop();
+    refreshAppColours();updateAppBackdrop();refreshDesktopBackdrop();
     appearanceStatus = "Preview changes immediately. Save to keep them.";
     invalidate();
   }
@@ -1111,7 +1139,7 @@ private:
   }
   void diagram(float x,float y,float width,float height,int index,bool guides=false){
     auto box=std::make_unique<RectNode>();box->setPosition(x,y);box->setSize(width,height);
-    box->setStyle({.fill=rgbHex(0x101722),.radius=6});box->setClipChildren(true);
+    box->setStyle({.fill=rgbHex(appColours.palette.sidebar),.radius=6});box->setClipChildren(true);
     auto node=std::make_unique<LayoutDiagramNode>();node->setSize(width,height);node->config=layerConfig;node->index=index;
     const auto [dw,dh]=editorDisplay();node->displayWidth=dw;node->displayHeight=dh;node->guides=guides;node->tool=placementTool;
     box->addChild(std::move(node));contentParent().addChild(std::move(box));
@@ -1121,7 +1149,7 @@ private:
     beginScroll(126,h-88,126+((8+columns-1)/columns)*210);
     for(int i=0;i<8;++i){
       const float x=left+(i%columns)*(cell+16),y=126+(i/columns)*210;
-      rect(*root,x,y,cell,194,rgbHex(0x222a34),10);
+      rect(*root,x,y,cell,194,rgbHex(appColours.palette.elevated),10);
       diagram(x+10,y+10,cell-20,108,i);
       text(*root,x+12,y+128,std::string(galleryNames[i]),16,ink,cell-24);
       paragraph(x+12,y+153,std::string(layoutDescription(i)),cell-24,11,2);
@@ -1184,7 +1212,7 @@ private:
   void renderEffectLibrary(float left,float area,float w,float h){
     button(left,126,140,addingEffects?"← My effects":"Add effects",[this]{addingEffects=!addingEffects;effectQuery.clear();editingEffectSearch=false;invalidate();});
     button(w-192,126,162,"Import effect…",[this]{importingEffect=true;editingEffectSearch=false;importError.clear();replaceInput=true;invalidate();},true);
-    rect(*root,left,174,area,28,rgbHex(0x222a34),6);
+    rect(*root,left,174,area,28,rgbHex(appColours.palette.elevated),6);
     text(*root,left+10,182,effectQuery.empty()&&!editingEffectSearch?"Find effects…  ·  Ctrl+F":effectQuery+(editingEffectSearch?"│":""),12,muted,area-20);
     hit(left,174,area,28,[this]{editingEffectSearch=true;replaceInput=true;invalidate();});
     std::vector<const EffectDefinition*> entries;for(const auto& e:effectLibrary.effects)if(e.enabled!=addingEffects && (effectQuery.empty() || lower(e.name+" "+e.description).find(lower(effectQuery))!=std::string::npos))entries.push_back(&e);
@@ -1194,7 +1222,7 @@ private:
     for(std::size_t i=0;i<entries.size();++i){
       const auto& e=*entries[i];const float x=left+(i%columns)*(cell+14),y=208+(i/columns)*206;
       if(y+194-pageScroll<scrollTop || y-pageScroll>scrollBottom)continue;
-      rect(*root,x,y,cell,194,rgbHex(0x222a34),10);
+      rect(*root,x,y,cell,194,rgbHex(appColours.palette.elevated),10);
       auto node=std::make_unique<TransitionNode>();node->setPosition(x+8,y+8);node->setSize(cell-16,88);
       node->current=to.current;node->previous=from.current;node->config.effect=e.id;node->config.shader=e.shader;
       node->config.direction=std::string(defaultTransitionDirection(e.id));node->config.duration=e.duration;
@@ -1223,7 +1251,7 @@ private:
     beginScroll(126,h-112,480);
     text(*root,left,128,"Import a custom effect",21,ink,area);
     paragraph(left,164,"Choose a Ballpaper effect JSON package or a GLSL transition file. The app copies it into your library after checking that it compiles.",area,13,3);
-    rect(*root,left,232,area,38,rgbHex(0x222a34),8);
+    rect(*root,left,232,area,38,rgbHex(appColours.palette.elevated),8);
     text(*root,left+12,243,importDraft.empty()?"Paste the file path here…":importDraft+"│",13,ink,area-24,TextEllipsize::Start);
     hit(left,232,area,38,[this]{replaceInput=true;invalidate();});
     paragraph(left,292,"GLSL effects use transition(vec2 uv), progress, getFromColor(uv) and getToColor(uv). See docs/custom-effects.md for the format and a working example.",area,12,4);
@@ -1251,7 +1279,7 @@ private:
     text(*root, w - 184, 253, std::to_string(transition.interval / 1000) + (transition.interval % 1000 ? ".5 s" : ".0 s"), 13, ink, 110);
     button(w - 64, 242, 34, "+", [this] { adjustInterval(500); });
     const float previewHeight = contentHeight - 472;
-    rect(*root, left, 288, area, previewHeight, rgbHex(0x101218));
+    rect(*root, left, 288, area, previewHeight, rgbHex(appColours.palette.sidebar));
     auto node = std::make_unique<TransitionNode>(); previewNode = node.get();
     node->setPosition(left, 288); node->setSize(area, previewHeight); preview.paint(*node); contentParent().addChild(std::move(node));
     text(*root, left, contentHeight - 178, previewCaption, 12, muted, area);
@@ -1266,13 +1294,14 @@ private:
     button(w - 168, h - 60, 138, "Save", [this] { saveEffects(); }, true);
   }
   void renderAppearance(float left, float area, float w, float h) {
-    beginScroll(116, h - 112, appearance.backdrop=="custom"?(editingBackdrop?650:620):554);
+    const float coloursY=appearance.backdrop=="custom"?(editingBackdrop?662:620):554;
+    beginScroll(116, h - 112, coloursY+(appearance.colourSource=="noctalia"?240:140));
     text(*root, left, 123, hasBackdropImage ? "Glass frosts the app backdrop image." : tintGlassFallback ? "Desktop blur unavailable · tinted glass keeps controls readable" : "Desktop blur available · strength follows compositor settings", 12, muted, area);
     text(*root, left, 161, "Background opacity", 14, ink, area - 230);
     button(w - 240, 150, 34, "−", [this] { changeOpacity(-5); });
     text(*root, w - 188, 161, std::to_string(static_cast<int>(std::round(appearance.opacity))) + "%", 14, ink, 100);
     button(w - 64, 150, 34, "+", [this] { changeOpacity(5); });
-    rect(*root, left, 206, area, 4, rgbHex(0x444953), 2);
+    rect(*root, left, 206, area, 4, rgbHex(appColours.palette.outline), 2);
     rect(*root, left, 206, area * appearance.opacity / 100, 4, accent, 2);
     rect(*root, left + (area - 14) * appearance.opacity / 100, 201, 14, 14, ink, 7);
     text(*root, left, 237, "0% transparent", 11, muted, area / 2);
@@ -1285,7 +1314,7 @@ private:
     button(w - 240, 316, 34, "−", [this] { changeFrosting(-5); });
     text(*root, w - 188, 327, std::to_string(static_cast<int>(std::round(appearance.frosting))) + "%", 14, ink, 100);
     button(w - 64, 316, 34, "+", [this] { changeFrosting(5); });
-    rect(*root, left, 370, area, 4, rgbHex(0x444953), 2);
+    rect(*root, left, 370, area, 4, rgbHex(appColours.palette.outline), 2);
     rect(*root, left, 370, area * appearance.frosting / 100, 4, accent, 2);
     rect(*root, left + (area - 14) * appearance.frosting / 100, 365, 14, 14, ink, 7);
     text(*root, left, 407, "App backdrop", 14, ink, area);
@@ -1307,10 +1336,18 @@ private:
         button(left+120,600,90,"Cancel",[this]{editingBackdrop=false;invalidate();});
       } else button(left,554,area,appearance.backdropPath.empty()?"Choose image… (I)":"Change image… "+appearance.backdropPath,[this]{beginBackdropPath();});
     }
+    text(*root,left,coloursY,"Colour source",14,ink,area);
+    button(left,coloursY+30,(area-8)/2,"Built-in",[this]{chooseColourSource("builtin");},appearance.colourSource=="builtin");
+    button(left+(area+8)/2,coloursY+30,(area-8)/2,"Noctalia",[this]{chooseColourSource("noctalia");},appearance.colourSource=="noctalia");
+    paragraph(left,coloursY+78,appColours.status,area,12,2);
+    if(appearance.colourSource=="noctalia") {
+      button(left,coloursY+124,area,connectingNoctalia?"Connecting…":"Connect / refresh Noctalia",[this]{connectNoctalia();});
+      paragraph(left,coloursY+172,noctaliaConnectionStatus.empty()?"Uses Noctalia's application colours and light/dark mode. Your wallpaper and backdrop stay independent.":noctaliaConnectionStatus,area,12,3);
+    }
     endScroll();
     text(*root, left, h - 96, appearanceStatus, 12, muted, area);
     button(left, h - 60, 92, "Reset", [this] { editingBackdrop=false;appearance = {}; previewAppearance(); });
-    button(w - 278, h - 60, 100, "Revert", [this] { editingBackdrop=false;desktopBackdrop.clear();appearance = savedAppearance; updateAppBackdrop();refreshDesktopBackdrop();appearanceStatus = "Saved appearance restored."; invalidate(); });
+    button(w - 278, h - 60, 100, "Revert", [this] { editingBackdrop=false;desktopBackdrop.clear();appearance = savedAppearance; refreshAppColours();updateAppBackdrop();refreshDesktopBackdrop();appearanceStatus = "Saved appearance restored."; invalidate(); });
     button(w - 168, h - 60, 138, "Save", [this] { saveAppAppearance(); }, true);
   }
   void openLayerSettings() {
@@ -1350,15 +1387,15 @@ private:
     button(left,126,area,"← Back to "+std::string(galleryNames[selectorIndex()])+" settings",[this]{closeBorderPicker();});
     beginScroll(174,h-112,570);
     const bool themed=!borderRoleDraft.empty();
-    rect(*root,left,186,24,24,themed?accent:rgbHex(0x39414b),4);
-    if(themed)text(*root,left+5,187,"✓",16,rgbHex(0x171b21),20);
+    rect(*root,left,186,24,24,themed?accent:rgbHex(appColours.palette.outline),4);
+    if(themed)text(*root,left+5,187,"✓",16,rgbHex(appColours.palette.onPrimary),20);
     text(*root,left+36,188,"Use theme colour",16,ink,area-36);
     hit(left,178,area,40,[this]{borderRoleDraft=borderRoleDraft.empty()?"primary":"";invalidate();});
     paragraph(left,232,themed?"Choose a theme role. The border follows that colour when your theme changes.":"Drag in the colour square for shade and saturation; use the rainbow strip for hue.",area,12,2);
     if(themed){
       const auto& theme=borderTheme();const float cell=(area-16)/3;
       for(std::size_t i=0;i<theme.colours.size();++i){const auto& swatch=theme.colours[i];const float x=left+(i%3)*(cell+8),y=278+(i/3)*64;
-        rect(*root,x,y,cell,56,swatch.role==borderRoleDraft?rgbHex(0x454b52):rgbHex(0x252b33),6);
+        rect(*root,x,y,cell,56,swatch.role==borderRoleDraft?rgbHex(appColours.palette.hover):rgbHex(appColours.palette.container),6);
         rect(*root,x+8,y+8,24,24,rgbHex(std::stoul(swatch.hex.substr(1),nullptr,16)),4);
         text(*root,x+40,y+10,swatch.label,12,ink,cell-44);text(*root,x+8,y+38,swatch.hex,10,muted,cell-16);
         hit(x,y,cell,56,[this,role=swatch.role]{borderRoleDraft=role;invalidate();});
@@ -1373,13 +1410,13 @@ private:
         colourGradient(w-62,278+i*170.F/6,32,170.F/6+.2F,rgbHex(std::stoul(a.substr(1),nullptr,16)),rgbHex(std::stoul(b.substr(1),nullptr,16)),true);
       }
       const float cx=left+borderHsv.saturation*(area-52),cy=278+(1-borderHsv.value)*170;
-      rect(*root,cx-5,cy-5,10,10,rgbHex(0xffffff),5);rect(*root,cx-3,cy-3,6,6,rgbHex(0x101218),3);
+      rect(*root,cx-5,cy-5,10,10,rgbHex(0xffffff),5);rect(*root,cx-3,cy-3,6,6,rgbHex(appColours.palette.sidebar),3);
       rect(*root,w-65,278+borderHsv.hue*170-2,38,4,rgbHex(0xffffff),1);
       button(left,462,area,"Hex (optional): "+hexDraft,[this]{replaceHex=true;invalidate();});
     }
     const auto sample=resolvedBorderColour(validHex(hexDraft)?hexDraft:selectorBorderColor(),borderRoleDraft);
     rect(*root,left,514,area,44,rgbHex(std::stoul(sample.substr(1),nullptr,16)),8);
-    rect(*root,left+3,517,area-6,38,rgbHex(0x20252c),6);text(*root,left+14,527,"Border preview",13,ink,area-28);
+    rect(*root,left+3,517,area-6,38,rgbHex(appColours.palette.container),6);text(*root,left+14,527,"Border preview",13,ink,area-28);
     endScroll();
     text(*root,left,h-96,validHex(hexDraft)?"Preview only · Use colour, then Save the layout":"Choose a colour or enter a complete #RRGGBB value.",11,muted,area);
     button(left,h-60,110,"Cancel",[this]{closeBorderPicker();});
@@ -1613,7 +1650,7 @@ private:
         const auto role = roles[i];
         const auto hex = palette["colors"][role][colorMode]["color"].get<std::string>();
         const float x = left + (i % 2) * (cell + 16), y = 210 + (i / 2) * 52;
-        rect(*root, x, y, cell, 44, role == editingRole ? rgbHex(0x343b44) : rgbHex(0x20252c), 8);
+        rect(*root, x, y, cell, 44, role == editingRole ? rgbHex(appColours.palette.hover) : rgbHex(appColours.palette.container), 8);
         rect(*root, x + 10, y + 8, 28, 28, rgbHex(std::stoul(hex.substr(1), nullptr, 16)), 6);
         std::string label = role; std::replace(label.begin(), label.end(), '_', ' ');
         text(*root, x + 48, y + 4, label, 12, ink, cell - 58);
@@ -1623,7 +1660,7 @@ private:
         });
       }
       if (!editingRole.empty()) {
-        rect(*root, left, sampleY + 36, area, 60, rgbHex(0x20252c), 10);
+        rect(*root, left, sampleY + 36, area, 60, rgbHex(appColours.palette.container), 10);
         text(*root, left + 14, sampleY + 44, editingRole + " · " + colorMode, 11, muted, area - 225);
         text(*root, left + 14, sampleY + 66, hexDraft + "│", 18, ink, area - 225);
         button(w - 228, sampleY + 46, 92, "Reset", [this] {
@@ -1694,7 +1731,7 @@ private:
     std::vector<std::string> ids;
     for(const auto& effect:effectLibrary.effects)if(effect.enabled || effect.id==settings.effect)ids.push_back(effect.id);
     const int rows=(static_cast<int>(ids.size())+columns-1)/columns;
-    rect(*root,left,218,area,h-370,rgbHex(0x20252c),10);
+    rect(*root,left,218,area,h-370,rgbHex(appColours.palette.container),10);
     beginScroll(224,h-152,libraryReveal?552:390+rows*46);
     text(*root,left+12,230,libraryReveal?"Window reveal":"Wallpaper effect",17,ink,area-24);
     text(*root,left+12,260,"Shared by all Library and Wallhaven layouts · Saved immediately",11,muted,area-24);
@@ -1747,7 +1784,7 @@ private:
     }
     text(*root,left,59,editingPath?"Open saves this folder as the default for the app and layer picker.":remote?"SFW search · Downloads are saved to your library":directory.string(),10,muted,area);
     const float searchWidth = area - (remote && !editingPath ? 94 : 190);
-    rect(*root,left,80,searchWidth,36,rgbHex(0x20252c),10);
+    rect(*root,left,80,searchWidth,36,rgbHex(appColours.palette.container),10);
     text(*root,left+12,89,editingPath?pathDraft+"│":editingSearch?query+"│":query.empty()?(remote?"Search Wallhaven…":"Search wallpapers…"):query,13,editingSearch||editingPath?ink:muted,searchWidth-24,editingPath||editingSearch?TextEllipsize::Start:TextEllipsize::End);
     hit(left,80,searchWidth,36,[this]{if(!editingPath)editingSearch=true;invalidate();});
     if (!remote || editingPath) button(w-212,80,88,editingPath?"Cancel":"Folder…",[this]{if(editingPath){editingPath=false;invalidate();}else beginPath();});
@@ -1773,7 +1810,7 @@ private:
     button(w-174,h-64,144,busy?"Working…":remote?"Download + set":"Set wallpaper",[this]{apply();},true);
     text(*root,left,h-20,remote?"Page "+std::to_string(remotePage)+" of "+std::to_string(remoteLastPage)+" · ← → buttons change page":"Arrows browse · Enter applies · Space previews · 1–8 changes view",10,muted,area);
     if (viewMenu) {
-      rect(*root,left,170,area,108,rgbHex(0x20252c),10);
+      rect(*root,left,170,area,108,rgbHex(appColours.palette.container),10);
       const auto first = hits.size();
       const float cell = (area - 40) / 4;
       for (int i=0;i<static_cast<int>(galleryNames.size());++i)
@@ -1785,9 +1822,9 @@ private:
     if(gallery.moving())window.requestFrameTick();
   }
   void navigation(float y, const std::string& label, std::function<void()> action, bool active) {
-    if (active) rect(*root, 14, y, 160, 38, rgbHex(0x34383e), 8);
+    if (active) rect(*root, 14, y, 160, 38, rgbHex(appColours.palette.hover), 8);
     else if (pointerInside && px >= 14 && px < 174 && py >= y && py < y + 38)
-      rect(*root, 14, y, 160, 38, rgbHex(0x20252c), 8);
+      rect(*root, 14, y, 160, 38, rgbHex(appColours.palette.container), 8);
     if (active) rect(*root, 14, y + 10, 3, 18, accent, 1);
     text(*root, 28, y + 10, label, 13, active ? ink : muted, 140);
     hit(14, y, 160, 38, [this, action=std::move(action)] {
@@ -1816,7 +1853,7 @@ private:
         TransitionNode source;appBackdrop.paint(source);
         auto image = std::make_unique<Image>();
         image->setSize(w, h); image->setFit(ImageFit::Cover); image->setOpacity(opacity);
-        const auto shade = rgba(21.0F/255, 25.0F/255, 31.0F/255, .45F);
+        const auto shade = withAlpha(rgbHex(appColours.palette.surface), .45F);
         image->setScrim({.stops = {{{0, shade}, {.33F, shade}, {.66F, shade}, {1, shade}}}, .enabled = true});
         image->setExternalTexture(window.renderTarget().renderer(),source.current);
         root->addChild(std::move(image)); hasWallpaper = true;
@@ -1827,11 +1864,11 @@ private:
       node->setStyle({.fill = fill, .noAa = true});
     };
     // Adjacent panels avoid stacking alpha: the sidebar and body have the same chosen opacity.
-    if (!hasWallpaper) { backdrop(0, 188, 0x101319); backdrop(188, w - 188, 0x15191f); }
+    if (!hasWallpaper) { backdrop(0, 188, appColours.palette.sidebar); backdrop(188, w - 188, appColours.palette.surface); }
     hasBackdropImage=hasWallpaper;
     tintGlassFallback=!hasWallpaper && !runtime.connection.extension<CompositorBlur>().supported();
     window.setOpaque(appearance.opacity == 100 && !hasWallpaper);
-    rect(*root, 24, 26, 32, 32, accent, 10); text(*root, 34, 29, "B", 21, rgbHex(0x171a20));
+    rect(*root, 24, 26, 32, 32, accent, 10); text(*root, 34, 29, "B", 21, rgbHex(appColours.palette.onPrimary));
     text(*root, 68, 30, "Ballpaper", 23, ink);
     text(*root, 26, 88, "WALLPAPERS", 10, muted, 150);
     navigation(110,"Library",[this]{if(remote)localLibrary();else{layerSettings=colors=about=false;invalidate();}},galleryActive()&&!remote);

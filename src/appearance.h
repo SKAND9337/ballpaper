@@ -6,6 +6,7 @@ struct Appearance {
   bool glassButtons = true;
   float frosting = 50;
   std::string backdrop = "none", backdropPath;
+  std::string colourSource = "builtin";
   bool operator==(const Appearance&) const = default;
 };
 fs::path appearancePath();

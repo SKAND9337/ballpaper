@@ -18,7 +18,7 @@ def ctl(*args):return json.loads(sp.check_output([str(BIN/'ballpaperctl'),*map(s
 def pixel():
     data=sp.check_output(['grim','-o','HEADLESS-1','-t','ppm','-'],env=env)
     _,size,_,pixels=data.split(b'\n',3);w,h=map(int,size.split())
-    return tuple(pixels[(700*w+500)*3:(700*w+500)*3+3])
+    return tuple(pixels[(850*w+500)*3:(850*w+500)*3+3])
 def shows(color):return all(abs(a-round(b*.55+tint*.45))<=3 for a,b,tint in zip(pixel(),color,(21,25,31)))
 def save():keys('-M','ctrl','s','-m','ctrl');return json.loads(settings.read_text())
 def open_app(name):

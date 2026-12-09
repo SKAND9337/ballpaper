@@ -72,6 +72,12 @@ Border colours have a visual picker. Check **Use theme colour** to select a
 colour that follows the saved Ballpaper palette, or leave it unchecked for a
 fixed custom colour. Hex input remains optional.
 
+To match Noctalia, start the shell, open **Appearance**, scroll to **Colour source**,
+choose **Noctalia**, and **Save**. Ballpaper connects automatically and follows its
+application palette and light/dark mode. Use **Connect / refresh Noctalia** if the
+shell was unavailable. **Built-in** restores Ballpaper's original colours. The
+app backdrop is chosen separately, and theme-linked borders follow the saved source.
+
 **Effects** shows searchable preview cards. Hover to play a preview, select a card
 to edit it, or use **Remove** and **Add effects** to organise your library.
 **Import effect…** accepts custom JSON/GLSL files; see [custom effects](custom-effects.md).

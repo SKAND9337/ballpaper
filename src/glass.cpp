@@ -28,7 +28,7 @@ precision highp float;
 uniform sampler2D image;
 uniform vec2 size, capture_origin, capture_size, pixel_scale;
 uniform float frost, glass, selected, hovered, pressed, opacity, tint_fallback;
-uniform vec3 tint;
+uniform vec3 tint, base, sheen;
 varying vec2 local;
 float roundedDistance(vec2 p) {
   vec2 q = abs(p - size * 0.5) - size * 0.5 + 10.0;
@@ -45,7 +45,7 @@ void main() {
   vec4 original = sampleAt(gl_FragCoord.xy);
   vec4 material;
   if (glass < 0.5) {
-    material = vec4(mix(vec3(0.145,0.165,0.188) + hovered * 0.06, tint, selected), 1.0);
+    material = vec4(mix(mix(base, sheen, hovered * 0.06), tint, selected), 1.0);
   } else {
     // Rounded lens bends most near the rim, including the curved corners.
     vec2 normal = vec2(roundedDistance(local + vec2(0.5,0.0)) - roundedDistance(local - vec2(0.5,0.0)),
@@ -65,12 +65,12 @@ void main() {
     }
     material = blurred / weight;
     float veil = 0.045 + frost * 0.10 + selected * 0.10 + hovered * 0.035;
-    vec3 color = mix(vec3(0.72,0.78,0.85), tint, 0.22 + selected * 0.35);
+    vec3 color = mix(sheen, tint, 0.22 + selected * 0.35);
     // Without compositor blur the desktop is not in this framebuffer. A darker
     // tint keeps controls readable instead of pretending to blur unseen pixels.
     float fallback = tint_fallback * frost;
     veil = mix(veil, 0.88, fallback);
-    color = mix(color, mix(vec3(0.145,0.165,0.188), tint, selected * 0.18), fallback);
+    color = mix(color, mix(base, tint, selected * 0.18), fallback);
     material = vec4(color * veil, veil) + material * (1.0 - veil);
     float rim = 1.0 - smoothstep(0.4, 1.4, -distance);
     float light = 0.12 + 0.20 * (1.0 - local.y / size.y);
@@ -117,7 +117,10 @@ void GlassNode::draw(RenderBackend& backend, const CustomDrawContext& c) const {
   glUniform1f(loc("tint_fallback"), tintFallback);
   glUniform1f(loc("hovered"), hovered); glUniform1f(loc("pressed"), pressed);
   glUniform1f(loc("opacity"), c.opacity);
-  glUniform3f(loc("tint"), destructive ? .894F : .918F, destructive ? .588F : .773F, destructive ? .569F : .608F);
+  const auto tint=destructive?error:accent;
+  glUniform3f(loc("tint"), tint.r,tint.g,tint.b);
+  glUniform3f(loc("base"),base.r,base.g,base.b);
+  glUniform3f(loc("sheen"),sheen.r,sheen.g,sheen.b);
   glUniform1i(loc("image"), 0);
   const GLfloat points[]{0,0, 1,0, 0,1, 0,1, 1,0, 1,1};
   const auto attr = static_cast<GLuint>(glGetAttribLocation(id, "point"));
