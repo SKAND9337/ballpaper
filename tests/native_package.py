@@ -17,6 +17,7 @@ try:
     config=ARTIFACTS/'sway.conf';config.write_text('output HEADLESS-1 mode 1160x760\nseat seat0 fallback true\ndefault_border none\n')
     start(['sway','-c',str(config)],env,'sway')
     env['WAYLAND_DISPLAY']=wait_for(lambda:next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()),None),'Sway failed')
+    env['SWAYSOCK']=wait_for(lambda:next((str(p) for p in RUNTIME.glob('sway-ipc.*.sock') if p.is_socket()),None),'Sway IPC failed')
     wallpaper=LIBRARY/'test.png';png(wallpaper,64,64,lambda x,y:(40,100,180))
     settings=Path(env['XDG_CONFIG_HOME'])/'ballpaper';settings.mkdir(parents=True)
     (settings/'transitions.json').write_text(json.dumps(dict(effect='instant')))
@@ -27,8 +28,13 @@ try:
         return tuple(data[:3])==(40,100,180)
     wait_for(applied,'Installed wallpaper renderer failed')
     app=start([str(BIN/'ballpaper'),'--appearance','--directory',str(LIBRARY)],env,'app')
-    wait_for(lambda:'"app_id": "ballpaper"' in sp.check_output(['swaymsg','-t','get_tree'],env=env).decode(),
-             'Installed app did not map a window')
+    def mapped(node):
+        return node.get('app_id')=='ballpaper' or any(mapped(child) for key in ('nodes','floating_nodes') for child in node.get(key,[]))
+    def window_ready():
+        tree=sp.check_output(['swaymsg','-t','get_tree'],env=env)
+        (output/'window-tree.json').write_bytes(tree)
+        return mapped(json.loads(tree))
+    wait_for(window_ready,'Installed app did not map a window')
     time.sleep(0.2)
     assert app.poll() is None,'Installed app failed to open'
     sp.run(['grim',str(output/'appearance.png')],env=env,check=True)
