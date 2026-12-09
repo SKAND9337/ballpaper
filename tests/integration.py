@@ -240,7 +240,8 @@ def main():
     subprocess.run(['wtype', '-s', '200', '-k', 'Return', '#654321', '-k', 'Return', '-M', 'ctrl', 's', '-m', 'ctrl', '-s', '200'], env=env, check=True)
     wait_for(lambda: ctl('colors', 'show')['colors']['color0']['dark']['color'] == '#654321',
              'Colour editor did not save its edited role')
-    subprocess.run(['wtype', '-k', 'F11', '-s', '200'], env=env, check=True)
+    # Give the compositor time to bind the new virtual keyboard before its first key.
+    subprocess.run(['wtype', '-s', '200', '-k', 'F11', '-s', '200'], env=env, check=True)
     def picker_window():
         tree = json.loads(subprocess.check_output(['swaymsg', '-t', 'get_tree'], env=env))
         def find(node):
