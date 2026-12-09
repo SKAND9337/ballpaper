@@ -105,8 +105,8 @@ window-rule {
     assert badge,'App badge missing'
     ox=min(x for x,y in badge)-24;oy=min(y for x,y in badge)-26
     print('Window origin:',ox,oy,flush=True)
-    # Sidebar button bottom has no label; neighbouring app area should remain sharp.
-    inside=(ox+50,oy+158);outside=(ox+500,oy+450)
+    # Sample below the label in the Glass button; sidebar navigation is plain text.
+    inside=(ox+700,oy+300);outside=(ox+500,oy+250)
     on_inside=contrast(on,*inside)
     key(*sum((['-k','Down'] for _ in range(10)),[]));time.sleep(.2)
     off=screen('desktop-clear')

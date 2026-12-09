@@ -199,6 +199,13 @@ std::size_t Gallery::scroll(int rows) {
   target=selected;motion={static_cast<double>(selected),0};
   prepare();if(changed)changed();return selected;
 }
+std::size_t Gallery::browseWheel(int direction) {
+  if(!direction || items.empty())return selected;
+  if(grid())return scroll(direction);
+  if(motion.velocity*direction<0)motion.velocity=0;
+  select(repeatTarget(direction>0?1:-1));
+  return selected;
+}
 void Gallery::setView(GalleryView value){view=value;motion={static_cast<double>(selected),0};target=selected;gridTarget=0;gridMotion={};if(grid())ensureSelectionVisible(false);hovered.reset();prepare();}
 void Gallery::setSize(float w,float h,float a,float pixelScale){width=w;height=h;angle=a;scale=pixelScale;if(grid()){
   if(layoutColumns!=columns() || layoutRows!=capacity()/columns()) {
@@ -207,7 +214,7 @@ void Gallery::setSize(float w,float h,float a,float pixelScale){width=w;height=h
   gridTarget=std::clamp(gridTarget,0.0,maxScroll());gridMotion.position=std::clamp(gridMotion.position,0.0,maxScroll());}prepare();}
 bool Gallery::advance(float dt){if(!moving())return false;if(grid())gridMotion.advance(gridTarget,dt);else motion.advance(target,dt);prepare();return true;}
 std::vector<GalleryCard> Gallery::layout()const{
-  auto cards=galleryLayout(view,items.size(),selected,motion.position,width,height,angle,preview,style?&*style:nullptr,grid()&&!preview?gridMotion.position:-1);
+  auto cards=galleryLayout(view,items.size(),selected,motion.position,width,height,angle,preview,style?&*style:nullptr,grid()&&!preview?gridMotion.position:-1,displayAspect);
   if((preview || (items.size()==1 && view!=GalleryView::Fan)) && !cards.empty()) {
     auto found=assets.find(selected);
     if(found!=assets.end() && found->second->texture.valid()) {

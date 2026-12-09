@@ -98,11 +98,22 @@ int galleryCapacity(GalleryView view,float width,float height,const LayoutStyle*
   return view==GalleryView::Collection || view==GalleryView::Sandy?9:7;
 }
 std::vector<GalleryCard> galleryLayout(GalleryView view,std::size_t count,std::size_t selected,double position,
-                                     float width,float height,float angle,bool preview,const LayoutStyle* style,double scrollRow) {
+                                     float width,float height,float angle,bool preview,const LayoutStyle* style,double scrollRow,float displayAspect) {
   std::vector<GalleryCard> cards;
   if(!count || width<=0 || height<=0) return cards;
   const auto settings=style?*style:defaultLayoutStyle(view);
-  if(preview || (count==1 && view!=GalleryView::Fan)) return {{selected,width/2,height/2,width*.92F,height*.94F,0,0,0,1,100,0,0,0,settings.radius}};
+  const bool separate=hasPreviewCard(view) && settings.separatePreview;
+  if(preview || (count==1 && view!=GalleryView::Fan && !separate)) return {{selected,width/2,height/2,width*.92F,height*.94F,0,0,0,1,100,0,0,0,settings.radius}};
+  const bool side=view==GalleryView::Hand && (settings.edge=="left" || settings.edge=="right");
+  const float along=side?height:width,normal=side?width:height;
+  float previewWidth=along*settings.previewWidth/100,previewHeight=normal*settings.previewHeight/100;
+  if(settings.previewAspect!="free") {
+    float ratio=settings.previewAspect=="16:9"?16.F/9:displayAspect>0?displayAspect:width*settings.height/(100*height);
+    if(side)ratio=1/ratio;
+    // Width and height form a bounding box, so locked ratios also fit short bands.
+    previewWidth=std::min(previewWidth,previewHeight*ratio);
+    previewHeight=previewWidth/ratio;
+  }
   const int capacity=galleryCapacity(view,width,height,&settings,count);
   if(view==GalleryView::Fan) {
     const int slots=std::min(static_cast<int>(count),settings.fanCount);
@@ -163,6 +174,9 @@ std::vector<GalleryCard> galleryLayout(GalleryView view,std::size_t count,std::s
   int end=begin+visible;
   for(int i=begin;i<end;++i) {
     float d=static_cast<float>(i-position),a=std::abs(d);
+    const float focus=1-std::clamp(a,0.F,1.F),blend=separate?focus*focus*(3-2*focus):0;
+    const float cardWidth=std::lerp(along*settings.cardWidth/100,previewWidth,blend);
+    const float cardHeight=std::lerp(normal*settings.cardHeight/100,previewHeight,blend);
     GalleryCard c;c.radius=settings.radius;c.index=(i%static_cast<int>(count)+count)%count;c.z=100-a;c.x=width/2;c.y=height/2;
     if(view==GalleryView::Slices) {
       c.slope=std::tan(angle*pi/180);c.shape=1;c.height=height*.93F;
@@ -171,20 +185,18 @@ std::vector<GalleryCard> galleryLayout(GalleryView view,std::size_t count,std::s
       c.x=slice.center;c.sliceWidth=slice.width;c.width=c.sliceWidth+std::abs(c.slope)*c.height;
       c.alpha=1;
     } else if(view==GalleryView::Depth) {
-      c.width=width*settings.cardWidth/100;c.height=height*settings.cardHeight/100;
-      c.x+=d*(c.width*.28F+settings.gap);c.y-=a*height*.045F;c.depth=a*settings.falloff;
+      c.width=cardWidth;c.height=cardHeight;
+      c.x+=d*(width*settings.cardWidth/100*.28F+settings.gap);c.y-=a*height*.045F;c.depth=a*settings.falloff;
       c.yaw=std::min(settings.angle,75.F)*pi/180*std::tanh(d);c.alpha=std::max(.22F,1-a*.15F);
     } else if(view==GalleryView::Sandy) {
       float theta=pi/2+d*(2*pi/std::min<std::size_t>(9,count));
       c.x+=std::cos(theta)*width*settings.ringWidth/200;c.y+=std::sin(theta)*height*settings.ringHeight/200;
       float scale=.65F+.35F*(std::sin(theta)+1)/2;
-      c.width=width*settings.cardWidth/100*scale;c.height=height*settings.cardHeight/100*scale;
+      c.width=cardWidth*scale;c.height=cardHeight*scale;
       c.rotation=std::cos(theta)*settings.angle*pi/180;c.z=std::sin(theta)*10;c.alpha=.65F+.35F*scale;
     } else if(view==GalleryView::Hand) {
-      const bool side=settings.edge=="left" || settings.edge=="right";
-      const float along=side?height:width,normal=side?width:height;
-      c.width=along*settings.cardWidth/100;c.height=normal*settings.cardHeight/100;
-      const float step=c.width*.38F+settings.gap;
+      c.width=cardWidth;c.height=cardHeight;
+      const float step=along*settings.cardWidth/100*.38F+settings.gap;
       const float turn=settings.angle*pi/180/std::max(1,visible-1),theta=d*turn;
       const float radius=turn>.001F?step/turn:0;
       const float offset=turn>.001F?radius*std::sin(theta):d*step;
@@ -195,9 +207,9 @@ std::vector<GalleryCard> galleryLayout(GalleryView view,std::size_t count,std::s
       if(settings.edge=="left"){c.x=inset;c.y=height/2+offset;c.rotation=pi/2-theta;}
       if(settings.edge=="right"){c.x=width-inset;c.y=height/2+offset;c.rotation=theta-pi/2;}
     } else {
-      c.width=width*settings.cardWidth/100;c.height=height*settings.cardHeight/100;
+      c.width=cardWidth;c.height=cardHeight;
       const float spread=std::min(a,1.F),ease=spread*spread*(3-2*spread);
-      c.x+=d*(c.width*.36F+settings.gap);c.y+=std::sin(c.index*2.4F)*height*.17F*ease;
+      c.x+=d*(width*settings.cardWidth/100*.36F+settings.gap);c.y+=std::sin(c.index*2.4F)*height*.17F*ease;
       c.rotation=std::sin(c.index*7.13F)*settings.angle*pi/180*std::min(a,1.F);c.depth=a*80;
       c.alpha=std::max(.5F,1-a*.09F);
     }

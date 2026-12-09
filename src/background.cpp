@@ -139,20 +139,11 @@ void Background::presentTransition() {
   });
   if (!presentation->surface.initialize()) presentation.reset();
 }
-void Background::apply(const std::string& path, const std::string& fit, std::function<void(bool)> completion, const std::string& picker, bool present) {
+void Background::apply(const std::string& path, const std::string& fit, std::function<void(bool)> completion, const std::string&, bool present) {
   TransitionConfig settings;
   try {
     settings = loadTransitionConfig();
-    if(!picker.empty()) {
-      const auto config=loadLayerConfig();const auto it=std::ranges::find(galleryIds,picker);
-      if(it!=galleryIds.end()) {
-        const auto& style=config.layouts[it-galleryIds.begin()];
-        if(style.transition!="global") {
-          settings.effect=style.transition;settings.duration=style.transitionDuration;
-          settings.direction=effectiveTransitionDirection(style.transition,style.transitionDirection);
-        }
-      }
-    }
+
   }
   catch (const std::exception& e) { std::cerr << "ballpaper: " << e.what() << "; using default transition\n"; }
   // Restoring a saved assignment must not cover the user's windows at startup.

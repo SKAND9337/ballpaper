@@ -33,14 +33,18 @@ for local files, **Wallhaven** for online search, and **Colours** for palettes a
 theme targets. **Layer picker**, **Effects**, and **Appearance** keep configuration
 in one predictable place. Folder, refresh, search, display and fit controls belong
 to the library; Save and Apply actions stay at the bottom of their page.
+Choose **Folder…** (or **Ctrl+L**), enter a path and choose **Open** to save your
+default library immediately for both the app and `ballpaper --layer`. Paths starting
+with `~/` work too. `--directory` is a temporary launch override; opening a folder
+in the app or saving Layer picker settings makes that library persistent.
 
 Long forms and the effect catalogue scroll with the wheel, touchpad, scrollbar,
 or **Page Up/Down**. Headers and footer actions remain visible at 720×540.
 Layer picker opens a library of eight illustrated layouts. Choose one to drag its
 position, band height, card size or angle on a miniature screen. Explanations
 accompany the remaining controls; **Fine controls** exposes exact numeric values.
-Colours has **Palette** and **Theme targets** tabs; Effects has **My effects**, **Edit effect**
-and **Window reveal** tabs. **My effects** is a searchable library with hover
+Colours has **Palette** and **Theme targets** tabs; Effects has **My effects** and **Edit effect** tabs.
+Library and Wallhaven have shared effect and **Window reveal** dropdowns beside the view selector. **My effects** is a searchable library with hover
 previews; **Add effects** restores removed cards, and **Import effect…** adds
 custom JSON/GLSL transitions. See [custom effects](docs/custom-effects.md).
 
@@ -63,7 +67,7 @@ selected wallpaper, search and display target. The last view is saved in
 `~/.config/ballpaper/picker.json`. `ballpaper --view depth` chooses a view on launch;
 other IDs are `slices`, `wall` (or `grid`), `hex`, `sandy`, `hand`, `collection`, `fan`.
 
-Hover or use arrows/wheel to browse; **click/Enter** applies. **Space** or Preview
+Hover or use arrows/wheel to browse; **Z/X** also move left/right. **Click/Enter** applies. **Space** or Preview
 shows the whole selected image without cropping; Escape returns to the layout.
 Cards include photo/video badges, selection marks and hover colour samples from
 the actual image. Videos use poster previews; applying plays the video on the
@@ -100,6 +104,8 @@ your usual `ballpaper --layer` hotkey. **1–8** or **G/Tab** switches and remem
 layout directly in the layer without applying a wallpaper. `--view` overrides
 the saved choice for that invocation. Hover/arrows/wheel browse; click/Enter
 applies and closes; Escape cancels. The layer has no toolbar, badges or labels.
+Only one layer picker opens per session. Running `ballpaper --layer` again while
+it is open leaves the existing picker in place; close it before changing launch options.
 
 Each layout has its **own controls and saved style in the app**. Choose a card
 or press **1–8** to open its editor. **Position** places the band (or the fan's
@@ -114,6 +120,13 @@ adjustments. Every setting includes a description. Use the mouse wheel,
 touchpad, scrollbar or Page Up/Down to reach additional controls. Save and
 Save & try layer remain visible while scrolling. Escape returns to the layout
 library before returning to wallpapers.
+
+Depth, Sandy, Hand and Collection also offer **Selected card (orange)** controls.
+Set **Preview size → Independent** to give the selected wallpaper its own width
+and height while the blue cards keep their usual **Card size**. **Preview aspect**
+can be Free, 16:9 or Monitor; locked proportions fit inside both preview size limits.
+Hand's width runs along its chosen edge. Save the layout to keep these settings.
+Existing profiles use **Same as cards** until independent sizing is enabled.
 
 **Border colour → Choose colour…** opens a visual shade/saturation square and
 hue strip. Hex input is optional. Check **Use theme colour** and choose Primary,
@@ -135,9 +148,12 @@ colour**, then **Save** the layout.
 | Collection | Card width/height, spacing, tilt, corners |
 | Fan | Spread, aim angle, wallpaper count, gap, screen edge, four focus distances, centre opening |
 
-Every layout also has an **App transition** control, with its own duration
-and supported directions. **Global setting** follows the Effects page; choosing
-an effect overrides it when applying from that picker in the main app.
+Choose a wallpaper effect from the dropdown beside **View** in Library or
+Wallhaven. Its duration and supported direction, plus the adjacent **Window
+reveal** timing, save immediately and apply to every layout in both places.
+Switching between Slices, Fan and other views keeps the same effect and timing.
+The existing global settings are retained; older per-layout app-effect overrides
+are no longer used. Layer picker settings contain only layout and departure controls.
 Layer pickers instead carry the selected image directly into fullscreen:
 Slices straightens and unfolds its slot, Depth lifts its card as the others recede,
 Wall drops the surrounding tiles back, Hex drops its neighbours while the chosen
@@ -149,7 +165,7 @@ settings, scroll to **Departure effect**, **Departure duration**, and **Fullscre
 hold**. **Picker default** uses the motions above; Unfold, Lift, Tile drop, Spin,
 Scatter, Fold away, Slide apart, and Peel away can be chosen for any picker while
 preserving its selected image's starting shape. Duration is independent of the
-App transition (500–10000 ms), and hold can be 0–3000 ms. Defaults are 2200 ms
+Library wallpaper effect (500–10000 ms), and hold can be 0–3000 ms. Defaults are 2200 ms
 (2600 ms for Hex) and a 300 ms hold; older profiles retain longer saved timings.
 The first quarter separates the surrounding cards before expansion. Save keeps
 the current picker's choices; **Save & try layer** opens it immediately. **Reset**
@@ -188,7 +204,7 @@ Aim angle** provides exact clockwise degrees from up. The aim is saved for both
 the main app and the layer picker; old profiles retain their screen-edge direction.
 Old taper, length, corner and angle settings are ignored automatically; saved
 focus, edge, borders and transition preferences are retained. Fan still has its
-own default transition, and Hand is unchanged.
+own departure animation, and Hand is unchanged.
 
 Zero corner radius gives straight corners; zero border width disables borders.
 Card sizes and bands use percentages; gaps, radii and borders use logical pixels.
@@ -205,6 +221,9 @@ decoding falls behind, movement eases towards a loaded slice. Holding an arrow
 browses continuously without queuing moves; releasing it settles on the nearest
 wallpaper. Individual arrow taps still advance one wallpaper each. Hover selects
 once per slot entry, avoiding repeated advances as images move under the pointer.
+**Z/X** work like Left/Right, including holding and releasing. Wheel bursts keep
+only a short target ahead of the visible position and settle promptly when input stops;
+reversing the wheel discards pending movement in the old direction.
 **Enter or left click** applies the selection to that display and closes;
 **Escape** cancels. Clicking a gap does not apply anything. Videos use still
 thumbnails while browsing. An empty/unreadable library reports an error in the
@@ -222,26 +241,42 @@ From the fullscreen slice selector, F3 closes the layer and opens Appearance;
 F2 opens Selector settings. Neither shortcut applies the selected wallpaper. Glass buttons are translucent,
 with rounded rims and crisp text. Switch **Button finish** to **Flat** if preferred.
 
-**Backdrop → Desktop** requests real desktop blur inside the rounded buttons
-using `ext-background-effect-v1`. This optional protocol is supported by Umbriel,
+**App backdrop** chooses the image inside Ballpaper independently of the library:
+
+- **None** draws no image. Background opacity still controls the panel tint.
+- **Desktop wallpaper** follows the wallpaper applied by Ballpaper on the display
+  containing the app, updating while the window stays open. Video wallpapers use
+  a still poster. If no wallpaper is reported, no image is shown; use Custom image
+  for a wallpaper managed by another service.
+- **Custom image** uses its own saved file. Choose **Choose image…**, enter or paste
+  a path, then **Use image**. **Save** keeps the choice; **Revert** restores it.
+  Browsing, applying wallpapers and changing the library do not alter this image.
+
+The old Wallpaper backdrop setting migrates to Desktop wallpaper; the old Desktop
+setting migrates to None. No mode uses the highlighted library thumbnail.
+
+When no backdrop image is drawn, glass requests real desktop blur inside the
+rounded buttons using `ext-background-effect-v1`. This optional protocol is supported by Umbriel,
 [Niri 26.04+](https://github.com/niri-wm/niri/wiki/Window-Effects), and
 [current Hyprland](https://github.com/hyprwm/Hyprland/blob/main/src/protocols/BackgroundEffect.cpp).
 Ballpaper detects support instead of checking a compositor name. Older or unsupported
-compositors retain translucent buttons; their own window rules may still supply blur.
+compositors use a darker tint inside glass controls as Frosting increases, keeping
+labels readable without pretending to blur the desktop. Frosting 0 retains clear
+translucency. Their own window rules may still supply blur.
 Appearance reports whether client blur is advertised, which is not a guarantee
 that compositor policy permits it for Ballpaper.
 
 **Frosting** is configurable from 0–100% with a slider, minus/plus, or Up/Down.
-In Desktop mode, zero clears Ballpaper's blur request; nonzero requests blur and
+With no app image, zero clears Ballpaper's blur request; nonzero requests blur and
 adjusts the glass veil. The compositor controls the actual blur radius and passes:
-the protocol does not provide a client strength setting. Flat buttons and Wallpaper
-mode clear the request too. Umbriel must allow `appearance.blur.client_requests`
+the protocol does not provide a client strength setting. Flat buttons and an app
+backdrop image clear the request too. Umbriel must allow `appearance.blur.client_requests`
 and have blur enabled. Requests are updated with the app layout and rounded corners.
 
-**Backdrop → Wallpaper** draws the selected local wallpaper inside Ballpaper. Here,
-Frosting directly controls Ballpaper's blur kernel, and the lens shader bends the image
-near each button's rim on any compositor. Images are supported; unavailable images
-and videos fall back to the normal panels. Ballpaper's own shader cannot sample the
+With a **Desktop wallpaper** or **Custom image** backdrop, Frosting directly controls
+Ballpaper's blur kernel, and the lens shader bends the image near each button's rim
+on any compositor. Unavailable images fall back to the normal panels with an
+explanation in Appearance. Ballpaper's own shader cannot sample the
 live desktop; native desktop blur and compositor shaders operate below the app.
 
 #### Optional Umbriel desktop distortion
@@ -368,18 +403,18 @@ The preview continues to use your own library.
 `$XDG_CONFIG_HOME/ballpaper/transitions.json`. **Revert** restores the last save;
 **Reset** previews the original 300 ms crossfade. Previewing and saving never
 apply a wallpaper or start desktop rotation. The preview hold time is only for
-the app. Each subsequent image application from the app, slicer or `ballpaperctl`
+the app. Each subsequent image application from Library, Wallhaven or `ballpaperctl`
 reads the saved effect, direction and duration without a daemon restart.
 
 Applying a still wallpaper plays the effect **above your open windows**, then
 fades away to reveal those windows with the new wallpaper already behind them.
-In **Effects → Window reveal**, set **Reveal starts** (0–100% through
+In **Library / Wallhaven → Window reveal**, set **Reveal starts** (0–100% through
 the effect) and **Fade duration** (100–5000 ms). The defaults start the reveal at
-70% and fade over 900 ms, overlapping the end of the effect. Save applies this
-timing to main-app and command-line effects, including those with their own transition.
+70% and fade over 900 ms, overlapping the end of the effect. Changes save immediately
+and apply to every layout in Library and Wallhaven, and to command-line effects.
 Layer pickers use the fade duration after their selected image reaches fullscreen
-and the background is ready; **Reveal starts** applies to old-to-new effects only. Reset and
-Revert on this page affect only the window timing. The library preview remains
+and the background is ready; **Reveal starts** applies to old-to-new effects only. **Reset window timing**
+affects only the window timing. The library preview remains
 an effect preview; try a wallpaper change to see the windows return.
 The temporary `ballpaper-transition` layer takes no keyboard focus
 and lets clicks through. Instant changes and startup restoration stay in the

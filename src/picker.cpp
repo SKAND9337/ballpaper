@@ -7,6 +7,7 @@
 #include "slices.h"
 #include "layer_config.h"
 #include "appearance.h"
+#include "decoder.h"
 #include "glass.h"
 #include "compositor_blur.h"
 #include "transition.h"
@@ -125,6 +126,7 @@ public:
     window.setRenderContext(&runtime.renderer);
     window.setConfigureCallback([this](auto, auto) { invalidate(); });
     window.setScaleChangedCallback([this](float) { invalidate(); });
+    window.setOutputChangedCallback([this](wl_output*) { desktopBackdrop.clear();updateAppBackdrop();refreshDesktopBackdrop();invalidate(); });
     window.setClosedCallback([this] { running = false; });
     window.setPrepareFrameCallback([this](bool, bool) {
       if (dirty) rebuild();
@@ -160,10 +162,13 @@ public:
     } catch(const std::exception& e) { std::cerr<<"ballpaper: "<<e.what()<<'\n'; }
     if(!windowed && !layerSettings)window.toggleFullscreen();
     refreshBorderTheme();themeColourTimer.startRepeating(std::chrono::seconds(1),[this]{if(refreshBorderTheme()){if(galleryNode)galleryNode->markPaintDirty();invalidate();}});
+    updateAppBackdrop();refreshDesktopBackdrop();
+    backdropTimer.startRepeating(std::chrono::seconds(1),[this]{refreshDesktopBackdrop();});
     prepareEffectSamples(); rescan(); invalidate();
   }
   ~Picker() {
     themeColourTimer.stop();
+    backdropTimer.stop();appBackdrop.clear();
     sampleA.changed=sampleB.changed={};sampleA.clear();sampleB.clear();
     gallery.changed = {}; galleryNode = nullptr;
     previewTimer.stop(); preview.changed = {}; preview.clear();
@@ -204,6 +209,11 @@ private:
   PlacementTool placementTool=PlacementTool::Move;
   Hit placementBounds{}, placementCanvas{};
   Appearance appearance, savedAppearance;
+  TransitionPlayer appBackdrop{runtime.textures};
+  Timer backdropTimer;
+  std::string desktopBackdrop, loadedBackdrop, backdropError, backdropDraft;
+  bool refreshingBackdrop=false, editingBackdrop=false, checkingBackdrop=false;
+  bool hasBackdropImage=false;
   TransitionConfig transition, savedTransition;
   Gallery gallery{runtime.textures};
   GalleryNode* galleryNode=nullptr;
@@ -217,7 +227,7 @@ private:
   std::size_t previewIndex = 0;
   int previewDirection = 1;
   bool effectsTab = false, previewPlaying = true, previewStepping = false, effectMenu = false;
-  bool revealSettings = false;
+  bool libraryEffects = false, libraryReveal = false;
   std::string effectsStatus = "Preview only · Save sets the effect for future wallpaper changes.", previewCaption;
   bool appearanceTab = false, pointerInside = false, pointerDown = false, draggingOpacity = false, draggingFrosting = false;
   std::string appearanceStatus = "Preview changes immediately. Save to keep them.";
@@ -243,7 +253,7 @@ private:
   int draggingColour=0;
   Hit colourPlane{}, hueStrip{};
   int settingsRow = 0;
-  ScrollInput gridWheel;
+  ScrollInput gridWheel, browseWheel;
   std::string settingsStatus = "Save your style, then try the selector. Escape returns here.";
   bool paused = false, mutedAudio = true;
   int volume = 50;
@@ -251,6 +261,74 @@ private:
   std::uint64_t scanGeneration = 0;
 
   void invalidate() { dirty = true; window.requestUpdate(); }
+  std::string backdropDisplay() const {
+    const auto* info=runtime.connection.findOutputByWl(runtime.connection.outputForSurface(window.wlSurface()));
+    return info?info->connectorName:std::string{};
+  }
+  void updateAppBackdrop() {
+    const auto path=appearance.backdrop=="desktop"?desktopBackdrop:appearance.backdrop=="custom"?appearance.backdropPath:std::string{};
+    if(path==loadedBackdrop)return;
+    loadedBackdrop=path;backdropError.clear();appBackdrop.clear();hasBackdropImage=false;
+    if(!path.empty()) {
+      TransitionConfig instant;instant.effect="instant";
+      appBackdrop.load(path,"cover",instant,1920,[this](bool ok){
+        if(!ok)backdropError="Backdrop image unavailable. Choose another image.";
+        invalidate();
+      });
+    }
+    invalidate();
+  }
+  void refreshDesktopBackdrop() {
+    if(appearance.backdrop!="desktop" || refreshingBackdrop)return;
+    refreshingBackdrop=true;const auto display=backdropDisplay();
+    launch([this,display]{
+      std::string path;
+      try {
+        const auto result=request({{"command","status"}});
+        path=desktopBackdropPath(result.at("outputs"),display);
+        if(!path.empty() && isVideo(path))path=mediaPoster(path,&alive).string();
+      }catch(const std::exception&){}
+      if(!alive)return;
+      DeferredCall::callLater([this,display,path]{
+        if(!alive)return;
+        refreshingBackdrop=false;
+        if(appearance.backdrop!="desktop" || display!=backdropDisplay())return;
+        desktopBackdrop=path;updateAppBackdrop();
+      });
+    });
+  }
+  void chooseBackdrop(const std::string& source) {
+    if(source=="desktop" && appearance.backdrop!="desktop")desktopBackdrop.clear();
+    editingBackdrop=false;appearance.backdrop=source;previewAppearance();
+  }
+  void beginBackdropPath() {
+    backdropDraft=appearance.backdropPath;editingBackdrop=true;replaceInput=true;
+    pageScroll=std::max(pageScroll,762.F-window.height());
+    appearanceStatus="Enter an image path, then Use image. Save keeps it for next time.";invalidate();
+  }
+  void useBackdropPath() {
+    if(checkingBackdrop)return;
+    auto path=backdropDraft;
+    if(path=="~" || path.starts_with("~/"))if(const auto* home=std::getenv("HOME"))path.replace(0,1,home);
+    const auto draft=backdropDraft;checkingBackdrop=true;
+    launch([this,path,draft]{
+      std::string error,resolved;
+      try {
+        if(path.empty() || !fs::is_regular_file(path) || isVideo(path))throw std::runtime_error("Not a readable still image: "+path);
+        resolved=fs::absolute(path).lexically_normal().string();
+        RasterDecoder decoder;
+        if(!decoder.loadFile(resolved,128,false))throw std::runtime_error("Could not decode this image.");
+      }catch(const std::exception& e){error=e.what();}
+      if(!alive)return;
+      DeferredCall::callLater([this,draft,resolved,error]{
+        if(!alive)return;
+        checkingBackdrop=false;
+        if(!editingBackdrop || backdropDraft!=draft)return;
+        if(!error.empty()){appearanceStatus=error;invalidate();return;}
+        appearance.backdrop="custom";appearance.backdropPath=resolved;editingBackdrop=false;previewAppearance();
+      });
+    });
+  }
   void launch(std::function<void()> task) {
     std::erase_if(workers, [](auto& worker) {
       if (worker.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
@@ -426,14 +504,27 @@ private:
   void beginPath() { colors = about = layerSettings = editingBorder = importingEffect = editingEffectSearch = false; editingRole.clear(); editingPath = true; editingSearch = false; replaceInput = true; pathDraft = directory.string(); invalidate(); }
   void openFolder() {
     std::error_code error;
-    const auto path = fs::absolute(pathDraft, error);
+    auto expanded = pathDraft;
+    if (expanded == "~" || expanded.starts_with("~/")) {
+      if (const auto* home = std::getenv("HOME")) expanded.replace(0, 1, home);
+    }
+    const auto path = fs::absolute(expanded, error).lexically_normal();
     if (pathDraft.empty() || error || !fs::is_directory(path, error)) {
       status = "Choose an existing, readable folder."; invalidate(); return;
+    }
+    try {
+      // Save only the library, without committing unsaved layout edits.
+      auto saved = loadLayerConfig();
+      saved.directory = path.string();
+      saveLayerConfig(saved);
+      layerConfig.directory = saved.directory;
+    } catch (const std::exception& e) {
+      status = "Could not save default folder: " + std::string(e.what()); invalidate(); return;
     }
     directory = path; editingPath = false; remote = false; query.clear(); rescan();
   }
   void paste() {
-    const auto field = importingEffect ? "effect-import" : editingEffectSearch ? "effect-search" : editingBorder ? "border" : !editingRole.empty() ? "role" : editingPath ? "path" : "search";
+    const auto field = editingBackdrop ? "backdrop" : importingEffect ? "effect-import" : editingEffectSearch ? "effect-search" : editingBorder ? "border" : !editingRole.empty() ? "role" : editingPath ? "path" : "search";
     const auto role = editingRole;
     work([this, field = std::string(field), role] {
       const auto result = runTool({"wl-paste", "--no-newline", "--type", "text"}, std::chrono::seconds(3), &alive);
@@ -442,7 +533,8 @@ private:
       std::erase(value, '\n'); std::erase(value, '\r');
       DeferredCall::callLater([this, value, field, role] {
         if (!alive) return;
-        if(field=="effect-search" && editingEffectSearch){effectQuery=value;pageScroll=0;replaceInput=false;}
+        if(field=="backdrop" && editingBackdrop){backdropDraft=value;replaceInput=false;}
+        else if(field=="effect-search" && editingEffectSearch){effectQuery=value;pageScroll=0;replaceInput=false;}
         else if(field=="effect-import" && importingEffect){importDraft=value;replaceInput=false;}
         else if (field == "border" && editingBorder) { hexDraft = value; borderRoleDraft.clear();if(validHex(hexDraft))borderHsv=hsvFromHex(hexDraft);replaceHex = false; }
         else if (field == "role" && editingRole == role) { hexDraft = value; replaceHex = false; }
@@ -470,8 +562,8 @@ private:
       const bool wasInSidebar = px < 188;
       px = event.sx; py = event.sy; updateControls();
       if (px < 188 || wasInSidebar) invalidate();
-      if(galleryActive() && !viewMenu) {
-        auto hit=gallery.hit(px-216,py-178);
+      if(galleryActive() && !viewMenu && !libraryEffects && !libraryReveal) {
+        auto hit=gallery.hit(px-216,py-224);
         if(gallery.view==GalleryView::Fan && event.type==PointerEvent::Type::Enter)hit.reset();
         gallery.setHover(hit);
         if(galleryNode)galleryNode->markPaintDirty();
@@ -523,27 +615,32 @@ private:
       for (const auto& hit : hits) if (px >= hit.x && px < hit.x + hit.w && py >= hit.y && py < hit.y + hit.h) {
         auto action = hit.action; action(); return;
       }
-      if (viewMenu) { viewMenu = false; invalidate(); return; }
+      if (viewMenu || libraryEffects || libraryReveal) { viewMenu = libraryEffects = libraryReveal = false; invalidate(); return; }
       if(galleryActive()) {
-        auto hit=gallery.hit(px-216,py-178);
+        auto hit=gallery.hit(px-216,py-224);
         if(hit){editingPath=editingSearch=false;selectFromPointer(*hit);apply();return;}
       }
       editingPath = editingSearch = false;
     }
     if (event.type == PointerEvent::Type::Axis && event.axis == 0 && event.axisValue != 0
-        && !galleryActive() && !draggingPlacement && px >= 188 && py >= scrollTop && py < scrollBottom) {
+        && (!galleryActive() || libraryEffects || libraryReveal) && !draggingPlacement && px >= 188 && py >= scrollTop && py < scrollBottom) {
       const bool smooth = event.axisSource == WL_POINTER_AXIS_SOURCE_FINGER || event.axisSource == WL_POINTER_AXIS_SOURCE_CONTINUOUS;
       scrollBy(smooth ? event.axisValue : (event.axisLines ? event.axisLines * 42 : event.axisValue * 2.8F));
       return;
     }
-    if (event.type == PointerEvent::Type::Axis && event.axisValue != 0 && galleryActive() && !viewMenu && !filtered.empty() && px >= 216 && py >= 178 && py < window.height() - 152) {
+    if (event.type == PointerEvent::Type::Axis && event.axisValue != 0 && galleryActive() && !viewMenu && !libraryEffects && !libraryReveal && !filtered.empty() && px >= 216 && py >= 224 && py < window.height() - 152) {
       if(gallery.grid()) {
         if(event.axis!=0)return;
         hoverAnchorX=px;hoverAnchorY=py;
         const double lines=event.axisLines?event.axisLines:event.axisValue/((event.axisSource==WL_POINTER_AXIS_SOURCE_FINGER || event.axisSource==WL_POINTER_AXIS_SOURCE_CONTINUOUS)?40.0:15.0);
         const int rows=gridWheel.take(lines,event.axisGestureSerial,event.time,event.axisSource);
         if(rows){selected=gallery.scroll(rows);invalidate();window.requestFrameTick();}
-      } else navigateGallery(event.axisValue>0?1:-1,true);
+      } else if(event.axis==0) {
+        const bool smooth=event.axisSource==WL_POINTER_AXIS_SOURCE_FINGER || event.axisSource==WL_POINTER_AXIS_SOURCE_CONTINUOUS;
+        const double lines=event.axisLines?event.axisLines:event.axisValue/(smooth?40.0:15.0);
+        const int steps=browseWheel.take(lines,event.axisGestureSerial,event.time,event.axisSource);
+        if(steps){selected=gallery.browseWheel(steps);invalidate();window.requestFrameTick();}
+      }
     }
   }
 
@@ -555,6 +652,23 @@ private:
       galleryRepeating=false;galleryHeldKey=0;return;
     }
     if (event.preedit) return;
+    if(editingBackdrop) {
+      if(event.sym==XKB_KEY_Escape){editingBackdrop=false;invalidate();return;}
+      if(event.modifiers & KeyMod::Ctrl) {
+        if(event.sym==XKB_KEY_a || event.sym==XKB_KEY_A)replaceInput=true;
+        if(event.sym==XKB_KEY_v || event.sym==XKB_KEY_V)paste();
+      } else if(event.sym==XKB_KEY_Return)useBackdropPath();
+      else if(event.sym==XKB_KEY_BackSpace) {
+        if(replaceInput)backdropDraft.clear();
+        else if(!backdropDraft.empty()){auto n=backdropDraft.size()-1;while(n && (static_cast<unsigned char>(backdropDraft[n])&0xc0)==0x80)--n;backdropDraft.erase(n);}
+        replaceInput=false;
+      } else if(event.utf32>=32 && event.utf32!=127 && !(event.modifiers&(KeyMod::Alt|KeyMod::Super))) {
+        if(replaceInput){backdropDraft.clear();replaceInput=false;}
+        char encoded[5]{};const int n=xkb_keysym_to_utf8(event.sym,encoded,sizeof(encoded));
+        if(n>1 && backdropDraft.size()<4096)backdropDraft.append(encoded,n-1);
+      }
+      invalidate();return;
+    }
     if(event.sym==XKB_KEY_F11){window.toggleFullscreen();return;}
     if (event.sym == XKB_KEY_F2) { openLayerSettings(); return; }
     if (event.sym == XKB_KEY_F3) { openLayerSettings(); appearanceTab = true; invalidate(); return; }
@@ -572,12 +686,12 @@ private:
     if (event.sym == XKB_KEY_Escape) {
       if(editingEffectSearch)editingEffectSearch=false;
       else if (viewMenu) viewMenu = false;
+      else if (libraryEffects || libraryReveal) libraryEffects = libraryReveal = false;
       else if (galleryActive() && gallery.preview) gallery.preview=false;
       else if (importingEffect) {importingEffect=false;effectMenu=true;}
-      else if (layerSettings && effectsTab && !effectMenu && !revealSettings) effectMenu=true;
+      else if (layerSettings && effectsTab && !effectMenu) effectMenu=true;
       else if (layerSettings && effectMenu) {effectMenu=false;layerSettings=false;}
       else if (editingBorder) closeBorderPicker();
-      else if (layerSettings && effectsTab && revealSettings) closeWindowReveal();
       else if (layerSettings && !appearanceTab && !effectsTab && !selectorLibrary) selectorLibrary=true;
       else if (layerSettings) layerSettings = false;
       else if (!editingRole.empty()) editingRole.clear();
@@ -606,14 +720,8 @@ private:
     }
     if (layerSettings) {
       if (effectsTab) {
-        if(effectMenu){if(event.sym==XKB_KEY_Return){effectMenu=false;closeWindowReveal();}return;}
+        if(effectMenu){if(event.sym==XKB_KEY_Return){effectMenu=false;closeEffectMenu();}return;}
         if ((event.modifiers & KeyMod::Ctrl) && (event.sym == XKB_KEY_s || event.sym == XKB_KEY_S)) saveEffects();
-        else if (revealSettings) {
-          if (event.sym == XKB_KEY_Up) adjustRevealStart(5);
-          else if (event.sym == XKB_KEY_Down) adjustRevealStart(-5);
-          else if (event.sym == XKB_KEY_Right) adjustRevealDuration(100);
-          else if (event.sym == XKB_KEY_Left) adjustRevealDuration(-100);
-        }
         else if (event.sym == XKB_KEY_space) togglePreview();
         else if (event.sym == XKB_KEY_Left) stepPreview(-1);
         else if (event.sym == XKB_KEY_Right) stepPreview(1);
@@ -630,7 +738,8 @@ private:
         else if (event.sym == XKB_KEY_Right) changeOpacity(5);
         else if (event.sym == XKB_KEY_Up) changeFrosting(5);
         else if (event.sym == XKB_KEY_Down) changeFrosting(-5);
-        else if (event.sym == XKB_KEY_b) { appearance.wallpaperBackdrop = !appearance.wallpaperBackdrop; previewAppearance(); }
+        else if (event.sym == XKB_KEY_b) { chooseBackdrop(appearance.backdrop=="none"?"desktop":appearance.backdrop=="desktop"?"custom":"none"); }
+        else if (event.sym == XKB_KEY_i && appearance.backdrop=="custom")beginBackdropPath();
         else if (event.sym == XKB_KEY_Home) { appearance.opacity = 0; previewAppearance(); }
         else if (event.sym == XKB_KEY_End) { appearance.opacity = 100; previewAppearance(); }
         else if (event.sym == XKB_KEY_g) { appearance.glassButtons = !appearance.glassButtons; previewAppearance(); }
@@ -707,6 +816,11 @@ private:
       invalidate(); return;
     }
     if (about) return;
+    if (libraryEffects || libraryReveal) {
+      if(event.sym==XKB_KEY_Page_Down || event.sym==XKB_KEY_Down)scrollBy(140);
+      else if(event.sym==XKB_KEY_Page_Up || event.sym==XKB_KEY_Up)scrollBy(-140);
+      return;
+    }
     if (event.sym == XKB_KEY_Return) {
       if (editingPath) openFolder();
       else if (editingSearch) { editingSearch = false; if (remote) searchRemote(); else invalidate(); }
@@ -736,8 +850,8 @@ private:
     if(event.sym==XKB_KEY_g || event.sym==XKB_KEY_Tab){setGalleryView(static_cast<GalleryView>((static_cast<int>(gallery.view)+1)%galleryIds.size()));return;}
     int step=0;
     const int columns=gallery.columns();
-    if(event.sym==XKB_KEY_Left)step=-1;
-    if(event.sym==XKB_KEY_Right)step=1;
+    if(event.sym==XKB_KEY_Left || event.sym==XKB_KEY_z || event.sym==XKB_KEY_Z)step=-1;
+    if(event.sym==XKB_KEY_Right || event.sym==XKB_KEY_x || event.sym==XKB_KEY_X)step=1;
     if(event.sym==XKB_KEY_Up)step=(gallery.view==GalleryView::Wall || gallery.view==GalleryView::Hex)?-columns:-1;
     if(event.sym==XKB_KEY_Down)step=(gallery.view==GalleryView::Wall || gallery.view==GalleryView::Hex)?columns:1;
     if(event.sym==XKB_KEY_Page_Up)step=-gallery.capacity();
@@ -747,7 +861,8 @@ private:
 
   std::string pageId() const {
     if(layerSettings && editingBorder)return "border-colour";
-    if (layerSettings) return appearanceTab ? "appearance" : effectsTab ? (importingEffect ? "import" : effectMenu ? (addingEffects?"add-effects":"effect-list") : revealSettings ? "reveal" : "effects") : selectorLibrary?"picker-library":selectorAdvanced?"selector-fine":"selector";
+    if (layerSettings) return appearanceTab ? "appearance" : effectsTab ? (importingEffect ? "import" : effectMenu ? (addingEffects?"add-effects":"effect-list") : "effects") : selectorLibrary?"picker-library":selectorAdvanced?"selector-fine":"selector";
+    if (galleryActive() && (libraryEffects || libraryReveal)) return libraryEffects ? "library-effects" : "library-reveal";
     if (colors) return themeTargetsPage ? "theme-targets" : "palette";
     return about ? "about" : remote ? "wallhaven" : "library";
   }
@@ -807,7 +922,7 @@ private:
     controlBounds.push_back(bounds);
     const bool hovered = pointerInside && px >= bounds.x && px < bounds.x + bounds.w && py >= bounds.y && py < bounds.y + bounds.h;
     controls.push_back({body, strong, hovered, hovered && pointerDown, label == "×"});
-    styleGlass(controls.back(), appearance.glassButtons, appearance.frosting);
+    styleGlass(controls.back(), appearance.glassButtons, appearance.frosting, tintGlassFallback);
     const float padding = std::min(14.0F, w * 0.1F);
     const float labelWidth = w - padding * 2;
     const auto metrics = window.renderTarget().renderer().measureText(label, 13, {}, labelWidth, 1);
@@ -823,7 +938,7 @@ private:
   }
   void updateCompositorBlur() {
     std::vector<BlurBox> boxes;
-    if (appearance.glassButtons && !appearance.wallpaperBackdrop && appearance.frosting > 0) {
+    if (appearance.glassButtons && !hasBackdropImage && appearance.frosting > 0) {
       for (std::size_t i = 0; i < controls.size(); ++i) {
         const auto* n = controls[i].body;
         const auto& bounds = controlBounds[i];
@@ -850,11 +965,12 @@ private:
         && py >= bounds.y && py < bounds.y + bounds.h;
       const bool pressed = hovered && pointerDown;
       if (hovered == control.hovered && pressed == control.pressed) continue;
-      control.hovered = hovered; control.pressed = pressed; styleGlass(control, appearance.glassButtons, appearance.frosting); changed = true;
+      control.hovered = hovered; control.pressed = pressed; styleGlass(control, appearance.glassButtons, appearance.frosting, tintGlassFallback); changed = true;
     }
     if (changed) window.requestRedraw();
   }
   void previewAppearance() {
+    updateAppBackdrop();refreshDesktopBackdrop();
     appearanceStatus = "Preview changes immediately. Save to keep them.";
     invalidate();
   }
@@ -870,11 +986,12 @@ private:
     previewAppearance();
   }
   void saveAppAppearance() {
+    if(editingBackdrop || checkingBackdrop){appearanceStatus="Use or cancel the image path before saving.";invalidate();return;}
     try { saveAppearance(appearance); savedAppearance = appearance; appearanceStatus = "Appearance saved."; }
     catch (const std::exception& e) { appearanceStatus = e.what(); }
     invalidate();
   }
-  bool effectsActive() const { return layerSettings && effectsTab && !effectMenu && !importingEffect && !revealSettings; }
+  bool effectsActive() const { return layerSettings && effectsTab && !effectMenu && !importingEffect; }
   void schedulePreview() {
     if (!effectsActive() || !previewPlaying || preview.animating() || preview.loading() || previewItems.size() < 2 || previewTimer.active()) return;
     previewTimer.start(std::chrono::milliseconds(transition.interval), [this] { if (effectsActive() && previewPlaying) stepPreview(1); });
@@ -916,7 +1033,7 @@ private:
     loadPreview();
   }
   void openEffects() {
-    openLayerSettings(); effectsTab = true; revealSettings = false; effectMenu=true; addingEffects=false; importingEffect=false; prepareEffectSamples();
+    openLayerSettings(); effectsTab = true; effectMenu=true; addingEffects=false; importingEffect=false; prepareEffectSamples();
     if (remote) { remote = false; query.clear(); rescan(); }
     else if (!scanning) resetPreview();
     invalidate();
@@ -944,7 +1061,7 @@ private:
   void chooseEffectId(const std::string& id) {
     const auto* effect=effectLibrary.find(id);if(!effect)return;
     if(transition.effect!=id){transition.duration=effect->duration;transition.direction=std::string(defaultTransitionDirection(id));}
-    transition.effect=id;transition.shader=effect->shader;effectMenu=importingEffect=editingEffectSearch=revealSettings=false;
+    transition.effect=id;transition.shader=effect->shader;effectMenu=importingEffect=editingEffectSearch=false;
     changeEffectSettings(true);
     if(!preview.ready())resetPreview();
   }
@@ -967,22 +1084,14 @@ private:
   }
   void adjustDuration(int delta) { transition.duration = std::clamp(transition.duration + delta, 100, 5000); changeEffectSettings(); }
   void adjustInterval(int delta) { transition.interval = std::clamp(transition.interval + delta, 500, 30000); changeEffectSettings(); }
-  void adjustRevealStart(int delta) {
-    transition.revealStart = std::clamp(transition.revealStart + delta, 0, 100);
-    effectsStatus = "Save to use this timing for wallpaper changes."; invalidate();
-  }
-  void adjustRevealDuration(int delta) {
-    transition.revealDuration = std::clamp(transition.revealDuration + delta, 100, 5000);
-    effectsStatus = "Save to use this timing for wallpaper changes."; invalidate();
-  }
-  void closeWindowReveal() {
-    revealSettings = false; schedulePreview();
+  void closeEffectMenu() {
+    effectMenu = false; schedulePreview();
     if (preview.animating() && (previewPlaying || previewStepping)) window.requestFrameTick();
     invalidate();
   }
   void saveEffects() {
     transition.direction = effectiveTransitionDirection(transition.effect, transition.direction);
-    try { saveTransitionConfig(transition); savedTransition = transition; effectsStatus = "Saved · Used by the app, slicer and command-line wallpaper changes."; }
+    try { saveTransitionConfig(transition); savedTransition = transition; effectsStatus = "Saved · Shared by Library, Wallhaven and command-line wallpaper changes."; }
     catch (const std::exception& e) { effectsStatus = e.what(); }
     invalidate();
   }
@@ -1126,7 +1235,6 @@ private:
   void renderEffects(float left, float area, float w, float h) {
     if(importingEffect){renderEffectImport(left,area,w,h);return;}
     if(effectMenu){renderEffectLibrary(left,area,w,h);return;}
-    if (revealSettings) { renderWindowReveal(left, area, w, h); return; }
     const float contentHeight = std::max(h, 700.0F);
     beginScroll(116, h - 112, contentHeight - 106);
     text(*root, left, 123, "Preview only · Save makes this your default", 12, muted, area);
@@ -1153,40 +1261,13 @@ private:
     text(*root, left + 310, contentHeight - 137, "← → browse · Space pause", 10, muted, area - 310);
     endScroll();
     text(*root, left, h - 96, effectsStatus, 12, muted, area);
-    button(left, h - 60, 92, "Reset", [this] { transition = {}; changeEffectSettings(); });
+    button(left, h - 60, 92, "Reset", [this] { const auto start=transition.revealStart,duration=transition.revealDuration; transition = {}; transition.revealStart=start;transition.revealDuration=duration;changeEffectSettings(); });
     button(w - 278, h - 60, 100, "Revert", [this] { transition = savedTransition; changeEffectSettings(); });
     button(w - 168, h - 60, 138, "Save", [this] { saveEffects(); }, true);
   }
-  void renderWindowReveal(float left, float area, float w, float h) {
-    beginScroll(116, h - 112, 432);
-    text(*root, left, 123, "Wallpaper effects and window fade timing", 12, muted, area);
-    text(*root, left, 207, "Reveal starts", 14, ink, area - 220);
-    button(w - 228, 196, 34, "−", [this] { adjustRevealStart(-5); });
-    text(*root, w - 184, 207, std::to_string(transition.revealStart) + "%", 14, ink, 110);
-    button(w - 64, 196, 34, "+", [this] { adjustRevealStart(5); });
-    text(*root, left, 247, "Old-to-new effect: 0% starts · 100% finishes", 12, muted, area);
-    text(*root, left, 299, "Fade duration", 14, ink, area - 220);
-    button(w - 228, 288, 34, "−", [this] { adjustRevealDuration(-100); });
-    text(*root, w - 184, 299, std::to_string(transition.revealDuration) + " ms", 14, ink, 110);
-    button(w - 64, 288, 34, "+", [this] { adjustRevealDuration(100); });
-    text(*root, left, 339, "Longer fades bring your windows back more gently.", 12, muted, area);
-    text(*root, left, 367, "Layer pickers begin fading after expanding to fullscreen.", 12, muted, area);
-    text(*root, left, 401, "↑ ↓ start · ← → duration · Ctrl+S saves", 11, muted, area);
-    endScroll();
-    text(*root, left, h - 96, effectsStatus, 12, muted, area);
-    button(left, h - 60, 92, "Reset", [this] {
-      transition.revealStart = TransitionConfig{}.revealStart; transition.revealDuration = TransitionConfig{}.revealDuration;
-      effectsStatus = "Default window timing restored · Save to keep it."; invalidate();
-    });
-    button(w - 278, h - 60, 100, "Revert", [this] {
-      transition.revealStart = savedTransition.revealStart; transition.revealDuration = savedTransition.revealDuration;
-      effectsStatus = "Saved window timing restored."; invalidate();
-    });
-    button(w - 168, h - 60, 138, "Save", [this] { saveEffects(); }, true);
-  }
   void renderAppearance(float left, float area, float w, float h) {
-    beginScroll(116, h - 112, 452);
-    text(*root, left, 123, appearance.wallpaperBackdrop ? "Glass bends and frosts the selected wallpaper." : runtime.connection.extension<CompositorBlur>().supported() ? "Desktop blur available · strength follows compositor settings" : "Client blur unavailable · compositor rules may still provide blur", 12, muted, area);
+    beginScroll(116, h - 112, appearance.backdrop=="custom"?(editingBackdrop?650:620):554);
+    text(*root, left, 123, hasBackdropImage ? "Glass frosts the app backdrop image." : tintGlassFallback ? "Desktop blur unavailable · tinted glass keeps controls readable" : "Desktop blur available · strength follows compositor settings", 12, muted, area);
     text(*root, left, 161, "Background opacity", 14, ink, area - 230);
     button(w - 240, 150, 34, "−", [this] { changeOpacity(-5); });
     text(*root, w - 188, 161, std::to_string(static_cast<int>(std::round(appearance.opacity))) + "%", 14, ink, 100);
@@ -1207,17 +1288,34 @@ private:
     rect(*root, left, 370, area, 4, rgbHex(0x444953), 2);
     rect(*root, left, 370, area * appearance.frosting / 100, 4, accent, 2);
     rect(*root, left + (area - 14) * appearance.frosting / 100, 365, 14, 14, ink, 7);
-    text(*root, left, 407, "Backdrop", 14, ink, area - 230);
-    button(w - 230, 396, 200, appearance.wallpaperBackdrop ? "Wallpaper" : "Desktop", [this] {
-      appearance.wallpaperBackdrop = !appearance.wallpaperBackdrop; previewAppearance();
-    }, appearance.wallpaperBackdrop);
+    text(*root, left, 407, "App backdrop", 14, ink, area);
+    const float sourceWidth=(area-12)/3;
+    for(int i=0;i<3;++i) {
+      const std::array<std::string,3> sources{"none","desktop","custom"},labels{"None","Desktop wallpaper","Custom image"};
+      button(left+i*(sourceWidth+6),440,sourceWidth,labels[i],[this,source=sources[i]]{chooseBackdrop(source);},appearance.backdrop==sources[i]);
+    }
+    std::string explanation=appearance.backdrop=="none"?"No backdrop image. Background opacity still controls the app's panel tint."
+      :appearance.backdrop=="desktop"?"Follows the wallpaper applied by Ballpaper on this window's display. Videos use a still poster."
+      :"An image just for this app. Browsing or applying wallpapers will not change it.";
+    if(!backdropError.empty())explanation=backdropError;
+    else if(appearance.backdrop=="desktop" && desktopBackdrop.empty())explanation="No applied wallpaper reported for this display. Choose Custom image for a wallpaper managed elsewhere.";
+    paragraph(left,488,explanation,area,12,3);
+    if(appearance.backdrop=="custom") {
+      if(editingBackdrop) {
+        button(left,554,area,backdropDraft.empty()?"Image path…":backdropDraft+"│",[this]{replaceInput=true;});
+        button(left,600,110,checkingBackdrop?"Checking…":"Use image",[this]{useBackdropPath();});
+        button(left+120,600,90,"Cancel",[this]{editingBackdrop=false;invalidate();});
+      } else button(left,554,area,appearance.backdropPath.empty()?"Choose image… (I)":"Change image… "+appearance.backdropPath,[this]{beginBackdropPath();});
+    }
     endScroll();
     text(*root, left, h - 96, appearanceStatus, 12, muted, area);
-    button(left, h - 60, 92, "Reset", [this] { appearance = {}; previewAppearance(); });
-    button(w - 278, h - 60, 100, "Revert", [this] { appearance = savedAppearance; appearanceStatus = "Saved appearance restored."; invalidate(); });
+    button(left, h - 60, 92, "Reset", [this] { editingBackdrop=false;appearance = {}; previewAppearance(); });
+    button(w - 278, h - 60, 100, "Revert", [this] { editingBackdrop=false;desktopBackdrop.clear();appearance = savedAppearance; updateAppBackdrop();refreshDesktopBackdrop();appearanceStatus = "Saved appearance restored."; invalidate(); });
     button(w - 168, h - 60, 138, "Save", [this] { saveAppAppearance(); }, true);
   }
   void openLayerSettings() {
+    editingBackdrop=false;
+    libraryEffects = libraryReveal = viewMenu = false;
     appearanceTab = effectsTab = effectMenu = importingEffect = editingEffectSearch = false; selectorLibrary=true; selectorAdvanced=false;
     layerSettings = true; colors = about = editingPath = editingSearch = editingBorder = false;
     editingRole.clear(); invalidate();
@@ -1296,8 +1394,8 @@ private:
   std::string selectorSection(const SelectorRow& row, int index) const {
     if (index == 0) return "Layout & geometry";
     if (row.label == "Border width") return "Borders";
-    if (row.label == "App transition") return "In-app wallpaper changes";
     if (row.label == "Departure effect") return "Layer departure";
+    if (row.label == "Preview size") return "Selected card (orange)";
     return {};
   }
   bool visualSetting(const std::string& label) const {
@@ -1370,21 +1468,6 @@ private:
       add("Border width",s.borderWidth,0,12,1," px");
     }
     rows.push_back({"Border colour",selectorBorderRole().empty()?"Choose colour…":"Theme · "+selectorBorderRole(),true,[this](int){openBorderPicker();}});
-    rows.push_back({"App transition",s.transition=="global"?"Global setting":effectName(s.transition),false,[this,p=&s](int d){
-      std::vector<std::string> ids{"global"};for(const auto& e:effectLibrary.effects)if(e.enabled)ids.push_back(e.id);
-      const auto it=std::ranges::find(ids,p->transition);const int old=it==ids.end()?0:it-ids.begin();
-      p->transition=ids[(old+d+ids.size())%ids.size()];p->transitionDirection=defaultTransitionDirection(p->transition);
-      const auto* e=effectLibrary.find(p->transition);p->transitionDuration=e?e->duration:300;
-    }});
-    if(s.transition!="global") {
-      rows.push_back({"Transition duration",std::to_string(s.transitionDuration)+" ms",false,[p=&s.transitionDuration](int d){*p=std::clamp(*p+d*100,100,5000);}});
-      const auto motion=transitionMotion(s.transition);
-      if(motion==TransitionMotion::Cardinal || motion==TransitionMotion::Vertical)
-        rows.push_back({"Transition direction",std::string(effectiveTransitionDirection(s.transition,s.transitionDirection)),false,[p=&s,motion](int d){
-          if(motion==TransitionMotion::Vertical)p->transitionDirection=p->transitionDirection=="up"?"down":"up";
-          else p->transitionDirection=transitionDirections[(std::ranges::find(transitionDirections,p->transitionDirection)-transitionDirections.begin()+d+4)%4];
-        }});
-    }
     rows.push_back({"Departure effect",std::string(departureLabels[std::ranges::find(departureEffects,s.departureEffect)-departureEffects.begin()]),false,[p=&s](int d){
       const int count=departureEffects.size();
       const int index=std::ranges::find(departureEffects,p->departureEffect)-departureEffects.begin();
@@ -1392,6 +1475,15 @@ private:
     }});
     rows.push_back({"Departure duration",std::to_string(s.departureDuration)+" ms",false,[p=&s.departureDuration](int d){*p=std::clamp(*p+d*100,500,10000);}});
     rows.push_back({"Fullscreen hold",std::to_string(s.fullscreenHold)+" ms",false,[p=&s.fullscreenHold](int d){*p=std::clamp(*p+d*100,0,3000);}});
+    if(hasPreviewCard(static_cast<GalleryView>(index))) {
+      rows.push_back({"Preview size",s.separatePreview?"Independent":"Same as cards",false,[p=&s](int){p->separatePreview=!p->separatePreview;}});
+      rows.push_back({"Preview width",std::to_string(static_cast<int>(s.previewWidth))+"%",false,[p=&s](int d){p->separatePreview=true;p->previewWidth=std::clamp(p->previewWidth+d*2,10.F,90.F);}});
+      rows.push_back({"Preview height",std::to_string(static_cast<int>(s.previewHeight))+"%",false,[p=&s](int d){p->separatePreview=true;p->previewHeight=std::clamp(p->previewHeight+d*2,10.F,100.F);}});
+      rows.push_back({"Preview aspect",s.previewAspect=="display"?"Monitor":s.previewAspect=="free"?"Free":s.previewAspect,false,[p=&s](int d){
+        const std::array<std::string,3> ratios{"free","16:9","display"};
+        p->previewAspect=ratios[(std::ranges::find(ratios,p->previewAspect)-ratios.begin()+d+3)%3];p->separatePreview=true;
+      }});
+    }
     return rows;
   }
   void adjustLayerSetting(int row,int direction) {
@@ -1571,7 +1663,7 @@ private:
     return style;
   }
   void setGalleryView(GalleryView view) {
-    layerSettings = colors = about = editingBorder = false;
+    layerSettings = colors = about = editingBorder = libraryEffects = libraryReveal = false;
     gallery.preview = false; gallery.style=galleryStyle(view);gallery.setView(view); gallery.select(selected,false);
     try { writeState(layerConfigPath().parent_path()/"picker.json", {{"version",1},{"view",galleryIds[static_cast<int>(view)]}}); }
     catch(const std::exception& e) { status=e.what(); }
@@ -1585,27 +1677,86 @@ private:
     else next=gallery.navigationTarget(step);
     select(next);
   }
+  void saveLibraryTransition(std::function<void(TransitionConfig&)> change) {
+    try {
+      auto settings=loadTransitionConfig();
+      change(settings);
+      settings=resolveTransitionConfig(settings);
+      saveTransitionConfig(settings);
+      transition=savedTransition=settings;
+      status="Saved · Shared by every layout in Library and Wallhaven.";
+    } catch(const std::exception& e) { status=e.what(); }
+    invalidate();
+  }
+  void renderLibraryEffects(float left,float area,float w,float h) {
+    const auto& settings=savedTransition;
+    const int columns=std::max(1,static_cast<int>((area-24)/210));
+    std::vector<std::string> ids;
+    for(const auto& effect:effectLibrary.effects)if(effect.enabled || effect.id==settings.effect)ids.push_back(effect.id);
+    const int rows=(static_cast<int>(ids.size())+columns-1)/columns;
+    rect(*root,left,218,area,h-370,rgbHex(0x20252c),10);
+    beginScroll(224,h-152,libraryReveal?552:390+rows*46);
+    text(*root,left+12,230,libraryReveal?"Window reveal":"Wallpaper effect",17,ink,area-24);
+    text(*root,left+12,260,"Shared by all Library and Wallhaven layouts · Saved immediately",11,muted,area-24);
+    auto number=[&](float y,const std::string& label,int value,const std::string& unit,std::function<void(int)> change){
+      text(*root,left+12,y+10,label,13,ink,area-220);
+      button(w-228,y,34,"−",[change]{change(-1);});
+      text(*root,w-184,y+10,std::to_string(value)+unit,13,ink,110);
+      button(w-76,y,34,"+",[change]{change(1);});
+    };
+    if(libraryReveal) {
+      number(294,"Reveal starts",settings.revealStart,"%",[this](int d){saveLibraryTransition([d](auto& c){c.revealStart=std::clamp(c.revealStart+d*5,0,100);});});
+      text(*root,left+12,340,"0%: effect starts · 100%: effect finishes",12,muted,area-24);
+      number(376,"Fade duration",settings.revealDuration," ms",[this](int d){saveLibraryTransition([d](auto& c){c.revealDuration=std::clamp(c.revealDuration+d*100,100,5000);});});
+      text(*root,left+12,422,"Layer pickers use this fade after expansion and fullscreen hold.",12,muted,area-24);
+      text(*root,left+12,450,"Reveal starts applies only to old-to-new wallpaper effects.",12,muted,area-24);
+      button(left+12,492,150,"Reset window timing",[this]{saveLibraryTransition([](auto& c){c.revealStart=TransitionConfig{}.revealStart;c.revealDuration=TransitionConfig{}.revealDuration;});});
+    } else {
+      number(294,"Effect duration",settings.duration," ms",[this](int d){saveLibraryTransition([d](auto& c){c.duration=std::clamp(c.duration+d*100,100,5000);});});
+      const auto motion=transitionMotion(settings.effect);
+      if(motion==TransitionMotion::Cardinal || motion==TransitionMotion::Vertical)
+        button(left+12,340,area-24,"Direction: "+settings.direction,[this,motion]{saveLibraryTransition([motion](auto& c){
+          if(motion==TransitionMotion::Vertical)c.direction=c.direction=="up"?"down":"up";
+          else c.direction=transitionDirections[(std::ranges::find(transitionDirections,c.direction)-transitionDirections.begin()+1)%4];
+        });});
+      else text(*root,left+12,350,motion==TransitionMotion::Falling?"Motion: falls down":"Motion: fixed choreography",12,muted,area-24);
+      const float cell=(area-24-(columns-1)*8)/columns;
+      for(int i=0;i<static_cast<int>(ids.size());++i) {
+        const auto id=ids[i];
+        button(left+12+(i%columns)*(cell+8),390+(i/columns)*46,cell,effectName(id),[this,id]{
+          saveLibraryTransition([this,&id](auto& c){
+            if(c.effect!=id){c.duration=effectLibrary.find(id)->duration;c.direction=defaultTransitionDirection(id);}
+            c.effect=id;
+          });
+          libraryEffects=false;invalidate();
+        },id==settings.effect);
+      }
+    }
+    endScroll();
+  }
   void renderGallery(float w,float h) {
     const float left = 216, area = w - left - 30;
     gallery.style=galleryStyle(gallery.view);
-    gallery.setSize(area,h-330,layerConfig.angle,window.effectiveBufferScale());
+    const auto [displayWidth,displayHeight]=editorDisplay();gallery.displayAspect=displayWidth/displayHeight;
+    gallery.setSize(area,h-376,layerConfig.angle,window.effectiveBufferScale());
     auto canvas=std::make_unique<GalleryNode>(gallery);galleryNode=canvas.get();
-    canvas->setPosition(left,178);canvas->setSize(area,h-330);root->addChild(std::move(canvas));
+    canvas->setPosition(left,224);canvas->setSize(area,h-376);root->addChild(std::move(canvas));
     if(filtered.empty()) {
       text(*root,left,h*.45F,scanning?"Reading your collection…":"Choose your next wallpaper",23,ink,area);
       text(*root,left,h*.45F+40,remote?"Search Wallhaven above and press Enter.":"Choose a folder with images or videos to get started.",13,muted,area);
     }
-    text(*root,left,59,remote?"SFW search · Downloads are saved to your library":directory.string(),10,muted,area);
+    text(*root,left,59,editingPath?"Open saves this folder as the default for the app and layer picker.":remote?"SFW search · Downloads are saved to your library":directory.string(),10,muted,area);
     const float searchWidth = area - (remote && !editingPath ? 94 : 190);
     rect(*root,left,80,searchWidth,36,rgbHex(0x20252c),10);
     text(*root,left+12,89,editingPath?pathDraft+"│":editingSearch?query+"│":query.empty()?(remote?"Search Wallhaven…":"Search wallpapers…"):query,13,editingSearch||editingPath?ink:muted,searchWidth-24,editingPath||editingSearch?TextEllipsize::Start:TextEllipsize::End);
     hit(left,80,searchWidth,36,[this]{if(!editingPath)editingSearch=true;invalidate();});
     if (!remote || editingPath) button(w-212,80,88,editingPath?"Cancel":"Folder…",[this]{if(editingPath){editingPath=false;invalidate();}else beginPath();});
     button(w-116,80,86,editingPath?"Open":remote?"Search":"Refresh",[this]{if(editingPath)openFolder();else if(remote)searchRemote();else rescan();});
-    button(left,126,156,"View: "+std::string(galleryNames[static_cast<int>(gallery.view)])+" ▾",[this]{viewMenu=!viewMenu;invalidate();});
-    const float targetWidth = area - 156 - 16 - 124;
-    button(left+164,126,targetWidth,output=="*"?"All displays":output,[this]{nextOutput();});
-    button(w-154,126,124,"Fit: "+mode,[this]{nextMode();});
+    button(left,126,140,"View: "+std::string(galleryNames[static_cast<int>(gallery.view)])+" ▾",[this]{viewMenu=!viewMenu;libraryEffects=libraryReveal=false;invalidate();});
+    button(left+148,126,area-290,effectName(savedTransition.effect)+" ▾",[this]{libraryEffects=!libraryEffects;libraryReveal=viewMenu=false;invalidate();},libraryEffects);
+    button(w-164,126,134,"Window reveal ▾",[this]{libraryReveal=!libraryReveal;libraryEffects=viewMenu=false;invalidate();},libraryReveal);
+    button(left,172,area-132,output=="*"?"All displays":output,[this]{nextOutput();});
+    button(w-154,172,124,"Fit: "+mode,[this]{nextMode();});
     if(!filtered.empty()) {
       const auto& item=items[filtered[selected]];
       const bool video=isVideo(item.path);
@@ -1630,6 +1781,7 @@ private:
           [this,i]{viewMenu=false;setGalleryView(static_cast<GalleryView>(i));},static_cast<int>(gallery.view)==i);
       std::rotate(hits.begin(),hits.begin()+first,hits.end());
     }
+    if(libraryEffects || libraryReveal)renderLibraryEffects(left,area,w,h);
     if(gallery.moving())window.requestFrameTick();
   }
   void navigation(float y, const std::string& label, std::function<void()> action, bool active) {
@@ -1639,11 +1791,14 @@ private:
     if (active) rect(*root, 14, y + 10, 3, 18, accent, 1);
     text(*root, 28, y + 10, label, 13, active ? ink : muted, 140);
     hit(14, y, 160, 38, [this, action=std::move(action)] {
+      editingBackdrop=false;
+      libraryEffects = libraryReveal = false;
       viewMenu = editingPath = editingSearch = editingBorder = importingEffect = editingEffectSearch = false; hoveredEffect.clear();
       editingRole.clear(); action();
     });
   }
 
+  bool tintGlassFallback = false;
   void rebuild() {
     dirty = false; hits.clear(); controls.clear(); controlBounds.clear(); previewNode = nullptr; galleryNode=nullptr;
     scrollContent = nullptr; scrollLimit = 0; placementBounds={};colourPlane={};hueStrip={}; effectCards.clear();effectTileNodes.clear();
@@ -1657,17 +1812,14 @@ private:
     root->setSize(w, h); root->setStyle({.fillMode = FillMode::None}); root->setClipChildren(true);
     const float opacity = appearance.opacity / 100;
     bool hasWallpaper = false;
-    if (appearance.wallpaperBackdrop && selected < filtered.size()) {
-      const auto& item = items[filtered[selected]];
-      const auto path = item.preview.empty() ? item.path : item.preview;
-      if (!isVideo(path) && fs::exists(path)) {
+    if (appearance.backdrop!="none" && appBackdrop.ready()) {
+        TransitionNode source;appBackdrop.paint(source);
         auto image = std::make_unique<Image>();
         image->setSize(w, h); image->setFit(ImageFit::Cover); image->setOpacity(opacity);
         const auto shade = rgba(21.0F/255, 25.0F/255, 31.0F/255, .45F);
         image->setScrim({.stops = {{{0, shade}, {.33F, shade}, {.66F, shade}, {1, shade}}}, .enabled = true});
-        image->setSourceFile(window.renderTarget().renderer(), path, {.targetSize = 1920});
+        image->setExternalTexture(window.renderTarget().renderer(),source.current);
         root->addChild(std::move(image)); hasWallpaper = true;
-      }
     }
     auto backdrop = [&](float x, float width, unsigned color) {
       auto fill = rgbHex(color); fill.a = opacity;
@@ -1676,6 +1828,8 @@ private:
     };
     // Adjacent panels avoid stacking alpha: the sidebar and body have the same chosen opacity.
     if (!hasWallpaper) { backdrop(0, 188, 0x101319); backdrop(188, w - 188, 0x15191f); }
+    hasBackdropImage=hasWallpaper;
+    tintGlassFallback=!hasWallpaper && !runtime.connection.extension<CompositorBlur>().supported();
     window.setOpaque(appearance.opacity == 100 && !hasWallpaper);
     rect(*root, 24, 26, 32, 32, accent, 10); text(*root, 34, 29, "B", 21, rgbHex(0x171a20));
     text(*root, 68, 30, "Ballpaper", 23, ink);
@@ -1695,9 +1849,8 @@ private:
     if(galleryActive()){renderGallery(w,h);window.setSceneRoot(root.get());return;}
     if (layerSettings) {
       if (effectsTab) {
-        button(left,80,140,"My effects",[this]{effectMenu=true;addingEffects=importingEffect=editingEffectSearch=revealSettings=false;effectQuery.clear();invalidate();},effectMenu&&!addingEffects&&!importingEffect);
-        button(left+150,80,140,"Edit effect",[this]{effectMenu=importingEffect=editingEffectSearch=false;closeWindowReveal();},!effectMenu&&!importingEffect&&!revealSettings);
-        button(left+300,80,area-300,"Window reveal",[this]{revealSettings=true;effectMenu=importingEffect=editingEffectSearch=false;previewTimer.stop();invalidate();},revealSettings);
+        button(left,80,140,"My effects",[this]{effectMenu=true;addingEffects=importingEffect=editingEffectSearch=false;effectQuery.clear();invalidate();},effectMenu&&!addingEffects&&!importingEffect);
+        button(left+150,80,140,"Edit effect",[this]{effectMenu=importingEffect=editingEffectSearch=false;closeEffectMenu();},!effectMenu&&!importingEffect);
       } else text(*root,left,84,appearanceTab?"How Ballpaper looks on your desktop.":editingBorder?"Choose a custom colour or follow your theme.":selectorLibrary?"Choose a layout, then arrange it on your screen.":"Arrange this picker visually, then save it for your hotkey.",13,muted,area);
       if (effectsTab) renderEffects(left, area, w, h);
       else if (appearanceTab) renderAppearance(left, area, w, h);
@@ -1730,7 +1883,7 @@ int main(int argc, char** argv) {
     const std::string help = "Usage: ballpaper [--layer | --settings | --appearance | --effects] [--directory PATH] [--output NAME] [--view MODE] [--windowed]\n"
       "Layer mode: --view MODE or 1–8/G chooses layout; hover/arrows/wheel browse; Enter/click applies; Escape cancels; F2 selector settings; F3 appearance; F4 effects.\n"
       "Picker: 1–8/G switches Slices, Depth, Wall, Hex, Sandy, Hand, Collection, Fan; Space previews; F11 toggles fullscreen.\n"
-      "Ctrl+L changes folder; Ctrl+F searches; F2 selector settings; F3 appearance; F4 effects.\n";
+      "Z/X browse left/right; Ctrl+L changes folder; Ctrl+F searches; F2 selector settings; F3 appearance; F4 effects.\n";
     for (int i = 1; i < argc; ++i) {
       const std::string option = argv[i];
       if(option=="--windowed"){windowed=true;continue;}

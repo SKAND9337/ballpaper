@@ -23,9 +23,11 @@ void validateLayerConfig(const LayerConfig& c) {
     const auto& s=c.layouts[i];
     if(std::ranges::find(departureEffects,s.departureEffect)==departureEffects.end())throw std::runtime_error("Unknown layer departure effect");
     range(s.departureDuration,500,10000,"departure duration");range(s.fullscreenHold,0,3000,"fullscreen hold");
-    if(s.transition!="global")validateTransitionConfig({s.transition,s.transitionDirection,s.transitionDuration,3000});
     range(s.height,10,100,"layout height");range(s.position,0,100,"layout position");
     range(s.cardWidth,10,90,"card width");range(s.cardHeight,10,i==7?250:100,"card height");
+    range(s.previewWidth,10,90,"preview width");range(s.previewHeight,10,100,"preview height");
+    if(s.previewAspect!="free" && s.previewAspect!="16:9" && s.previewAspect!="display")
+      throw std::runtime_error("Unknown preview card aspect ratio");
     range(s.gap,0,160,"layout gap");range(s.angle,0,i==7?360:160,"layout angle");
     range(s.fanX,-100,200,"fan horizontal focus");range(s.fanY,-100,200,"fan vertical focus");
     range(s.fanSpread,30,360,"fan spread");range(s.fanGap,0,80,"fan gap");
@@ -65,6 +67,9 @@ LayerConfig loadLayerConfig() {
     const auto& j=json["layouts"][key];auto& s=c.layouts[i];
     s.height=j.value("height_percent",s.height);s.position=j.value("position_percent",s.position);
     s.cardWidth=j.value("card_width_percent",s.cardWidth);s.cardHeight=j.value("card_height_percent",s.cardHeight);
+    s.separatePreview=j.value("separate_preview",false);
+    s.previewWidth=j.value("preview_width_percent",s.previewWidth);s.previewHeight=j.value("preview_height_percent",s.previewHeight);
+    s.previewAspect=j.value("preview_aspect",s.previewAspect);
     s.gap=j.value("gap",s.gap);s.angle=j.value("angle",s.angle);s.radius=j.value("corner_radius",s.radius);
     s.borderWidth=j.value("border_width",s.borderWidth);s.borderColor=j.value("border_color",s.borderColor);
     s.borderThemeRole=j.value("border_theme_role",std::string{});
@@ -75,10 +80,9 @@ LayerConfig loadLayerConfig() {
     s.fanSpread=j.value("fan_spread_degrees",s.fanSpread);s.fanGap=j.value("fan_gap_px",s.fanGap);
     s.fanRotation=j.value("fan_rotation_degrees",0.F);
     s.fanOpening=j.value("fan_opening_percent",s.fanOpening);s.fanCount=j.value("fan_wallpaper_count",s.fanCount);
-    s.transition=j.value("transition",s.transition);s.transitionDirection=j.value("transition_direction",s.transitionDirection);s.transitionDuration=j.value("transition_duration_ms",s.transitionDuration);
     s.departureEffect=j.value("departure_effect",s.departureEffect);
     const auto defaultDuration=defaultLayoutStyle(static_cast<GalleryView>(i)).departureDuration;
-    s.departureDuration=j.value("departure_duration_ms",std::max(defaultDuration,s.transition=="global"?legacyGlobalDuration:s.transitionDuration));
+    s.departureDuration=j.value("departure_duration_ms",std::max(defaultDuration,j.value("transition",std::string("global"))=="global"?legacyGlobalDuration:j.value("transition_duration_ms",300)));
     s.fullscreenHold=j.value("fullscreen_hold_ms",s.fullscreenHold);
   }
   validateLayerConfig(c); return c;
@@ -90,14 +94,15 @@ void saveLayerConfig(const LayerConfig& c) {
     const auto& s=c.layouts[i];
     layouts[std::string(galleryIds[i])]={{"height_percent",s.height},{"position_percent",s.position},
       {"card_width_percent",s.cardWidth},{"card_height_percent",s.cardHeight},{"gap",s.gap},{"angle",s.angle},
+      {"separate_preview",s.separatePreview},{"preview_width_percent",s.previewWidth},
+      {"preview_height_percent",s.previewHeight},{"preview_aspect",s.previewAspect},
       {"corner_radius",s.radius},{"border_width",s.borderWidth},{"border_color",s.borderColor},
       {"border_theme_role",s.borderThemeRole},
       {"depth_falloff",s.falloff},{"ring_width_percent",s.ringWidth},{"ring_height_percent",s.ringHeight},
       {"columns",s.columns},{"rows",s.rows},{"edge",s.edge},
       {"focus_x_percent",s.fanX},{"focus_y_percent",s.fanY},{"fan_spread_degrees",s.fanSpread},
       {"fan_rotation_degrees",s.fanRotation},
-      {"fan_gap_px",s.fanGap},{"fan_opening_percent",s.fanOpening},{"fan_wallpaper_count",s.fanCount},{"transition",s.transition},
-      {"transition_direction",s.transitionDirection},{"transition_duration_ms",s.transitionDuration},
+      {"fan_gap_px",s.fanGap},{"fan_opening_percent",s.fanOpening},{"fan_wallpaper_count",s.fanCount},
       {"departure_effect",s.departureEffect},{"departure_duration_ms",s.departureDuration},{"fullscreen_hold_ms",s.fullscreenHold}};
   }
   writeState(layerConfigPath(), {{"version", 1}, {"height_percent", c.height}, {"position_percent", c.position},

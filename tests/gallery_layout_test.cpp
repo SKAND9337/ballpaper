@@ -8,6 +8,36 @@ using namespace ballpaper;
 void require(bool value,const char* error){if(!value)throw std::runtime_error(error);}
 int main(){
   try {
+    for(auto view:{GalleryView::Depth,GalleryView::Sandy,GalleryView::Hand,GalleryView::Collection})
+      for(auto edge:{"bottom","left","top","right"})for(auto size:{std::array{1920.F,1080.F},std::array{1080.F,1920.F}}) {
+        auto style=defaultLayoutStyle(view);style.edge=edge;style.height=60;
+        const auto before=galleryLayout(view,24,12,12,size[0],size[1]*.6F,0,false,&style);
+        style.separatePreview=true;style.previewWidth=70;style.previewHeight=80;
+        for(auto aspect:{"free","16:9","display"}) {
+          style.previewAspect=aspect;
+          const auto cards=galleryLayout(view,24,12,12,size[0],size[1]*.6F,0,false,&style);
+          for(const auto& c:cards) {
+            if(c.index!=12) {
+              for(const auto& old:before)if(old.index==c.index)
+                require(c.width==old.width && c.height==old.height && std::abs(c.x-old.x)<.001F && std::abs(c.y-old.y)<.001F,"Preview sizing changed a neighbouring card");
+              continue;
+            }
+            const bool side=view==GalleryView::Hand && (style.edge=="left" || style.edge=="right");
+            if(style.previewAspect!="free") {
+              const float ratio=side?c.height/c.width:c.width/c.height;
+              require(std::abs(ratio-(style.previewAspect=="16:9"?16.F/9:size[0]/size[1]))<.001F,"Selected card ignored its locked aspect or band height");
+            }
+            auto inside=c.project(.5F,.5F);require(c.hit(inside.x,inside.y).has_value(),"Resized preview is not selectable");
+            const auto depart=departingCard(c,view,true,0,size[0],size[1]);
+            require(depart.width==c.width && depart.height==c.height,"Departure jumped from the resized preview");
+          }
+          const auto moving=galleryLayout(view,24,13,12.00001,size[0],size[1]*.6F,0,false,&style);
+          for(const auto& c:cards)for(const auto& next:moving)if(c.index==next.index)
+            require(std::abs(c.width-next.width)<.1F && std::abs(c.height-next.height)<.1F,"Preview dimensions jump when selection changes");
+          const auto single=galleryLayout(view,1,0,0,size[0],size[1]*.6F,0,false,&style);
+          require(single.size()==1 && single[0].width>0 && single[0].height>0,"Single-item preview invalid");
+        }
+      }
     for(auto view:{GalleryView::Slices,GalleryView::Depth,GalleryView::Hex,GalleryView::Fan}) {
       auto cards=galleryLayout(view,12,0,0,1440,1000,14);
       const auto source=cards.back();

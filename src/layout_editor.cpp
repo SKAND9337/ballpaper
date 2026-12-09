@@ -81,8 +81,12 @@ std::string_view placementHelp(int index, PlacementTool tool) {
 std::string_view settingHelp(std::string_view label) {
   if(label=="Band height")return "How much of the display the picker occupies vertically.";
   if(label=="Band position")return "Where the band sits in the space left above and below it.";
-  if(label=="Card width")return "Card size along the screen; for Hand, along its chosen edge.";
-  if(label=="Card height")return "Card size within the picker band; for Hand, distance inward.";
+  if(label=="Card width")return "Blue card width; also sizes the orange card unless Preview size is Independent.";
+  if(label=="Card height")return "Blue card height within the band; for Hand, distance inward from the edge.";
+  if(label=="Preview size")return "Give the orange selected card its own size. Blue cards keep their Card width and height.";
+  if(label=="Preview width")return "Selected card width limit; for Hand, along its edge. Changing this enables independent sizing.";
+  if(label=="Preview height")return "Selected card height limit within the band. Locked aspects fit inside both size limits.";
+  if(label=="Preview aspect")return "Free uses both dimensions; 16:9 or Monitor keeps that shape inside the size limits.";
   if(label=="Ring width" || label=="Ring height")return "Radius of the orbit that carries the cards.";
   if(label=="Columns")return "How many wallpaper tiles fit across each row.";
   if(label=="Rows")return "How many rows remain visible at once.";
@@ -99,9 +103,6 @@ std::string_view settingHelp(std::string_view label) {
   if(label=="Corner radius")return "Round the corners; zero keeps them square.";
   if(label=="Border width")return "Outline thickness in display pixels; zero hides the outline.";
   if(label=="Border colour")return "Colour of the outline around each wallpaper.";
-  if(label=="App transition")return "Effect used when this layout applies a wallpaper in the main app.";
-  if(label=="Transition duration")return "Time taken by the main app's wallpaper effect.";
-  if(label=="Transition direction")return "The direction in which the wallpaper effect travels.";
   if(label=="Departure effect")return "How the selected card opens into the desktop from the layer picker.";
   if(label=="Departure duration")return "Time from choosing a card to its full-screen expansion.";
   if(label=="Fullscreen hold")return "Pause on the expanded wallpaper before your windows return.";

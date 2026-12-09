@@ -25,5 +25,5 @@ GalleryCard departingCard(const GalleryCard&, GalleryView, bool chosen, float pr
 int galleryColumns(GalleryView view,float width,const LayoutStyle* style=nullptr,std::size_t count=0);
 int galleryCapacity(GalleryView view,float width,float height,const LayoutStyle* style=nullptr,std::size_t count=0);
 std::vector<GalleryCard> galleryLayout(GalleryView view,std::size_t count,std::size_t selected,double position,
-                                     float width,float height,float angle=0,bool preview=false,const LayoutStyle* style=nullptr,double scrollRow=-1);
+                                     float width,float height,float angle=0,bool preview=false,const LayoutStyle* style=nullptr,double scrollRow=-1,float displayAspect=0);
 }

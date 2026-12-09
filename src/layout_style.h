@@ -19,12 +19,17 @@ struct LayoutStyle {
   float fanX=50, fanY=100, fanSpread=360, fanGap=0, fanOpening=0, fanRotation=0;
   int fanCount=12;
   int columns=6, rows=3;
-  std::string borderColor="#ffffff", edge="bottom", transition="global", transitionDirection="left";
+  std::string borderColor="#ffffff", edge="bottom";
   std::string borderThemeRole;
-  int transitionDuration=300;
   std::string departureEffect="default";
   int departureDuration=2200,fullscreenHold=300;
+  bool separatePreview=false;
+  float previewWidth=52, previewHeight=88;
+  std::string previewAspect="free";
 };
+inline bool hasPreviewCard(GalleryView view) {
+  return view==GalleryView::Depth || view==GalleryView::Sandy || view==GalleryView::Hand || view==GalleryView::Collection;
+}
 inline float fanBaseDegrees(const LayoutStyle& style) {
   return style.edge=="top"?180:style.edge=="left"?90:style.edge=="right"?270:0;
 }

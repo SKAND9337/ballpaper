@@ -4,12 +4,23 @@
 #include <fcntl.h>
 #include <fstream>
 #include <spawn.h>
+#include <sys/file.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 extern char** environ;
 namespace ballpaper {
+SessionLock::SessionLock(const fs::path& path) {
+  fd = open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+  if (fd < 0) throw std::runtime_error("Cannot open layer picker lock: " + std::string(std::strerror(errno)));
+  if (flock(fd, LOCK_EX | LOCK_NB) == 0) return;
+  const int error = errno;
+  close(fd); fd = -1;
+  if (error != EWOULDBLOCK && error != EAGAIN)
+    throw std::runtime_error("Cannot lock layer picker: " + std::string(std::strerror(error)));
+}
+SessionLock::~SessionLock() { if (fd >= 0) close(fd); }
 Child::Child(const std::vector<std::string>& args, const fs::path& output, const fs::path& errors) {
   if (args.empty()) throw std::runtime_error("Empty helper command");
   const auto trampoline = (fs::read_symlink("/proc/self/exe").parent_path() / "ballpaper-helper").string();

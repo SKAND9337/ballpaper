@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check per-picker effects, layer application, and restoration of Studio assignments."""
+"""Check shared effects with legacy picker overrides and layer restoration."""
 import argparse,json,os,subprocess as sp,time
 from pathlib import Path
 from integration import ARTIFACTS,RUNTIME,LIBRARY,BIN,ROOT,png,start,stop,wait_for,processes,logs
@@ -41,21 +41,9 @@ try:
         env['WAYLAND_DISPLAY']=wait_for(lambda:next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket() and p.name not in before),None),'Niri did not start')
     daemon=start([str(BIN/'ballpaperd')],env,'daemon');wait_for(lambda:(RUNTIME/'ballpaper.sock').exists(),'Daemon failed')
     if args.niri:output=wait_for(lambda:ctl('status')['outputs'][0]['name'],'Missing Niri output')
-    app=start([str(BIN/'ballpaper'),'--settings'],env,'transition-settings');time.sleep(.7)
-    controls=[7,10,8,7,10,10,9]
-    effects=['instant','crossfade','wipe','dissolve','sunlit-arcade','slide','photo-cutout']
-    clicks=[1,2,4,5,6,3,8]
-    for i,view in enumerate(views):
-        keys('-k',str(i+1),*sum((['-k','Down'] for _ in range(controls[i])),[]))
-        keys(*sum((['-k','Right'] for _ in range(clicks[i])),[]),'-M','ctrl','s','-m','ctrl')
-        profile=json.loads(config.read_text())['layouts'][view]
-        assert profile['transition']==effects[i],(view,profile)
-        shot('transition-'+view)
-    # App transition settings remain independent of Wall's layer departure.
-    keys('-k','3',*sum((['-k','Down'] for _ in range(9)),[]),*sum((['-k','Right'] for _ in range(7)),[]),'-M','ctrl','s','-m','ctrl')
-    assert json.loads(config.read_text())['layouts']['wall']['transition_duration_ms']==1000
-    keys('-k','Escape','-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'Settings did not close')
-    assert global_effect.read_bytes()==original_global,'Picker settings changed the global transition'
+    # Legacy per-layout app effects must not override the shared Library setting.
+    config.write_text(json.dumps(dict(version=1,view='slices',directory=str(LIBRARY),
+        layouts={view:dict(transition='slat-turn',transition_duration_ms=3400) for view in views})))
     ctl('apply',LIBRARY/'00-wallpaper.png','--output',output);wait_for(lambda:current()==str(LIBRARY/'00-wallpaper.png'),'Baseline failed');time.sleep(.3)
     app=start([str(BIN/'ballpaper'),'--layer','--view','wall','--output',output],env,'wall-apply');time.sleep(.7)
     keys('-k','Right','-k','Return')
@@ -67,9 +55,15 @@ try:
     wait_for(lambda:app.poll() is not None,'Applying layer did not close after its reveal')
     assert ctl('status')['outputs'][0]['current']['picker']=='wall'
     assert global_effect.read_bytes()==original_global,'Applying mutated global transition settings'
-    app=start([str(BIN/'ballpaper'),'--view','hex'],env,'main-apply');time.sleep(.7);keys('-k','Return')
-    wait_for(lambda:ctl('status')['outputs'][0]['current'].get('picker')=='hex','Main picker did not send its own transition choice')
-    keys('-k','Escape');wait_for(lambda:app.poll() is not None,'Main picker did not close')
+    for view in views+['fan']:
+        ctl('apply',LIBRARY/'00-wallpaper.png','--output',output)
+        wait_for(lambda:current()==str(LIBRARY/'00-wallpaper.png'),'Shared baseline failed')
+        app=start([str(BIN/'ballpaper'),'--view',view,'--directory',str(LIBRARY)],env,'main-'+view)
+        time.sleep(.6);keys('-k','Right','-k','Return')
+        wait_for(lambda:ctl('status')['outputs'][0]['current'].get('picker')==view,'Main picker ID missing')
+        keys('-k','Escape');wait_for(lambda:app.poll() is not None,'Main picker did not close')
+        data=sp.check_output(['grim','-o',output,'-t','ppm','-'],env=env).split(b'\n',3)[3]
+        assert tuple(data[(500*1440+720)*3:(500*1440+720)*3+3])==colors[1],(view,'Legacy effect overrode shared Instant')
     # Saved Studio choices must not replace a layer's card departure, and must
     # remain valid when the service restores its saved assignment.
     def desktop_blue():
@@ -94,7 +88,7 @@ try:
         wait_for(desktop_blue,effect+' restored assignment did not render')
         assert daemon.poll() is None,effect+' crashed during restoration'
     assert global_effect.read_bytes()==original_global,'Studio application changed global settings'
-    print(json.dumps(dict(result='passed',effects=effects,artifacts=str(ARTIFACTS)),indent=2),flush=True)
+    print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS)),indent=2),flush=True)
 finally:
     for process in reversed(processes):stop(process)
     for log in logs:log.close()

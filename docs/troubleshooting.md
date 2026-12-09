@@ -23,6 +23,33 @@ For service diagnostics, stop your own running Ballpaper daemon and launch
 `ballpaperd` in a terminal. Do not start a second daemon in the same session.
 Keep any error output when filing an issue.
 
+## Niri's overview still shows the old wallpaper
+
+The wallpaper inside each workspace and the backdrop behind the overview are
+separate layer-shell surfaces. Ballpaper updates its `ballpaper` surface; it does
+not change the image owned by Noctalia, swaybg or another backdrop provider.
+Use `niri msg layers` and your `place-within-backdrop` rules to identify that
+provider. This is separate from wallpaper transitions and picker departures.
+
+For one stationary wallpaper shared by desktop and overview, Niri supports:
+
+```kdl
+layer-rule {
+    match namespace="^ballpaper$"
+    place-within-backdrop true
+}
+layout {
+    background-color "transparent"
+}
+```
+
+Merge these settings into your existing configuration and disable the competing
+backdrop provider in its own settings. The exact namespace match leaves the
+picker and transition overlays alone. The wallpaper stays stationary as the
+workspaces zoom; this does not create a separately blurred duplicate. Keeping
+the screenshot-style blurred backdrop requires its provider to follow the same
+wallpaper explicitly. See [Niri's backdrop documentation](https://niri-wm.github.io/niri/Overview.html#backdrop-customization).
+
 ## Video or palette generation fails
 
 Video playback requires mpvpaper/libmpv and FFmpeg; palette generation requires
@@ -34,10 +61,22 @@ muted; adjust the picker controls or use `ballpaperctl unmute OUTPUT`.
 ## Glass is translucent but not blurred
 
 Desktop blur requires `ext-background-effect-v1` and a compositor policy that
-allows it. Appearance reports protocol availability. Use Wallpaper backdrop for
-Ballpaper's own blur of the selected local image, or configure your compositor's
+allows it. Appearance reports protocol availability. Choose **App backdrop →
+Custom image** or **Desktop wallpaper** for Ballpaper's own blur of that image, or configure your compositor's
 blur rules. Neither a software test nor protocol advertisement proves that your
-compositor will apply desktop blur.
+compositor will apply desktop blur. When client blur is unavailable, Ballpaper
+uses a darker tint inside glass controls as Frosting increases; body opacity
+stays unchanged. Frosting 0 retains clear translucency. Current Niri versions
+support client blur regions, so this is a capability/version distinction rather
+than an inherent Niri limitation.
+
+## The image inside Ballpaper is not the desktop wallpaper
+
+In **Appearance → App backdrop**, choose **Desktop wallpaper** to follow the
+wallpaper applied by Ballpaper on the app window's display. **Custom image** keeps
+its own saved image, and **None** draws no image. The highlighted library item
+never supplies the app backdrop. If another service manages the wallpaper,
+Ballpaper cannot infer its image; choose that file explicitly with **Custom image**.
 
 ## Settings or the selected library seem wrong
 

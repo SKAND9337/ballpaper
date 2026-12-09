@@ -28,6 +28,15 @@ int main() {
       && profiles.layouts[5].angle==110 && profiles.layouts[5].edge=="left" && profiles.layouts[6].gap==100,
       "Per-layout controls did not round trip");
     require(profiles.radius==24 && profiles.gap==12 && profiles.layouts[4].cardWidth==32,"Changing one profile altered another");
+    require(!profiles.layouts[1].separatePreview,"Existing profiles changed selected card sizing");
+    c.layouts[1].separatePreview=true;c.layouts[1].previewWidth=72;c.layouts[1].previewHeight=84;c.layouts[1].previewAspect="display";
+    saveLayerConfig(c);const auto preview=loadLayerConfig().layouts[1];
+    require(preview.separatePreview && preview.previewWidth==72 && preview.previewHeight==84 && preview.previewAspect=="display"
+      && preview.cardWidth==64,"Independent preview settings did not round trip");
+    c.layouts[1].previewAspect="invalid";bool invalidAspect=false;
+    try {saveLayerConfig(c);}catch(...){invalidAspect=true;}
+    require(invalidAspect && loadLayerConfig().layouts[1].previewAspect=="display","Invalid preview aspect replaced saved settings");
+    c.layouts[1].previewAspect="display";
     auto& fan=c.layouts[7];fan.fanSpread=270;fan.fanCount=9;fan.fanGap=6;
     fan.fanX=-20;fan.fanY=135;fan.fanOpening=15;fan.fanRotation=37;c.view="fan";
     saveLayerConfig(c);const auto fanConfig=loadLayerConfig();
@@ -47,12 +56,6 @@ int main() {
     fan.fanSpread=0;bool invalidSpread=false;
     try {saveLayerConfig(c);}catch(...){invalidSpread=true;}
     require(invalidSpread,"Invisible radial fan accepted");fan.fanSpread=270;c.view="hand";
-    c.layouts[0].transition="wipe";c.layouts[0].transitionDirection="up";c.layouts[0].transitionDuration=900;
-    c.layouts[2].transition="instant";saveLayerConfig(c);
-    const auto transitions=loadLayerConfig();
-    require(transitions.layouts[0].transition=="wipe" && transitions.layouts[0].transitionDirection=="up"
-      && transitions.layouts[0].transitionDuration==900 && transitions.layouts[2].transition=="instant"
-      && transitions.layouts[3].transition=="global","Picker transitions did not stay independent");
     for(std::size_t i=0;i<c.layouts.size();++i) {
       auto& style=c.layouts[i];style.departureEffect=departureEffects[i+1];
       style.departureDuration=500+static_cast<int>(i)*300;style.fullscreenHold=static_cast<int>(i)*100;
@@ -62,7 +65,6 @@ int main() {
       departures.layouts[i].departureEffect==c.layouts[i].departureEffect
       && departures.layouts[i].departureDuration==c.layouts[i].departureDuration
       && departures.layouts[i].fullscreenHold==c.layouts[i].fullscreenHold,"Departure settings did not round trip independently");
-    require(departures.layouts[0].transition=="wipe" && departures.layouts[0].transitionDuration==900,"Departure changed app transition");
     auto old=Json::parse(std::ifstream(layerConfigPath()));
     for(const auto* view:{"depth","hand"})for(const auto* key:{"departure_effect","departure_duration_ms","fullscreen_hold_ms"})old["layouts"][view].erase(key);
     old["layouts"]["hand"]["transition"]="sunlit-arcade";old["layouts"]["hand"]["transition_duration_ms"]=3400;
@@ -70,6 +72,10 @@ int main() {
     writeState(layerConfigPath(),old);const auto paced=loadLayerConfig();
     require(paced.layouts[1].departureDuration==4500 && paced.layouts[5].departureDuration==3400
       && paced.layouts[1].departureEffect=="default" && paced.layouts[5].fullscreenHold==300,"Legacy departure pacing lost");
+    saveLayerConfig(paced);
+    const auto cleaned=Json::parse(std::ifstream(layerConfigPath()));
+    require(!cleaned["layouts"]["hand"].contains("transition")
+      && !cleaned["layouts"]["hand"].contains("transition_duration_ms"),"Obsolete app overrides were saved again");
     require(paced.layouts[0].departureDuration==500 && paced.layouts[0].fullscreenHold==0,"Explicit duration was clamped to an old effect");
     fs::remove(layerConfigPath().parent_path()/"transitions.json");
     auto rejectDeparture=[&](const LayerConfig& value){bool rejected=false;try{saveLayerConfig(value);}catch(...){rejected=true;}require(rejected,"Invalid departure accepted");};

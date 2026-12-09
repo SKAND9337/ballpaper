@@ -64,15 +64,15 @@ try:
     time.sleep(.7)
     keys('-k', '1'); previous = save()
     for i, view in enumerate(views):
-        # Three Up presses from the first row reach the departure controls.
-        keys('-k', str(i+1), *steps('Up', 3), *steps('Right', choices.index(effects[i])))
+        # Card layouts append four independent-preview controls after departure.
+        keys('-k', str(i+1), *steps('Up', 7 if view in ('depth', 'sandy', 'hand', 'collection') else 3), *steps('Right', choices.index(effects[i])))
         duration = 800+100*i
         original_duration = previous['layouts'][view]['departure_duration_ms']
         keys('-k', 'Down', *steps('Left', (original_duration-duration)//100), '-k', 'Down',
              *steps('Right' if i >= 3 else 'Left', abs(i-3)))
         state = save(); profile = state['layouts'][view]
         assert (profile['departure_effect'], profile['departure_duration_ms'], profile['fullscreen_hold_ms']) == (effects[i], duration, i*100)
-        assert profile['transition'] == 'global' and profile['transition_duration_ms'] == 300
+        assert 'transition' not in profile and 'transition_duration_ms' not in profile
         for other in views:
             if other != view: assert state['layouts'][other] == previous['layouts'][other], (view, 'Changed another picker', other)
         previous = state

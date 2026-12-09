@@ -74,10 +74,10 @@ try:
     # The same sidebar reaches each screen at the minimum supported size.
     click(75, 395); shot('compact-appearance-top')
     move(450, 330); pointer('smooth 120'); shot('compact-appearance-bottom')
-    # Backdrop toggle moves with its content; Save remains at the same screen position.
-    click(600, 390); click(620, 500)
+    # Backdrop source moves with its content; Save remains at the same screen position.
+    click(450, 335); click(620, 500)
     appearance = json.loads((ARTIFACTS/'config/ballpaper/appearance.json').read_text())
-    assert appearance['wallpaper_backdrop'], 'Scrolled appearance control was not clickable'
+    assert appearance['backdrop']=='desktop', 'Scrolled appearance control was not clickable'
     click(75, 350); click(580, 250); shot('compact-effects')
     click(400, 166); shot('compact-effect-list-top')
     move(450, 330); pointer('wheel 100'); shot('compact-effect-list-bottom')

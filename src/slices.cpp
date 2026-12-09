@@ -3,6 +3,7 @@
 #include "carousel.h"
 #include "gallery.h"
 #include "background.h"
+#include "process.h"
 #include "core/deferred_call.h"
 #include "core/timer_manager.h"
 #include "colour_picker.h"
@@ -112,7 +113,7 @@ private:
   SelectorExit exit = SelectorExit::Closed;
   std::future<void> worker;
   std::uint32_t pointerSerial = 0;
-  double wheel = 0;
+  ScrollInput browseWheel;
   ScrollInput gridWheel;
   float bandHeight = 0, bandTop = 0, slope = 0;
   int hoverZone = 99;
@@ -161,6 +162,7 @@ private:
     root.setSize(surface.width(), surface.height());
     const auto& style=config.layouts[static_cast<int>(gallery.view)];
     gallery.style=style;
+    gallery.displayAspect=static_cast<float>(surface.width())/surface.height();
     bandHeight = surface.height() * (sliceView()?config.height:style.height) / 100;
     bandTop = (surface.height() - bandHeight) * (sliceView()?config.position:style.position) / 100;
     surface.setInputRegion({{0, static_cast<int>(std::floor(bandTop)), static_cast<int>(surface.width()),
@@ -356,6 +358,19 @@ private:
       if(!items.empty())gallerySelect(gallery.navigationTarget(direction));
     } else if (!order.empty()) select(selection + direction);
   }
+  void scrollBrowse(const PointerEvent& event) {
+    if(event.axis!=0)return;
+    const bool smooth=event.axisSource==WL_POINTER_AXIS_SOURCE_FINGER || event.axisSource==WL_POINTER_AXIS_SOURCE_CONTINUOUS;
+    const double lines=event.axisLines?event.axisLines:event.axisValue/(smooth?40.0:15.0);
+    const int steps=browseWheel.take(lines,event.axisGestureSerial,event.time,event.axisSource);
+    if(!steps)return;
+    const int direction=steps>0?1:-1;
+    if(sliceView()) {
+      if(motion.velocity*direction<0)motion.velocity=0;
+      select(carouselRepeatTarget(motion.position,direction));
+    } else selected=gallery.browseWheel(direction);
+    surface.requestFrameTick();
+  }
   void activate() {
     if (busy || order.empty()) return;
     if (target.empty()) { std::cerr << "ballpaper: Waiting for the layer's display to be identified\n"; return; }
@@ -434,8 +449,8 @@ private:
     if (event.sym == XKB_KEY_Return || event.sym == XKB_KEY_KP_Enter) { activate(); return; }
     if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_8){switchView(static_cast<GalleryView>(event.sym-XKB_KEY_1));return;}
     if(event.sym==XKB_KEY_g || event.sym==XKB_KEY_Tab){switchView(static_cast<GalleryView>((static_cast<int>(gallery.view)+1)%galleryIds.size()));return;}
-    int direction = event.sym == XKB_KEY_Left || event.sym == XKB_KEY_Up ? -1
-      : event.sym == XKB_KEY_Right || event.sym == XKB_KEY_Down ? 1 : 0;
+    int direction = event.sym == XKB_KEY_Left || event.sym == XKB_KEY_Up || event.sym == XKB_KEY_z || event.sym == XKB_KEY_Z ? -1
+      : event.sym == XKB_KEY_Right || event.sym == XKB_KEY_Down || event.sym == XKB_KEY_x || event.sym == XKB_KEY_X ? 1 : 0;
     if(!sliceView()) {
       if((gallery.view==GalleryView::Wall || gallery.view==GalleryView::Hex) && (event.sym==XKB_KEY_Up || event.sym==XKB_KEY_Down))direction*=gallery.columns();
       if(event.sym==XKB_KEY_Page_Up || event.sym==XKB_KEY_Page_Down)direction=(event.sym==XKB_KEY_Page_Up?-1:1)*gallery.capacity();
@@ -493,7 +508,7 @@ private:
         if(rows){selected=gallery.scroll(rows);surface.requestFrameTick();}
         return;
       }
-      if(event.type==PointerEvent::Type::Axis){wheel+=event.axisValue;if(std::abs(wheel)>=10){step(wheel>0?1:-1);wheel=0;}}
+      if(event.type==PointerEvent::Type::Axis)scrollBrowse(event);
       return;
     }
     if (event.type == PointerEvent::Type::Leave) { pointerOnSlice = false; hoverZone = 99; }
@@ -520,13 +535,17 @@ private:
     }
     if (event.type == PointerEvent::Type::Button && event.pressed && event.button == BTN_LEFT && pointerOnSlice) activate();
     if (event.type == PointerEvent::Type::Axis) {
-      wheel += event.axisValue;
-      if (std::abs(wheel) >= 10) { step(wheel > 0 ? 1 : -1); wheel = 0; }
+      scrollBrowse(event);
     }
   }
 };
 }
 SelectorExit runSlices(const fs::path& directory, const std::string& output, ApplyWallpaper apply, const std::string& view, std::string* activeView) {
+  SessionLock lock(socketPath().string() + ".layer.lock");
+  if (!lock.acquired()) {
+    std::cerr << "ballpaper: Layer picker is already open in this session\n";
+    return SelectorExit::Closed;
+  }
   auto config = loadLayerConfig();
   if(!view.empty()){config.view=view;validateLayerConfig(config);}
   const auto folder = directory.empty() ? (config.directory.empty() ? defaultLibrary() : fs::path(config.directory)) : directory;

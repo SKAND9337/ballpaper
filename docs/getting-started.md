@@ -10,11 +10,15 @@ ballpaper --directory "$HOME/Pictures/Wallpapers"
 
 The directory is browsed recursively. Choose **Folder…** or press **Ctrl+L**
 to edit the folder path, then choose **Open** (or press Enter). **Cancel** keeps
-the current library. Press **Ctrl+F** to search filenames. Use a folder you can read; your original images stay in place.
+the current library. **Open** immediately saves the default folder for both the
+app and `ballpaper --layer`; `~/Pictures/Wallpapers` is accepted. The command-line
+`--directory` option overrides it for that launch only. Press **Ctrl+F** to search
+filenames. Use a folder you can read; your original images stay in place.
 
 ## Browse and apply
 
-Hover or use the arrow keys and mouse wheel to browse. **Space** previews the
+Hover or use the arrow keys, **Z/X**, or mouse wheel to browse. Wheel bursts settle
+promptly when you stop scrolling. **Space** previews the
 whole image; **Escape** returns to the picker. Click or press **Enter** to apply.
 Choose an output in the picker when you want to change only one display.
 
@@ -36,6 +40,7 @@ ballpaper --layer --view fan
 The layer shows wallpaper cards over your desktop. Click or press Enter to apply
 and close; Escape cancels. Add `--output DP-1` to choose a particular output.
 Bind `ballpaper --layer` to a shortcut in your compositor for quick access.
+Pressing the shortcut again while the picker is open leaves that picker in place.
 
 ## Make it yours
 
@@ -57,6 +62,10 @@ control to keep your changes.
 **Layer picker** shows a library of layouts. Choose a card, then drag within its
 miniature screen to adjust position, height, size or angle. The remaining settings
 have descriptions; **Fine controls** opens exact numbers when needed.
+Depth, Sandy, Hand and Collection have **Selected card (orange)** controls below
+the departure settings. Choose **Preview size → Independent**, set the preview's
+width and height, and optionally choose **16:9** or **Monitor** proportions.
+The blue cards retain their usual size. Choose **Save** to keep the layout.
 For Fan, **Place focus** sets the origin and **Aim fan** points it toward any
 spot in the miniature. **Fan opening** independently controls how wide it spreads.
 Border colours have a visual picker. Check **Use theme colour** to select a

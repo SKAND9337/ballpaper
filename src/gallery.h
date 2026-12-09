@@ -23,6 +23,7 @@ public:
   bool moving() const { return grid()?gridMotion.moving(gridTarget):motion.moving(target); }
   bool grid() const {return view==GalleryView::Wall || view==GalleryView::Hex;}
   std::size_t scroll(int rows);
+  std::size_t browseWheel(int direction);
   std::optional<std::size_t> hit(float x,float y) const;
   void setHover(std::optional<std::size_t> value) { if(hovered==value)return;hovered=value;if(changed)changed(); }
   void draw(RenderBackend&,const CustomDrawContext&) const;
@@ -31,6 +32,7 @@ public:
   GalleryView view=GalleryView::Slices;
   bool preview=false;
   bool layer = false;
+  float displayAspect = 0;
   std::optional<LayoutStyle> style;
   int columns() const {return galleryColumns(view,width,style?&*style:nullptr,items.size());}
   int capacity() const {return galleryCapacity(view,width,height,style?&*style:nullptr,items.size());}

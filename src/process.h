@@ -6,6 +6,17 @@
 #include <sys/types.h>
 
 namespace ballpaper {
+// Nonblocking process lock. Keep its inode so competing launches cannot race.
+class SessionLock {
+public:
+  explicit SessionLock(const fs::path& path);
+  ~SessionLock();
+  SessionLock(const SessionLock&) = delete;
+  SessionLock& operator=(const SessionLock&) = delete;
+  bool acquired() const { return fd >= 0; }
+private:
+  int fd = -1;
+};
 // Every helper is launched directly in its own process group; no shell evaluation.
 class Child {
 public:

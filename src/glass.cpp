@@ -27,7 +27,7 @@ void main() {
 precision highp float;
 uniform sampler2D image;
 uniform vec2 size, capture_origin, capture_size, pixel_scale;
-uniform float frost, glass, selected, hovered, pressed, opacity;
+uniform float frost, glass, selected, hovered, pressed, opacity, tint_fallback;
 uniform vec3 tint;
 varying vec2 local;
 float roundedDistance(vec2 p) {
@@ -66,6 +66,11 @@ void main() {
     material = blurred / weight;
     float veil = 0.045 + frost * 0.10 + selected * 0.10 + hovered * 0.035;
     vec3 color = mix(vec3(0.72,0.78,0.85), tint, 0.22 + selected * 0.35);
+    // Without compositor blur the desktop is not in this framebuffer. A darker
+    // tint keeps controls readable instead of pretending to blur unseen pixels.
+    float fallback = tint_fallback * frost;
+    veil = mix(veil, 0.88, fallback);
+    color = mix(color, mix(vec3(0.145,0.165,0.188), tint, selected * 0.18), fallback);
     material = vec4(color * veil, veil) + material * (1.0 - veil);
     float rim = 1.0 - smoothstep(0.4, 1.4, -distance);
     float light = 0.12 + 0.20 * (1.0 - local.y / size.y);
@@ -109,6 +114,7 @@ void GlassNode::draw(RenderBackend& backend, const CustomDrawContext& c) const {
   glUniform2f(loc("pixel_scale"), c.pixelScaleX, c.pixelScaleY);
   glUniform1f(loc("frost"), std::clamp(frosting / 100, 0.0F, 1.0F));
   glUniform1f(loc("glass"), glass); glUniform1f(loc("selected"), selected);
+  glUniform1f(loc("tint_fallback"), tintFallback);
   glUniform1f(loc("hovered"), hovered); glUniform1f(loc("pressed"), pressed);
   glUniform1f(loc("opacity"), c.opacity);
   glUniform3f(loc("tint"), destructive ? .894F : .918F, destructive ? .588F : .773F, destructive ? .569F : .608F);
