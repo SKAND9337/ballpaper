@@ -11,6 +11,8 @@ Prefer the app's settings pages to editing files while it is running.
 | `~/.config/ballpaper/layer.json` | Selector layouts and saved library |
 | `~/.config/ballpaper/appearance.json` | App glass, blur and opacity |
 | `~/.config/ballpaper/transitions.json` | Image effects and reveal timing |
+| `~/.config/ballpaper/theme.json` | Enabled theme targets, automatic updates and Hellwal style |
+| `~/.config/noctalia/palettes/ballpaper.json` | Generated Noctalia dark/light and terminal palette |
 | `~/.local/state/ballpaper/state.json` | Wallpaper assignments |
 | `~/.local/state/ballpaper/palette.json` | Light and dark colour palettes |
 | `~/.cache/ballpaper/` | Thumbnails and downloaded preview data |
@@ -33,8 +35,20 @@ invocation. Run `ballpaper --help` for accepted options.
 
 Hellwal templates normally live in `~/.config/hellwal/templates/`. Applying a
 palette renders them under `~/.cache/hellwal/`. Applications need to be configured
-to read those exported files. Ballpaper does not run application reload commands.
+to read those exported files. The Hellwal target does not run application reload commands.
 See the [colour commands and template example](../README.md#command-line).
+
+**Colours → Apply theme** lets you enable Noctalia and/or Hellwal templates.
+**Apply now** exports the edited palette. The Noctalia target writes `ballpaper.json`
+and runs `noctalia msg color-scheme-set custom ballpaper` to activate and refresh it.
+Its path uses `NOCTALIA_CONFIG_HOME/noctalia` before `XDG_CONFIG_HOME/noctalia`.
+
+**Follow wallpaper changes** is off by default. Once enabled, only successful
+explicit wallpaper applies trigger generation; picker browsing and startup/display
+restoration do not. Automatic updates also refresh the shared saved palette;
+Apply now reloads it unless you have an explicit preview or unsaved colour edit.
+The automatic style is independent of the preview style. See [automatic theme updates](../README.md#noctalia-and-automatic-theme-updates)
+for commands, multi-display behavior and error reporting.
 
 ## Migrating from Papers
 

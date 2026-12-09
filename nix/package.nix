@@ -25,7 +25,7 @@ stdenv.mkDerivation {
   doCheck = true;
   postFixup = ''
     wrapProgram $out/bin/ballpaper --prefix PATH : ${lib.makeBinPath [ mpvpaper ffmpeg-headless hellwal wl-clipboard xdg-utils ]}
-    wrapProgram $out/bin/ballpaperd --prefix PATH : ${lib.makeBinPath [ mpvpaper ffmpeg-headless ]}
+    wrapProgram $out/bin/ballpaperd --prefix PATH : ${lib.makeBinPath [ mpvpaper ffmpeg-headless hellwal ]}
     wrapProgram $out/bin/ballpaperctl --prefix PATH : ${lib.makeBinPath [ ffmpeg-headless hellwal ]}
   '';
   meta = { description = "Native Wayland wallpaper browser"; license = lib.licenses.mit;

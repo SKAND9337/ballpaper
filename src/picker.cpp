@@ -1,6 +1,7 @@
 #include "runtime.h"
 #include "ipc.h"
 #include "theme.h"
+#include "theme_targets.h"
 #include "online.h"
 #include "slices.h"
 #include "layer_config.h"
@@ -192,7 +193,10 @@ private:
   bool editingPath = false, editingSearch = false, colors = false, remote = false, replaceInput = false;
   int remotePage = 1, remoteLastPage = 1;
   Json palette = Json::object(), generated = Json::object();
+  bool paletteDraft = false;
   std::string colorMode = "dark", scheme = "comfort", editingRole, hexDraft;
+  ThemeSettings themeSettings;
+  bool themeTargetsPage = false;
   bool replaceHex = false;
   LayerConfig layerConfig;
   bool layerSettings = false, editingBorder = false;
@@ -297,24 +301,27 @@ private:
   void theme() {
     layerSettings = editingBorder = false;
     about = false; colors = true; editingSearch = editingPath = false;
-    if (palette.empty()) {
+    themeTargetsPage = false;
+    try { themeSettings = loadThemeSettings(); scheme = themeSettings.style; }
+    catch (const std::exception& e) { status = e.what(); }
+    if (!paletteDraft) {
       try {
         std::ifstream file(palettePath());
         if (file) { palette = Json::parse(file); validatePalette(palette); generated = palette; colorMode = palette.value("mode", "dark"); status = "Saved palette loaded. Select a role to edit its hex colour."; }
       } catch (...) { palette = Json::object(); }
-      if (palette.empty()) generateColors();
+      if (palette.empty()) generateColors(false);
     }
     invalidate();
   }
-  void generateColors() {
+  void generateColors(bool draft = true) {
     if (filtered.empty() || busy) return;
     const auto item = items[filtered[selected]];
     const auto selectedScheme = scheme;
-    work([this, item, selectedScheme] {
+    work([this, item, selectedScheme, draft] {
       auto result = generatePalette(downloadWallhaven(item, &alive), selectedScheme, &alive);
-      DeferredCall::callLater([this, result = std::move(result)] mutable {
+      DeferredCall::callLater([this, draft, result = std::move(result)] mutable {
         if (!alive) return;
-        palette = std::move(result); generated = palette; rolePage = 0; editingRole.clear();
+        palette = std::move(result); generated = palette; paletteDraft = draft; rolePage = 0; editingRole.clear();
         selectPaletteMode(palette, colorMode); invalidate();
       });
       return "Palette ready. Select a role to edit its hex colour.";
@@ -325,12 +332,35 @@ private:
     try { selectPaletteMode(palette, colorMode); }
     catch (const std::exception& e) { status = e.what(); invalidate(); return; }
     const auto data = palette;
-    work([this, data, applyTemplates] {
-      writeState(palettePath(), data);
-      if (!applyTemplates) return std::string("Palette saved in Ballpaper, including your edits.");
-      applyPalette(data, &alive);
-      return std::string("Edited colours exported to Hellwal's output folder.");
+    const auto targets = themeSettings.targets;
+    const auto draft = paletteDraft;
+    const auto mode = colorMode;
+    work([this, data, targets, applyTemplates, draft, mode] {
+      auto current = data;
+      if (!draft) {
+        // The daemon may have published a newer wallpaper palette while this window
+        // stayed open. Only an explicit preview/edit should override that shared state.
+        std::ifstream file(palettePath());
+        if (file) { current = Json::parse(file); validatePalette(current); selectPaletteMode(current, mode); }
+      }
+      writeState(palettePath(), current);
+      if (applyTemplates) applyThemeTargets(current, targets, &alive);
+      DeferredCall::callLater([this, draft, current = std::move(current)] mutable {
+        if (!alive) return;
+        palette = std::move(current); if (!draft) generated = palette;
+        paletteDraft = false; editingRole.clear(); invalidate();
+      });
+      return std::string(applyTemplates ? "Current palette applied to the selected theme targets." : "Palette saved in Ballpaper, including your edits.");
     });
+  }
+  void persistThemeSettings() {
+    try {
+      saveThemeSettings(themeSettings);
+      status = themeSettings.followWallpaper && !themeSettings.targets.empty()
+        ? "Saved. The next applied wallpaper will update your theme." : "Saved. Automatic theme updates are off.";
+    }
+    catch (const std::exception& e) { status = e.what(); }
+    invalidate();
   }
   void playback(const std::string& property, const Json& value) {
     const auto target = output;
@@ -470,6 +500,7 @@ private:
       else if (layerSettings && effectsTab && revealSettings) closeWindowReveal();
       else if (layerSettings) layerSettings = false;
       else if (!editingRole.empty()) editingRole.clear();
+      else if (colors && themeTargetsPage) themeTargetsPage = false;
       else if (colors) colors = false;
       else if (about) about = false;
       else if (editingPath || editingSearch) { editingPath = editingSearch = false; }
@@ -529,10 +560,14 @@ private:
       else if (event.sym == XKB_KEY_Left || event.sym == XKB_KEY_Right) adjustLayerSetting(settingsRow, event.sym == XKB_KEY_Right ? 1 : -1);
       invalidate(); return;
     }
+    if (colors && themeTargetsPage) {
+      if (event.sym == XKB_KEY_Return) saveColors(true);
+      return;
+    }
     if (colors && (event.modifiers & KeyMod::Ctrl) && (event.sym == XKB_KEY_s || event.sym == XKB_KEY_S)) { saveColors(false); return; }
     if (colors && !editingRole.empty()) {
       if (event.sym == XKB_KEY_Return) {
-        try { setPaletteRole(palette, editingRole, colorMode, hexDraft); status = "Colour updated. Save or apply the palette to keep it."; editingRole.clear(); }
+        try { setPaletteRole(palette, editingRole, colorMode, hexDraft); paletteDraft = true; status = "Colour updated. Save or apply the palette to keep it."; editingRole.clear(); }
         catch (const std::exception& e) { status = e.what(); }
       } else if (event.sym == XKB_KEY_BackSpace) {
         if (replaceHex) hexDraft.clear();
@@ -1062,6 +1097,37 @@ private:
   }
   std::size_t colorPageSize() const { return 2 * static_cast<std::size_t>(std::clamp(static_cast<int>((window.height() - 414) / 52), 2, 12)); }
   void renderColors(float left, float area, float w, float h) {
+    if (themeTargetsPage) {
+      text(*root, left, 90, "Apply theme", 26, ink, area);
+      text(*root, left, 136, "Choose where Ballpaper sends your palette.", 14, muted, area);
+      const std::vector<std::pair<std::string, std::string>> targets{{"noctalia", "Noctalia"}, {"hellwal", "Hellwal templates"}};
+      for (std::size_t i = 0; i < targets.size(); ++i) {
+        const auto [id, label] = targets[i];
+        const bool enabled = std::ranges::find(themeSettings.targets, id) != themeSettings.targets.end();
+        button(left, 178 + i * 48, area, label + (enabled ? ": On" : ": Off"), [this, id] {
+          if (busy) return;
+          auto& targets = themeSettings.targets;
+          if (std::ranges::find(targets, id) == targets.end()) targets.push_back(id); else std::erase(targets, id);
+          persistThemeSettings();
+        }, enabled);
+      }
+      button(left, 282, area, std::string("Follow wallpaper changes: ") + (themeSettings.followWallpaper ? "On" : "Off"), [this] {
+        if (busy) return;
+        themeSettings.followWallpaper = !themeSettings.followWallpaper; persistThemeSettings();
+      }, themeSettings.followWallpaper);
+      button(left, 330, area, "Automatic palette style: " + themeSettings.style, [this] {
+        if (busy) return;
+        const std::vector<std::string> styles{"comfort", "classic", "neon", "monochrome"};
+        auto it = std::ranges::find(styles, themeSettings.style);
+        themeSettings.style = it == styles.end() || ++it == styles.end() ? styles.front() : *it;
+        persistThemeSettings();
+      });
+      text(*root, left, 382, "Only applied wallpapers update the theme. Browsing never does.", 12, muted, area);
+      text(*root, left, h - 108, status, 12, muted, area);
+      button(left, h - 78, 160, "Back to palette", [this] { themeTargetsPage = false; invalidate(); });
+      button(w - 174, h - 78, 144, busy ? "Working…" : "Apply now", [this] { saveColors(true); }, true);
+      return;
+    }
     button(left, 80, 112, colorMode == "dark" ? "Dark palette" : "Light palette", [this] {
       colorMode = colorMode == "dark" ? "light" : "dark"; editingRole.clear();
       if (!palette.empty()) selectPaletteMode(palette, colorMode);
@@ -1073,11 +1139,11 @@ private:
       scheme = it == choices.end() || ++it == choices.end() ? choices.front() : *it; invalidate();
     });
     button(w - 168, 80, 138, "Generate", [this] { generateColors(); });
-    text(*root, left, 138, filtered.empty() ? "Select a wallpaper in Local library to generate a palette." :
-      "Generate from " + items[filtered[selected]].name, 12, muted, area);
+    text(*root, left, 138, !palette.empty() ? "Editing palette from " + fs::path(palette.value("wallpaper", "")).filename().string() :
+      filtered.empty() ? "Select a wallpaper in Local library to generate a palette." : "Generate from " + items[filtered[selected]].name, 12, muted, area);
     if (palette.empty()) {
       text(*root, left, 210, "Give your desktop a colour story.", 24, ink, area);
-      text(*root, left, 258, "Generate a palette, edit its roles, then apply your Hellwal templates.", 14, muted, area);
+      text(*root, left, 258, "Generate a palette, edit its roles, then choose your theme targets.", 14, muted, area);
     } else {
       const auto roles = colorRoles();
       const auto count = colorPageSize();
@@ -1109,11 +1175,12 @@ private:
           if (generated.contains("colors") && generated["colors"].contains(editingRole)) {
             hexDraft = generated["colors"][editingRole][colorMode]["color"].get<std::string>();
             setPaletteRole(palette, editingRole, colorMode, hexDraft);
+            paletteDraft = true;
           }
           invalidate();
         });
         button(w - 128, h - 174, 98, "Update", [this] {
-          try { setPaletteRole(palette, editingRole, colorMode, hexDraft); editingRole.clear(); status = "Colour updated. Save or apply to keep your edits."; }
+          try { setPaletteRole(palette, editingRole, colorMode, hexDraft); paletteDraft = true; editingRole.clear(); status = "Colour updated. Save or apply to keep your edits."; }
           catch (const std::exception& e) { status = e.what(); }
           invalidate();
         }, true);
@@ -1131,7 +1198,7 @@ private:
     text(*root, left, h - 108, status, 12, muted, area);
     button(left, h - 78, 120, "Library", [this] { colors = false; invalidate(); });
     button(w - 346, h - 78, 160, "Save palette", [this] { saveColors(false); });
-    button(w - 174, h - 78, 144, busy ? "Working…" : "Apply theme", [this] { saveColors(true); }, true);
+    button(w - 174, h - 78, 144, "Apply theme", [this] { themeTargetsPage = true; editingRole.clear(); invalidate(); }, true);
   }
 
   bool galleryActive() const { return !layerSettings && !colors && !about; }

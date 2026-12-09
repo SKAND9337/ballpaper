@@ -22,7 +22,7 @@ blur_c = custom_target('background-effect-code', input: blur_xml, output: 'ext-b
   command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
 common_deps = [dependency('nlohmann_json'), dependency('threads'), dependency('libcurl')]
-common = static_library('ballpaper-common', 'src/model.cpp', 'src/ipc.cpp', 'src/process.cpp', 'src/theme.cpp', 'src/layer_config.cpp', 'src/appearance.cpp', 'src/transition_config.cpp', 'src/online.cpp',
+common = static_library('ballpaper-common', 'src/model.cpp', 'src/ipc.cpp', 'src/process.cpp', 'src/theme.cpp', 'src/theme_targets.cpp', 'src/layer_config.cpp', 'src/appearance.cpp', 'src/transition_config.cpp', 'src/online.cpp',
   dependencies: common_deps, include_directories: include_directories('src'))
 common_dep = declare_dependency(link_with: common, dependencies: common_deps,
   include_directories: include_directories('src'))
@@ -72,6 +72,7 @@ endforeach
 test('model-and-ipc', executable('model-test', 'tests/model_test.cpp', dependencies: common_dep))
 test('raster-decoder', executable('decoder-test', 'tests/decoder_test.cpp', dependencies: native_dep))
 test('helpers-palettes-providers', executable('core-test', 'tests/core_test.cpp', dependencies: common_dep))
+test('theme-targets', executable('theme-targets-test', 'tests/theme_targets_test.cpp', dependencies: common_dep))
 test('appearance', executable('appearance-test', 'tests/appearance_test.cpp', dependencies: common_dep))
 test('transition-configuration', executable('transition-config-test', 'tests/transition_config_test.cpp', dependencies: common_dep))
 test('gallery-layout', executable('gallery-layout-test', 'tests/gallery_layout_test.cpp', 'src/gallery_layout.cpp', include_directories: include_directories('src')))

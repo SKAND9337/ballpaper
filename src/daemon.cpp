@@ -2,6 +2,7 @@
 #include "ipc.h"
 #include "video.h"
 #include "layout_style.h"
+#include "theme_targets.h"
 #include "core/deferred_call.h"
 #include <iostream>
 #include <map>
@@ -57,12 +58,15 @@ private:
     std::unique_ptr<Background> background;
     std::unique_ptr<Video> video, pendingVideo;
     Json current, pending;
+    std::uint64_t themeRequest = 0;
     std::string error;
   };
   Runtime runtime;
   Json state;
   std::map<std::string, Slot> slots;
   Server server;
+  ThemeFollower themes;
+  std::uint64_t themeRequest = 0;
   bool refreshQueued = false;
   static std::string name(const WaylandOutput& output) {
     return output.connectorName.empty() ? output.interfaceName : output.connectorName;
@@ -82,11 +86,11 @@ private:
     }
     runtime.textures.trimUnused();
   }
-  void apply(const std::string& outputName, const Json& assignment, bool present = true) {
+  void apply(const std::string& outputName, const Json& assignment, bool present = true, std::uint64_t requestId = 0) {
     auto& slot = slots.at(outputName);
     slot.pendingVideo.reset();
     if (slot.background) slot.background->cancelPending();
-    slot.error.clear(); slot.pending = assignment;
+    slot.error.clear(); slot.pending = assignment; slot.themeRequest = requestId;
     if (isVideo(assignment.at("path").get<std::string>())) {
       slot.pendingVideo = std::make_unique<Video>(outputName, assignment);
       return;
@@ -114,6 +118,7 @@ private:
     state["outputs"][name] = assignment;
     try { writeState(statePath(), state); }
     catch (const std::exception& e) { slot.error = e.what(); }
+    if (slot.themeRequest) themes.applied(assignment.at("path").get<std::string>(), slot.themeRequest);
   }
   Json handle(const Json& request) {
     if (!request.is_object()) return failure("Expected an object");
@@ -131,7 +136,7 @@ private:
         }
         outputs.push_back(row);
       }
-      return {{"ok", true}, {"outputs", outputs}};
+      return {{"ok", true}, {"outputs", outputs}, {"theme", themes.status()}};
     }
     if (command != "apply" && command != "stop" && command != "playback") return failure("Unknown command");
     const auto target = request.value("output", "*");
@@ -169,8 +174,9 @@ private:
     if(!picker.empty() && std::ranges::find(galleryIds,picker)==galleryIds.end())return failure("Unknown picker layout");
     Json assignment{{"picker",picker},{"path", path.string()}, {"mode", mode}, {"media", isVideo(path) ? "video" : "image"}};
     if (isVideo(path)) { assignment["paused"] = false; assignment["muted"] = true; assignment["volume"] = 50; }
+    const auto requestId = ++themeRequest;
     for (auto& [key, slot] : slots) if (target == "*" || target == key) {
-      try { apply(key, assignment, request.value("present", true)); }
+      try { apply(key, assignment, request.value("present", true), requestId); }
       catch (const std::exception& e) { slot.pending = nullptr; slot.error = e.what(); }
     }
     return {{"ok", true}, {"queued", true}, {"message", "Decoding; inspect status for completion"}};

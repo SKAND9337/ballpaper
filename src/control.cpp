@@ -1,5 +1,6 @@
 #include "ipc.h"
 #include "theme.h"
+#include "theme_targets.h"
 #include <fstream>
 #include <iostream>
 
@@ -8,7 +9,8 @@ int main(int argc, char** argv) {
   const std::string help = "Usage: ballpaperctl status | outputs | stop [OUTPUT]\n"
     "       ballpaperctl apply FILE [--output NAME] [--mode cover|contain|stretch|center]\n"
     "       ballpaperctl pause|resume|mute|unmute [OUTPUT]\n       ballpaperctl volume 0..100 [OUTPUT]\n"
-    "       ballpaperctl colors generate FILE [comfort|classic|neon|monochrome] | show | mode dark|light | set ROLE '#RRGGBB' | apply\n";
+    "       ballpaperctl colors generate FILE [comfort|classic|neon|monochrome] | show | mode dark|light | set ROLE '#RRGGBB' | apply [noctalia|hellwal]\n"
+    "       ballpaperctl colors targets [noctalia hellwal|none] | follow on|off | style comfort|classic|neon|monochrome\n";
   try {
     if (argc < 2 || std::string(argv[1]) == "--help") { std::cout << help; return argc < 2 ? 1 : 0; }
     Json message{{"command", argv[1]}};
@@ -16,6 +18,20 @@ int main(int argc, char** argv) {
     if (command == "colors") {
       if (argc < 3) throw std::runtime_error(help);
       const std::string action = argv[2];
+      if (action == "targets" || action == "follow" || action == "style") {
+        auto settings = loadThemeSettings();
+        if (action == "targets" && argc > 3) {
+          settings.targets.clear();
+          if (argc != 4 || std::string(argv[3]) != "none")
+            for (int i = 3; i < argc; ++i)
+              if (std::find(settings.targets.begin(), settings.targets.end(), argv[i]) == settings.targets.end()) settings.targets.emplace_back(argv[i]);
+        } else if (action == "follow" && argc == 4 && (std::string(argv[3]) == "on" || std::string(argv[3]) == "off")) {
+          settings.followWallpaper = std::string(argv[3]) == "on";
+        } else if (action == "style" && argc == 4) settings.style = argv[3];
+        else if (action != "targets" || argc != 3) throw std::runtime_error(help);
+        if (argc > 3) saveThemeSettings(settings);
+        std::cout << themeSettingsJson(settings).dump(2) << '\n'; return 0;
+      }
       Json palette;
       if (action == "generate") {
         if (argc < 4 || argc > 5) throw std::runtime_error(help);
@@ -27,8 +43,11 @@ int main(int argc, char** argv) {
         if (action == "show" && argc == 3) { std::cout << palette.dump(2) << '\n'; return 0; }
         if (action == "mode" && argc == 4) selectPaletteMode(palette, argv[3]);
         else if (action == "set" && argc == 5) setPaletteRole(palette, argv[3], palette.value("mode", "dark"), argv[4]);
-        else if (action == "apply" && argc == 3) {
-          applyPalette(palette);
+        else if (action == "apply" && (argc == 3 || argc == 4)) {
+          auto targets = argc == 4 ? std::vector<std::string>{argv[3]} : loadThemeSettings().targets;
+          // Preserve the original command's Hellwal-template behavior until targets are configured.
+          if (targets.empty()) targets = {"hellwal"};
+          applyThemeTargets(palette, targets);
           std::cout << Json{{"ok", true}, {"applied", true}}.dump(2) << '\n'; return 0;
         } else throw std::runtime_error(help);
       }
