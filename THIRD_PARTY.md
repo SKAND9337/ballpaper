@@ -113,3 +113,17 @@ Client bindings for `ext-background-effect-v1` are generated from the installed
 `wayland-protocols` (1.47 or newer) XML during the build. The generated files retain
 its MIT license and copyright notices. This is an optional runtime protocol; no
 compositor source or runtime library is linked into Ballpaper.
+
+## Native-package build compatibility
+
+`vendor/compat/stb/stb_image_resize2.h` is the unmodified header from
+[nothings/stb](https://github.com/nothings/stb), revision
+`f1c79c02822848a9bed4315b12c8c8f3761e1296` (the same revision pinned by Nix).
+It is used only when the system's stb package lacks this header. The chosen MIT
+notice is retained in `vendor/compat/stb-LICENSE` and installed with Ballpaper.
+The vendored UI's Meson file accepts this additional include directory.
+
+`data/ext-background-effect-v1.xml` is the unmodified protocol from
+wayland-protocols 1.50, used only when the installed protocol package lacks it.
+Its notice is retained in `data/ext-background-effect-LICENSE`. This supplies
+build-time protocol definitions; runtime blur still depends on the compositor.

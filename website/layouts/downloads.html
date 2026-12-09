@@ -1,0 +1,17 @@
+{{ define "main" }}
+<section class="downloads wrap">
+  <header class="download-heading"><p class="eyebrow">Ballpaper development builds</p><h1>Your next desktop<br><em>starts here.</em></h1><p class="lead">Choose your Linux distribution. Download a package, install it, and bring your wallpaper collection to life.</p></header>
+  <div class="download-status"><span class="download-tag">Development preview</span><p>Unsigned x86_64 snapshots, updated after all checks pass on main. Direct downloads—no GitHub sign-in needed.</p><a href="{{ site.Params.repository }}/releases/tag/development">Build details & source revision</a></div>
+  <div class="download-grid">
+    {{ range site.Data.packages }}
+    <article class="download-card">
+      <span class="package-type">{{ .label }} · x86_64</span><h2>{{ .name }}</h2>
+      <a class="button" href="{{ site.Params.repository }}/releases/download/development/{{ .asset }}" aria-label="Download Ballpaper for {{ .name }}">Download package <span aria-hidden="true">↓</span></a>
+      <p>Install from your downloads folder</p><pre><code>{{ .install }}</code></pre>
+    </article>
+    {{ end }}
+    <article class="download-card nix-card"><span class="package-type">Nix · x86_64 / ARM64</span><h2>Nix & NixOS</h2><a class="button" href="{{ "docs/install/#build-with-nix" | relURL }}">Install with Nix</a><p>Run the checked development snapshot</p><pre><code>nix run github:weegulus/ballpaper/development</code></pre></article>
+  </div>
+  <section class="download-details"><div><h2>Made for your Wayland desktop.</h2><p>Use the package for your exact distribution: Ubuntu 26.04 LTS and Debian 13 have separate builds, as do Arch and CachyOS. Run Ballpaper inside a Wayland session with layer-shell support.</p><p>These are individual packages, not an automatic-update repository. Revisit this page for new builds.</p><a href="{{ "docs/install/#development-downloads" | relURL }}">Installation and optional helpers</a></div><div><h2>Know what you’re installing.</h2><p>Each snapshot is built, unit-tested and installed in a fresh distro container, then launched under headless Wayland. Keep the source record alongside your download.</p><div class="download-links"><a href="{{ site.Params.repository }}/releases/download/development/SHA256SUMS">SHA-256 checksums</a><a href="{{ site.Params.repository }}/releases/download/development/source.json">Source record</a><a href="{{ site.Params.repository }}/releases/download/development/ballpaper-source.tar.gz">Source archive</a></div></div></section>
+</section>
+{{ end }}

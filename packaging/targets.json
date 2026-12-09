@@ -1,0 +1,7 @@
+[
+  {"id":"cachyos","name":"CachyOS","format":"arch","image":"cachyos/cachyos@sha256:2546003fa5b6ba1f763901391b4705f93d25e5388592ab05b59b51b85e1cac2d","asset":"ballpaper-cachyos-x86_64.pkg.tar.zst","label":".pkg.tar.zst","install":"sudo pacman -U ./ballpaper-cachyos-x86_64.pkg.tar.zst"},
+  {"id":"fedora45","name":"Fedora 45","format":"rpm","image":"fedora@sha256:53d138f25f6738257c78553d51369b662efc0e0eb1cd1556a2fe0ad5a115be88","asset":"ballpaper-fedora45-x86_64.rpm","label":".rpm","install":"sudo dnf install ./ballpaper-fedora45-x86_64.rpm"},
+  {"id":"ubuntu2604","name":"Ubuntu 26.04 LTS","format":"deb","image":"ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd","asset":"ballpaper-ubuntu2604-amd64.deb","label":".deb","install":"sudo apt install ./ballpaper-ubuntu2604-amd64.deb"},
+  {"id":"debian13","name":"Debian 13","format":"deb","image":"debian@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2","asset":"ballpaper-debian13-amd64.deb","label":".deb","install":"sudo apt install ./ballpaper-debian13-amd64.deb"},
+  {"id":"arch","name":"Arch Linux","format":"arch","image":"archlinux@sha256:fa2d4ce3310ddd90a4208e5168be8ad367da5129af1245f38fd2d803bcbe3239","asset":"ballpaper-arch-x86_64.pkg.tar.zst","label":".pkg.tar.zst","install":"sudo pacman -U ./ballpaper-arch-x86_64.pkg.tar.zst"}
+]

@@ -39,7 +39,7 @@ if not _noctalia_ui_gles2_dep.found()
   _noctalia_ui_gles2_dep = dependency('epoxy')
 endif
 
-if not _noctalia_ui_cc.has_header('stb/stb_image_resize2.h')
+if not _noctalia_ui_cc.has_header('stb/stb_image_resize2.h', include_directories: get_variable('noctalia_ui_stb_includes', []))
   error('noctalia-ui: stb/stb_image_resize2.h not found')
 endif
 
@@ -224,7 +224,7 @@ endif
 
 # '.' adds both lib/ and its build directory, where the protocol headers above
 # are generated.
-_noctalia_ui_inc = include_directories('.')
+_noctalia_ui_inc = [include_directories('.')] + get_variable('noctalia_ui_stb_includes', [])
 
 noctalia_ui_lib = static_library('noctalia-ui',
   sources: _noctalia_ui_sources + _noctalia_ui_protocol_sources + noctalia_ui_protocol_headers,

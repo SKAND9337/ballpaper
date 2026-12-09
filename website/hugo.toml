@@ -33,5 +33,11 @@ target = 'static'
 [[module.mounts]]
 source = '../data/ballpaper.svg'
 target = 'static/ballpaper.svg'
+[[module.mounts]]
+source = 'data'
+target = 'data'
+[[module.mounts]]
+source = '../packaging/targets.json'
+target = 'data/packages.json'
 [module.hugoVersion]
 min = '0.170.1'

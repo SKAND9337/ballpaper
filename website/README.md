@@ -43,3 +43,8 @@ The `CI` workflow builds on pull requests and main pushes. Only main in
 environment. See [the infrastructure runbook](../docs/INFRASTRUCTURE.md) for
 repository, ClouDNS, HTTPS and Cachix setup. Actions-based Pages must have the
 custom domain configured in GitHub settings; `static/CNAME` alone does not set it.
+
+The `/downloads/` page uses `packaging/targets.json` as its package catalogue and
+links to direct assets on the rolling `development` prerelease. The CI native
+package jobs and source/checksum verification must all succeed before the release
+updates. `website/check.py` checks that every target has a direct download link.

@@ -4,6 +4,38 @@ Ballpaper is a development preview. There are no stable releases or distribution
 packages yet. The supported build recipe uses Nix with the dependencies pinned in
 `flake.lock`; both x86-64 and ARM64 Linux packages are defined.
 
+## Development downloads
+
+Use the [development downloads page](https://ballpaper.dev/downloads/) for direct
+packages for **CachyOS**, **Fedora 45**, **Ubuntu 26.04 LTS**, **Debian 13** and
+**Arch Linux**. Native packages target x86_64; Nix also supports ARM64.
+Download the package matching your exact distribution, then use the installation
+command shown on its card. Your package manager resolves the runtime libraries.
+
+These unsigned snapshots are published to the rolling
+[development prerelease](https://github.com/weegulus/ballpaper/releases/tag/development)
+only after the source, package, clean-install, Wayland and other CI checks pass.
+You do not need a GitHub account to download them. They are individual packages,
+not an automatic-update repository; download a newer snapshot to update.
+
+Download `SHA256SUMS` and `source.json` from the same release. From the downloads
+directory, verify the files you downloaded:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+Keep `source.json` with your package to record its exact commit. If verification
+fails while a new snapshot is being published, download the package and checksums
+again. The matching `ballpaper-source.tar.gz` includes the packaging recipes.
+
+Image browsing, image wallpapers and transitions are included. Optional helpers
+are resolved from `PATH`: video wallpapers need **mpvpaper** and **FFmpeg**,
+palette generation needs **Hellwal**, clipboard support uses **wl-clipboard**,
+and opening links uses **xdg-utils**. Install those separately where your distro
+provides them; Noctalia colour following needs native Noctalia running. The native
+packages do not require a Noctalia shell for normal wallpaper use.
+
 ## Build with Nix
 
 Install [Nix](https://nixos.org/download/) and enable `nix-command` and `flakes`.

@@ -67,3 +67,29 @@ independently of application build failures.
 
 Read [CONTRIBUTING.md](../CONTRIBUTING.md) before submitting changes. Maintainers
 can find the one-time service setup in [INFRASTRUCTURE.md](../docs/INFRASTRUCTURE.md).
+
+## Native package CI
+
+`packaging/targets.json` defines the five distro images and direct-download
+filenames. Base images are pinned by digest; distro repositories still receive
+updates. The website reads this same catalogue. Recipes live in `packaging/`.
+
+From a clean, committed checkout with Docker running:
+
+```sh
+bash scripts/ci/native.sh debian13 /tmp/ballpaper-debian-package
+# Other targets: ubuntu2604, fedora45, arch, cachyos
+```
+
+Use a new, empty output directory. The source exporter records the commit,
+commit timestamp and archive checksum. Each job builds that archive, runs all
+Meson unit tests, installs in a fresh container, checks installed commands and
+assets, and renders a wallpaper plus an app window under headless Sway. Native
+builds require no Nix installation. Helper-dependent video and palette generation
+remain optional in these packages.
+
+After every CI gate passes, the workflow verifies that all five package artifacts
+match the same source, then publishes the rolling `development` prerelease on
+trusted main. Stable asset names back `/downloads/`; checksums are uploaded last.
+Publication is serialized, and older runs cannot overwrite newer snapshots.
+Pull requests build and validate packages but cannot publish them.

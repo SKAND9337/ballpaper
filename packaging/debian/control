@@ -1,0 +1,19 @@
+Source: ballpaper
+Section: graphics
+Priority: optional
+Maintainer: Ballpaper maintainers <weegulus@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), g++ (>= 14), meson (>= 1.1), ninja-build, pkg-config, python3, libwayland-dev, wayland-protocols (>= 1.31), libegl-dev, libgles-dev, libfreetype-dev, libfontconfig-dev, libcairo2-dev, libpango1.0-dev, libharfbuzz-dev, libxkbcommon-dev, libglib2.0-dev, nlohmann-json3-dev, libwebp-dev, libcurl4-openssl-dev, libstb-dev
+Standards-Version: 4.7.0
+Homepage: https://ballpaper.dev
+Rules-Requires-Root: no
+
+Package: ballpaper
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: ffmpeg, wl-clipboard, xdg-utils, fonts-dejavu-core
+Suggests: mpvpaper, hellwal
+Description: Native Wayland wallpaper browser and engine
+ Browse eight wallpaper layouts, apply images and transitions, and follow
+ Noctalia colours. Video wallpapers require mpvpaper and FFmpeg;
+ palette generation requires Hellwal. An existing Wayland session with
+ layer-shell support is required.

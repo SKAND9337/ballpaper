@@ -4,6 +4,10 @@ add_project_arguments('-Wno-missing-field-initializers', language: 'cpp')
 add_project_arguments('-DBALLPAPER_INSTALL_ASSETS="' + (get_option('prefix') / get_option('datadir') / 'ballpaper/assets') + '"', language: 'cpp')
 add_project_arguments('-DBALLPAPER_INSTALL_TRANSITIONS="' + (get_option('prefix') / get_option('datadir') / 'ballpaper/transitions') + '"', language: 'cpp')
 
+noctalia_ui_stb_includes = []
+if not meson.get_compiler('c').has_header('stb/stb_image_resize2.h')
+  noctalia_ui_stb_includes = [include_directories('vendor/compat')]
+endif
 subdir('vendor/noctalia-ui')
 scanner = find_program('wayland-scanner')
 layer_xml = files('data/wlr-layer-shell-unstable-v1.xml')
@@ -14,8 +18,11 @@ layer_c = custom_target('layer-shell-code', input: layer_xml,
   output: 'wlr-layer-shell-protocol.c', depends: layer_h,
   command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
-protocols = dependency('wayland-protocols', version: '>=1.47')
+protocols = dependency('wayland-protocols', version: '>=1.31')
 blur_xml = protocols.get_variable(pkgconfig: 'pkgdatadir') / 'staging/ext-background-effect/ext-background-effect-v1.xml'
+if not import('fs').is_file(blur_xml)
+  blur_xml = files('data/ext-background-effect-v1.xml')
+endif
 blur_h = custom_target('background-effect-header', input: blur_xml, output: 'ext-background-effect-client.h',
   command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
 blur_c = custom_target('background-effect-code', input: blur_xml, output: 'ext-background-effect-code.c', depends: blur_h,
@@ -91,6 +98,7 @@ install_subdir('vendor/noctalia-ui/assets', install_dir: get_option('datadir') /
 install_data('README.md', 'THIRD_PARTY.md', install_dir: get_option('datadir') / 'doc/ballpaper')
 install_data('LICENSE', 'data/wlr-layer-shell-LICENSE', 'data/notaker-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
 install_data('vendor/noctalia-ui/LICENSE', rename: 'noctalia-ui-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
+install_data('vendor/compat/stb-LICENSE', 'data/ext-background-effect-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
 
 install_subdir('data/umbriel', install_dir: get_option('datadir') / 'ballpaper')
 install_subdir('data/transitions', install_dir: get_option('datadir') / 'ballpaper')

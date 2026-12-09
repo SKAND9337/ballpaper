@@ -1,0 +1,28 @@
+# Build the checksum-verified source archive supplied by scripts/ci/native.sh.
+pkgname=ballpaper
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Native Wayland wallpaper browser and engine'
+arch=('x86_64')
+url='https://ballpaper.dev'
+license=('MIT')
+depends=('glibc' 'gcc-libs' 'wayland' 'libglvnd' 'freetype2' 'fontconfig'
+         'cairo' 'pango' 'harfbuzz' 'libxkbcommon' 'glib2' 'libwebp' 'curl')
+makedepends=('meson' 'ninja' 'pkgconf' 'python' 'wayland-protocols' 'nlohmann-json' 'stb')
+optdepends=('ffmpeg: video posters and codec support' 'mpvpaper: video wallpapers'
+            'hellwal: palette generation' 'wl-clipboard: clipboard support'
+            'xdg-utils: open links' 'ttf-dejavu: fallback UI font')
+source=('ballpaper-source.tar.gz')
+sha256sums=('CHECKOUT_SHA256')
+options=('!lto' '!debug')
+
+build() {
+    meson setup ballpaper-checkout build --prefix=/usr --buildtype=release -Db_lto=false
+    meson compile -C build -j "${CI_JOBS:-2}"
+}
+check() {
+    meson test -C build --print-errorlogs
+}
+package() {
+    DESTDIR="$pkgdir" meson install -C build --no-rebuild
+}

@@ -96,7 +96,15 @@ def main():
         check_link(root / "index.html", page["url"])
         if not page["title"] or not page["text"].strip():
             errors.append(f"Empty search entry: {page['url']}")
-    for required in ("CNAME", ".nojekyll", "404.html", "docs/install/index.html"):
+    downloads=root/'downloads/index.html'
+    targets=json.loads(Path(__file__).resolve().parents[1].joinpath('packaging/targets.json').read_text())
+    if downloads in pages:
+        links=pages[downloads].links
+        for target in targets:
+            url=f"https://github.com/weegulus/ballpaper/releases/download/development/{target['asset']}"
+            if url not in links:errors.append(f"Missing direct package download: {target['id']}")
+        if any('/actions/artifacts/' in link for link in links):errors.append('Download page must link directly to packages')
+    for required in ("CNAME", ".nojekyll", "404.html", "docs/install/index.html", "downloads/index.html"):
         if not (root / required).is_file():
             errors.append(f"Missing deployment asset: {required}")
     if (root / "CNAME").read_text().strip() != host:
