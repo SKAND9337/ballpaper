@@ -15,6 +15,8 @@ case "$format" in
         ;;
     arch)
         sed -i 's@usr/share/doc/\*@@g' /etc/pacman.conf
+        # Docker supplies isolation; pacman's nested network namespace is unavailable.
+        sed -i '/^\[options\]/a DisableSandboxNetwork' /etc/pacman.conf
         pacman -Syu --noconfirm
         pacman -U --noconfirm /packages/ballpaper-*.pkg.tar.zst
         pacman -Qkk ballpaper
@@ -33,9 +35,14 @@ test -s /usr/share/ballpaper/transitions/studio/environment.rgba
 test -s /usr/share/licenses/ballpaper/LICENSE
 case "$format" in
     deb) apt-get install -y --no-install-recommends python3 sway grim wtype libgl1-mesa-dri fonts-dejavu-core desktop-file-utils ;;
-    rpm) dnf install -y python3 sway grim wtype mesa-dri-drivers dejavu-sans-fonts desktop-file-utils shadow-utils ;;
+    rpm) dnf install -y --setopt=install_weak_deps=False python3 sway grim wtype mesa-dri-drivers dejavu-sans-fonts desktop-file-utils shadow-utils util-linux ;;
     arch) pacman -S --noconfirm --needed python sway grim wtype mesa ttf-dejavu desktop-file-utils ;;
 esac
+# Arch's Sway carries CAP_SYS_NICE, outside Docker's capability bounding set.
+# The headless compositor needs no elevated capabilities in this disposable container.
+if command -v getcap > /dev/null && [[ -n $(getcap /usr/bin/sway) ]]; then
+    setcap -r /usr/bin/sway
+fi
 desktop-file-validate /usr/share/applications/ballpaper.desktop
 useradd --create-home smoke
 mkdir -p /output/smoke

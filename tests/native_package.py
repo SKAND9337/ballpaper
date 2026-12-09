@@ -11,7 +11,7 @@ output=Path(sys.argv[1])
 env=dict(os.environ,XDG_RUNTIME_DIR=str(RUNTIME),XDG_CONFIG_HOME=str(ARTIFACTS/'config'),
          XDG_STATE_HOME=str(ARTIFACTS/'state'),XDG_CACHE_HOME=str(ARTIFACTS/'cache'),
          BALLPAPER_SOCKET=str(RUNTIME/'ballpaper.sock'),WLR_BACKENDS='headless',WLR_HEADLESS_OUTPUTS='1',
-         WLR_RENDERER='gles2',LIBGL_ALWAYS_SOFTWARE='1')
+         WLR_RENDERER='pixman',LIBGL_ALWAYS_SOFTWARE='1')
 for key in ('WAYLAND_DISPLAY','DISPLAY','DBUS_SESSION_BUS_ADDRESS','BALLPAPER_LIBRARY_ASSETS_DIR','SWAYSOCK'):env.pop(key,None)
 try:
     config=ARTIFACTS/'sway.conf';config.write_text('output HEADLESS-1 mode 1160x760\nseat seat0 fallback true\ndefault_border none\n')

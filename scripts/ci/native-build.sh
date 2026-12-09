@@ -9,7 +9,11 @@ case "$format" in
         apt-get install -y --no-install-recommends build-essential debhelper devscripts python3 ca-certificates
         ;;
     rpm) dnf install -y rpm-build rpmdevtools python3 tar gzip shadow-utils ;;
-    arch) pacman -Syu --noconfirm --needed base-devel python ;;
+    arch)
+        # Docker supplies isolation; pacman's nested network namespace is unavailable.
+        sed -i '/^\[options\]/a DisableSandboxNetwork' /etc/pacman.conf
+        pacman -Syu --noconfirm --needed base-devel python
+        ;;
     *) exit 1 ;;
 esac
 mkdir -p /build /output/packages /output/recipe
