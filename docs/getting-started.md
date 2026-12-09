@@ -51,7 +51,7 @@ or **Colours**. These shortcuts also work:
 | --- | --- | --- |
 | F2 | Layer picker | Layout and per-layout styling |
 | F3 | Appearance | Glass, frosting and app background opacity |
-| F4 | Effects | Image transitions and window reveal timing |
+| F4 | Effects | Browse, import and preview image effects |
 | C | Colours | Hellwal palette generation and editing |
 | W | Wallhaven | Online SFW search and downloads |
 

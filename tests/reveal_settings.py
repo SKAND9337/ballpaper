@@ -5,12 +5,14 @@ from integration import ARTIFACTS,RUNTIME,LIBRARY,BIN,ROOT,png,start,stop,wait_f
 
 env=dict(os.environ,XDG_RUNTIME_DIR=str(RUNTIME),XDG_STATE_HOME=str(ARTIFACTS/'state'),
          XDG_CONFIG_HOME=str(ARTIFACTS/'config'),XDG_CACHE_HOME=str(ARTIFACTS/'cache'),
-         WLR_BACKENDS='headless',WLR_HEADLESS_OUTPUTS='1',WLR_RENDERER='gles2',
+         WLR_BACKENDS='headless',WLR_HEADLESS_OUTPUTS='1',WLR_RENDERER=os.environ.get('BALLPAPER_TEST_RENDERER','gles2'),
          HTTPS_PROXY='http://127.0.0.1:1',https_proxy='http://127.0.0.1:1')
 for key in ('WAYLAND_DISPLAY','DISPLAY','SWAYSOCK','NIRI_SOCKET','UMBRIEL_SOCKET','HYPRLAND_INSTANCE_SIGNATURE'):env.pop(key,None)
 if 'BALLPAPER_TEST_BIN' in os.environ:env.pop('BALLPAPER_LIBRARY_ASSETS_DIR',None)
 settings=ARTIFACTS/'config/ballpaper/transitions.json'
-def keys(*args):sp.run(['wtype','-s','100',*args,'-s','80'],env=env,check=True)
+def keys(*args):
+    sp.run(['wtype','-s','100',*args,'-s','80'],env=env,check=True)
+    time.sleep(.4)
 def saved():return json.loads(settings.read_text())
 def shot(name):sp.run(['grim','-o','HEADLESS-1',str(ARTIFACTS/(name+'.png'))],env=env,check=True)
 try:
@@ -26,7 +28,7 @@ try:
     def click(x,y):
         for command in (f'move {x} {y} 1440 1000','click'):
             pointer.stdin.write(command+'\n');pointer.stdin.flush();assert pointer.stdout.readline().strip()=='ok'
-        time.sleep(.15)
+        time.sleep(.3)
     app=start([str(BIN/'ballpaper'),'--directory',str(LIBRARY)],env,'app')
     time.sleep(.8);shot('library-toolbar')
     click(1330,145);shot('window-reveal')
@@ -51,6 +53,10 @@ try:
     shot('wallhaven-toolbar');click(70,128)
     before=saved();keys('-k','Escape');wait_for(lambda:app.poll() is not None,'App did not close')
     app=start([str(BIN/'ballpaper'),'--directory',str(LIBRARY)],env,'reopened');time.sleep(.7)
+    # Fan survives reopening: advancing once wraps to Slices, rather than Depth.
+    keys('-k','Tab')
+    assert json.loads(settings.with_name('picker.json').read_text())['view']=='slices'
+    keys('-k','8')
     click(1330,145);click(1380,394)
     assert saved()['window_reveal_duration_ms']==before['window_reveal_duration_ms']+100
     click(300,510)
@@ -62,12 +68,12 @@ try:
     click(660,312);assert saved()['window_reveal_start_percent']==75
     keys('-k','Page_Down');shot('window-reveal-compact-scrolled')
     click(660,254);assert saved()['window_reveal_duration_ms']==1000
-    keys('-k','Escape');click(450,145);keys('-k','Page_Down','-k','Page_Down');shot('effects-compact-scrolled')
+    keys('-k','Escape');click(450,145);keys('-k','Page_Down');keys('-k','Page_Down');shot('effects-compact-scrolled')
     # Two columns: index 6 is row 3, now at y=248 after scrolling 280 px.
     click(325,265);assert saved()['effect']=='slat-turn',saved()
     # Global Effects reset must preserve timing moved to Library.
-    keys('-k','F4','-k','Return');click(250,498);keys('-M','ctrl','s','-m','ctrl')
-    assert saved()['effect']=='crossfade'
+    keys('-k','F4','-k','Return');shot('effect-editor-before-reset');click(250,498);keys('-M','ctrl','s','-m','ctrl');shot('effect-editor-after-reset')
+    assert saved()['effect']=='crossfade',saved()
     assert (saved()['window_reveal_start_percent'],saved()['window_reveal_duration_ms'])==(75,1000)
     print(json.dumps({'result':'passed','artifacts':str(ARTIFACTS)},indent=2),flush=True)
 finally:

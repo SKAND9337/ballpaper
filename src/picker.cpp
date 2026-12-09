@@ -156,7 +156,15 @@ public:
     try {
       auto path=layerConfigPath().parent_path()/"picker.json";
       auto value = initialView;
-      if (value.empty()) value = fs::exists(path) ? readState(path).value("view", "wall") : "wall";
+      if (value.empty()) {
+        value="wall";
+        if(fs::exists(path)) {
+          if(fs::file_size(path)>65536)throw std::runtime_error("Picker settings file is too large");
+          std::ifstream input(path);const auto settings=Json::parse(input);
+          if(settings.value("version",1)!=1)throw std::runtime_error("Unsupported picker settings version");
+          value=settings.value("view","wall");
+        }
+      }
       auto it=std::ranges::find(galleryIds,value);
       if(it!=galleryIds.end())gallery.setView(static_cast<GalleryView>(it-galleryIds.begin()));
     } catch(const std::exception& e) { std::cerr<<"ballpaper: "<<e.what()<<'\n'; }
@@ -1790,8 +1798,8 @@ private:
     if (!remote || editingPath) button(w-212,80,88,editingPath?"Cancel":"Folder…",[this]{if(editingPath){editingPath=false;invalidate();}else beginPath();});
     button(w-116,80,86,editingPath?"Open":remote?"Search":"Refresh",[this]{if(editingPath)openFolder();else if(remote)searchRemote();else rescan();});
     button(left,126,140,"View: "+std::string(galleryNames[static_cast<int>(gallery.view)])+" ▾",[this]{viewMenu=!viewMenu;libraryEffects=libraryReveal=false;invalidate();});
-    button(left+148,126,area-290,effectName(savedTransition.effect)+" ▾",[this]{libraryEffects=!libraryEffects;libraryReveal=viewMenu=false;invalidate();},libraryEffects);
-    button(w-164,126,134,"Window reveal ▾",[this]{libraryReveal=!libraryReveal;libraryEffects=viewMenu=false;invalidate();},libraryReveal);
+    button(left+148,126,area-312,effectName(savedTransition.effect)+" ▾",[this]{libraryEffects=!libraryEffects;libraryReveal=viewMenu=false;invalidate();},libraryEffects);
+    button(w-186,126,156,"Window reveal ▾",[this]{libraryReveal=!libraryReveal;libraryEffects=viewMenu=false;invalidate();},libraryReveal);
     button(left,172,area-132,output=="*"?"All displays":output,[this]{nextOutput();});
     button(w-154,172,124,"Fit: "+mode,[this]{nextMode();});
     if(!filtered.empty()) {

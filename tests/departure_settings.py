@@ -8,7 +8,7 @@ from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, ROOT, png, start, stop
 
 env = dict(os.environ, XDG_RUNTIME_DIR=str(RUNTIME), XDG_STATE_HOME=str(ARTIFACTS/'state'),
            XDG_CONFIG_HOME=str(ARTIFACTS/'config'), XDG_CACHE_HOME=str(ARTIFACTS/'cache'),
-           WLR_BACKENDS='headless', WLR_HEADLESS_OUTPUTS='1', WLR_RENDERER='gles2',
+           WLR_BACKENDS='headless', WLR_HEADLESS_OUTPUTS='1', WLR_RENDERER=os.environ.get('BALLPAPER_TEST_RENDERER','gles2'),
            BALLPAPER_SOCKET=str(RUNTIME/'ballpaper.sock'))
 for key in ('WAYLAND_DISPLAY', 'DISPLAY', 'SWAYSOCK', 'NIRI_SOCKET', 'UMBRIEL_SOCKET', 'HYPRLAND_INSTANCE_SIGNATURE'):
     env.pop(key, None)
