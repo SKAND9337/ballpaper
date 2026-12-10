@@ -118,6 +118,10 @@ private:
       const auto id=effectiveBucket(buckets,workspace);
       const auto policy=context+":"+(binding.contains("path")?binding.dump():id);
       const bool changed=slot.policy!=policy;
+      // Let startup/output restoration finish before considering an automatic
+      // assignment. Otherwise it can be replaced with an identical "new" apply
+      // and unnecessarily change the user's current theme.
+      if (!force && slot.current.is_null() && !slot.pending.is_null() && !slot.themeRequest) continue;
       if(!slot.pending.is_null() && !changed)continue;
       const auto seconds=binding.contains("path")?0:buckets["buckets"][id]["interval_seconds"].get<int>();
       const auto saved=state["contexts"].value(context,state["contexts"].value(workspaceKey(workspace),Json::object()));

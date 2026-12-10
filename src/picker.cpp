@@ -16,6 +16,7 @@
 #include "desktop_launcher.h"
 #include "app_palette.h"
 #include "decoder.h"
+#include "image_adjustments.h"
 #include "glass.h"
 #include "compositor_blur.h"
 #include "transition.h"
@@ -297,6 +298,9 @@ private:
   std::string colorMode = "dark", scheme = "comfort", editingRole, hexDraft;
   ThemeSettings themeSettings;
   bool themeTargetsPage = false;
+  bool imageAdjustmentsPage = false, imageOriginal = false;
+  fs::path adjustmentSource;
+  ImageAdjustments imageDraft, imageSaved;
   bool replaceHex = false;
   LayerConfig layerConfig;
   bool layerSettings = false, editingBorder = false;
@@ -431,7 +435,7 @@ private:
     bucketsPage=false;
     layerSettings = editingBorder = false;
     about = false; colors = true; editingSearch = editingPath = false;
-    themeTargetsPage = false;
+    themeTargetsPage = imageAdjustmentsPage = false;
     try { themeSettings = loadThemeSettings(); scheme = themeSettings.style; }
     catch (const std::exception& e) { status = e.what(); }
     if (!paletteDraft) {
@@ -486,11 +490,62 @@ private:
   void persistThemeSettings() {
     try {
       saveThemeSettings(themeSettings);
-      status = themeSettings.followWallpaper && !themeSettings.targets.empty()
+      status = themeSettings.noctaliaSavedPalettes || (themeSettings.followWallpaper && !themeSettings.targets.empty())
         ? "Saved. The next applied wallpaper will update your theme." : "Saved. Automatic theme updates are off.";
     }
     catch (const std::exception& e) { status = e.what(); }
     invalidate();
+  }
+  void openImageAdjustments() {
+    if (busy || filtered.empty() || (colors && imageAdjustmentsPage)) return;
+    const auto item = items[filtered[selected]];
+    if (isVideo(item.path)) { status = "Image adjustments support still images only."; invalidate(); return; }
+    work([this,item] {
+      const auto source = downloadWallhaven(item,&alive);
+      const auto saved = loadImageAdjustments(source);
+      DeferredCall::callLater([this,source,saved] {
+        if (!alive) return;
+        adjustmentSource=source; imageDraft=imageSaved=saved; imageOriginal=false;
+        bucketsPage=layerSettings=about=themeTargetsPage=editingSearch=editingPath=false;
+        colors=imageAdjustmentsPage=true; editingRole.clear(); pageScroll=0; invalidate();
+      });
+      return "Preview changes here. Save keeps adjustments for this image; the original file stays intact.";
+    });
+  }
+  void matchImage(const std::string& colour) {
+    if (busy || adjustmentSource.empty()) return;
+    const auto source=adjustmentSource;
+    work([this,source,colour] {
+      RasterDecoder decoder;
+      const auto original=decoder.loadFile(imageAdjustmentPreview(source,{}),256,false);
+      if (!original) throw std::runtime_error(original.error());
+      const auto matched=matchImageColour(original->rgba,colour);
+      DeferredCall::callLater([this,source,matched] {
+        if (!alive || source!=adjustmentSource) return;
+        imageDraft=matched;imageOriginal=false;invalidate();
+      });
+      return "Matched the dominant colour. Fine-tune the sliders before saving.";
+    });
+  }
+  void saveImage(bool applyNow) {
+    if (busy || adjustmentSource.empty()) return;
+    const auto source=adjustmentSource; const auto settings=imageDraft;
+    const auto target=output,fit=mode;
+    work([this,source,settings,applyNow,target,fit] {
+      saveImageAdjustments(source,settings);
+      DeferredCall::callLater([this,source,settings] {
+        if (!alive) return;
+        imageSaved=settings;
+        runtime.textures.invalidatePath(source.string());
+        std::erase_if(thumbnails,[this,&source](auto& entry) {
+          if (entry.second->request.path!=source.string()) return false;
+          entry.second->subscription.disconnect();runtime.textures.release(entry.second->request);return true;
+        });
+        filter();invalidate();
+      });
+      if (applyNow) applyWallpaper(source.string(),target,fit,alive);
+      return std::string(applyNow ? "Image adjustments saved and wallpaper queued." : "Image adjustments saved. They will be used next time this wallpaper is applied.");
+    });
   }
   void playback(const std::string& property, const Json& value) {
     const auto target = output;
@@ -720,6 +775,7 @@ private:
       else if (layerSettings && !appearanceTab && !effectsTab && !selectorLibrary) selectorLibrary=true;
       else if (layerSettings) layerSettings = false;
       else if (!editingRole.empty()) editingRole.clear();
+      else if (colors && imageAdjustmentsPage) { imageAdjustmentsPage=false;colors=false; }
       else if (colors && themeTargetsPage) themeTargetsPage = false;
       else if (colors) colors = false;
       else if (about) about = false;
@@ -809,6 +865,14 @@ private:
       }
       invalidate(); return;
     }
+    if (colors && imageAdjustmentsPage) {
+      if ((event.modifiers & KeyMod::Ctrl) && (event.sym==XKB_KEY_s || event.sym==XKB_KEY_S)) saveImage(false);
+      else if (event.sym==XKB_KEY_Return) saveImage(true);
+      else if (event.sym==XKB_KEY_o) { imageOriginal=!imageOriginal;invalidate(); }
+      else if (event.sym==XKB_KEY_Page_Down || event.sym==XKB_KEY_Down) scrollBy(160);
+      else if (event.sym==XKB_KEY_Page_Up || event.sym==XKB_KEY_Up) scrollBy(-160);
+      return;
+    }
     if (colors && themeTargetsPage) {
       if (event.sym == XKB_KEY_Return) saveColors(true);
       return;
@@ -876,6 +940,7 @@ private:
     if(selectionMode && event.sym==XKB_KEY_space){markWallpaper();return;}
     if(!remote && (event.modifiers&KeyMod::Ctrl) && event.sym==XKB_KEY_a){if(!selectionMode)toggleSelection();for(auto i:filtered)marked.insert(items[i].path);invalidate();return;}
     if(!remote && event.sym==XKB_KEY_b){openBuckets();return;}
+    if (event.sym == XKB_KEY_i) { openImageAdjustments(); return; }
     if (event.sym == XKB_KEY_c) { theme(); return; }
     if (event.sym == XKB_KEY_w) { query.clear(); searchRemote(); return; }
     if(selectionMode)return;
@@ -898,6 +963,7 @@ private:
     if(layerSettings && editingBorder)return "border-colour";
     if (layerSettings) return appearanceTab ? "appearance" : effectsTab ? (importingEffect ? "import" : effectMenu ? (addingEffects?"add-effects":"effect-list") : "effects") : selectorLibrary?"picker-library":selectorAdvanced?"selector-fine":"selector";
     if (galleryActive() && (libraryEffects || libraryReveal)) return libraryEffects ? "library-effects" : "library-reveal";
+    if (colors && imageAdjustmentsPage) return "image-adjustments";
     if (colors) return themeTargetsPage ? "theme-targets" : "palette";
     return about ? "about" : remote ? "wallhaven" : "library";
   }
@@ -1000,6 +1066,7 @@ private:
       runtime.textures.release(entry.second->request);
       return true;
     });
+    if (colors && imageAdjustmentsPage) runtime.textures.trimUnused(8);
     if(dropdown) {
       auto& menu=*dropdown;
       const float width=std::max(220.F,menu.anchor.w),height=std::min(6,static_cast<int>(menu.options.size()))*40+12;
@@ -1020,7 +1087,7 @@ private:
     }
     window.setSceneRoot(root.get());
   }
-  bool thumbnail(const std::string& path, float x, float y, float width, float height, float radius = 6, int targetSize = 256) {
+  bool thumbnail(const std::string& path, float x, float y, float width, float height, float radius = 6, int targetSize = 256, bool contain = false) {
     const ThumbnailKey key{path, targetSize};
     visibleThumbnails.insert(key);
     if(!thumbnails.contains(key)) {
@@ -1034,7 +1101,7 @@ private:
     const auto& texture=thumbnails.at(key)->texture;
     if (!texture.valid()) return false;
     auto node=std::make_unique<ImageNode>();node->setPosition(x,y);node->setSize(width,height);
-    node->setTextureId(texture.id);node->setTextureSize(texture.width,texture.height);node->setFitMode(ImageFitMode::Cover);node->setRadius(radius);
+    node->setTextureId(texture.id);node->setTextureSize(texture.width,texture.height);node->setFitMode(contain?ImageFitMode::Contain:ImageFitMode::Cover);node->setRadius(radius);
     contentParent().addChild(std::move(node));
     return true;
   }
@@ -1620,7 +1687,11 @@ private:
       const int windows=row.value("window_count",0);
       const auto subtitle=offline?"Saved assignment · workspace unavailable":output+" · "+std::to_string(windows)+(windows==1?" window":" windows")+(!named?" · Unnamed":"");
       text(*root,left+54,y+42,subtitle,12,muted,area-72);
-      if(row.value("active",false) && connected) {
+      if(offline) {
+        iconButton(left+area-124,y+10,108,"trash","Remove",[this,key]{
+          bucketOperation({{"action","unassign"},{"workspace",key}});
+        });
+      } else if(row.value("active",false) && connected) {
         icon(left+area-108,y+16,"circle-check",18,accent);text(*root,left+area-82,y+18,"Current",12,ink,68);
       }
       const auto binding=bucketConfig["workspaces"].value(key,Json::object());
@@ -2022,9 +2093,40 @@ private:
       std::sort(roles.begin(), roles.end(), [](const auto& a, const auto& b) { return a.size() == b.size() ? a < b : a.size() < b.size(); });
     return roles;
   }
+  void renderImageAdjustments(float left, float area, float w, float h) {
+    const float previewHeight=std::clamp(area*.5F,190.F,400.F), controlsY=200+previewHeight;
+    beginScroll(126,h-112,controlsY+430);
+    text(*root,left,134,adjustmentSource.filename().string()+(imageDraft==imageSaved?"":" · Unsaved"),14,ink,area);
+    rect(*root,left,162,area,previewHeight,rgbHex(appColours.palette.container),8);
+    thumbnail(imageAdjustmentPreview(adjustmentSource,imageOriginal?ImageAdjustments{}:imageDraft),
+              left,162,area,previewHeight,8,1024,true);
+    button(left,controlsY,area/2-4,imageOriginal?"Showing original":"Show original",[this]{imageOriginal=!imageOriginal;invalidate();},imageOriginal);
+    button(left+area/2+4,controlsY,area/2-4,"Reset adjustments",[this]{if(!busy){imageDraft={};imageOriginal=false;invalidate();}});
+    const std::array<std::string,4> labels{"Hue","Saturation","Brightness","Contrast"};
+    const std::array<int ImageAdjustments::*,4> fields{&ImageAdjustments::hue,&ImageAdjustments::saturation,&ImageAdjustments::brightness,&ImageAdjustments::contrast};
+    for(std::size_t i=0;i<fields.size();++i) {
+      const auto field=fields[i];const float y=controlsY+56+i*60;
+      text(*root,left,y,labels[i],13,ink,area-90);
+      text(*root,w-110,y,std::to_string(imageDraft.*field)+(i==0?"°":"%"),13,ink,80);
+      slider(left,y+22,area,imageDraft.*field,i==0?-180:0,i==0?180:200,1,[this,field](float value){if(!busy){imageDraft.*field=static_cast<int>(value);imageOriginal=false;}});
+    }
+    text(*root,left,controlsY+302,"Match a theme accent",14,ink,area);
+    const auto& theme=borderTheme();
+    for(int i=0;i<3;++i) {
+      const auto swatch=theme.colours[i];const float width=(area-16)/3;
+      button(left+i*(width+8),controlsY+330,width,swatch.label,[this,swatch]{matchImage(swatch.hex);});
+      rect(*root,left+i*(width+8)+8,controlsY+363,width-16,3,rgbHex(std::stoul(swatch.hex.substr(1),nullptr,16)),1);
+    }
+    paragraph(left,controlsY+382,theme.source,area,11,2);
+    endScroll();
+    text(*root,left,h-96,status,12,muted,area);
+    button(left,h-60,92,"Revert",[this]{if(!busy){imageDraft=imageSaved;imageOriginal=false;invalidate();}});
+    button(w-346,h-60,160,"Save",[this]{saveImage(false);});
+    button(w-174,h-60,144,busy?"Working…":"Save & apply",[this]{saveImage(true);},true);
+  }
   void renderColors(float left, float area, float w, float h) {
     if (themeTargetsPage) {
-      beginScroll(126, h - 112, 414);
+      beginScroll(126, h - 112, 550);
       text(*root, left, 136, "Choose where Ballpaper sends your palette.", 14, muted, area);
       const std::vector<std::pair<std::string, std::string>> targets{{"noctalia", "Noctalia"}, {"hellwal", "Hellwal templates"}};
       for (std::size_t i = 0; i < targets.size(); ++i) {
@@ -2048,7 +2150,12 @@ private:
         themeSettings.style = it == styles.end() || ++it == styles.end() ? styles.front() : *it;
         persistThemeSettings();
       });
-      text(*root, left, 382, "Only applied wallpapers update the theme. Browsing never does.", 12, muted, area);
+      button(left, 378, area, std::string("Saved Noctalia palettes: ") + (themeSettings.noctaliaSavedPalettes ? "On" : "Off"), [this] {
+        if (busy) return;
+        themeSettings.noctaliaSavedPalettes = !themeSettings.noctaliaSavedPalettes; persistThemeSettings();
+      }, themeSettings.noctaliaSavedPalettes);
+      paragraph(left, 426, "Use the palette saved on a Noctalia wallpaper favourite. No saved palette keeps the current colours. Overrides automatic Noctalia export.", area, 12, 3);
+      text(*root, left, 512, "Only applied wallpapers update the theme. Browsing never does.", 12, muted, area);
       endScroll();
       text(*root, left, h - 96, status, 12, muted, area);
 
@@ -2313,7 +2420,7 @@ private:
     navigation(394,"Effects",[this]{openEffects();},layerSettings&&effectsTab);
     navigation(430,"Appearance",[this]{openLayerSettings();appearanceTab=true;invalidate();},layerSettings&&appearanceTab);
     navigation(h-54,"About",[this]{about=true;colors=layerSettings=editingBorder=false;editingRole.clear();invalidate();},about);
-    const std::string title = bucketsPage?(workspacePage?"Workspaces":schedulePage?"Schedule":"Buckets"):galleryActive() ? (remote ? "Wallhaven" : "Library") : colors ? "Colours" : about ? "About Ballpaper" : appearanceTab ? "Appearance" : effectsTab ? "Wallpaper effects" : editingBorder?"Border colour":"Layer picker";
+    const std::string title = bucketsPage?(workspacePage?"Workspaces":schedulePage?"Schedule":"Buckets"):galleryActive() ? (remote ? "Wallhaven" : "Library") : colors ? (imageAdjustmentsPage ? "Image adjustments" : "Colours") : about ? "About Ballpaper" : appearanceTab ? "Appearance" : effectsTab ? "Wallpaper effects" : editingBorder?"Border colour":"Layer picker";
     text(*root,left,27,title,23,ink,area-110);
     button(w-116,22,38,window.fullscreen()?"↙":"↗",[this]{window.toggleFullscreen();});
     button(w-68,22,38,"×",[this]{running=false;});
@@ -2330,9 +2437,10 @@ private:
       finishScene(); return;
     }
     if (colors) {
-      button(left,80,126,"Palette",[this]{themeTargetsPage=false;invalidate();},!themeTargetsPage);
-      button(left+136,80,168,"Theme targets",[this]{themeTargetsPage=true;editingRole.clear();invalidate();},themeTargetsPage);
-      renderColors(left, area, w, h); finishScene(); return;
+      button(left,80,112,"Palette",[this]{theme();},!themeTargetsPage&&!imageAdjustmentsPage);
+      button(left+122,80,156,"Theme targets",[this]{imageAdjustmentsPage=false;themeTargetsPage=true;editingRole.clear();try{themeSettings=loadThemeSettings();}catch(const std::exception& e){status=e.what();}invalidate();},themeTargetsPage);
+      button(left+288,80,std::min(186.F,area-288),"Image",[this]{openImageAdjustments();},imageAdjustmentsPage);
+      if(imageAdjustmentsPage)renderImageAdjustments(left,area,w,h);else renderColors(left, area, w, h); finishScene(); return;
     }
     beginScroll(116,h-40,366);
     text(*root,left,160,"Ballpaper / native Wayland",25,ink,area);

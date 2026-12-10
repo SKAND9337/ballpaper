@@ -92,6 +92,13 @@ to edit it, or use **Remove** and **Add effects** to organise your library.
 Previewing a transition does not apply a wallpaper. Palette generation previews colours;
 **Colours → Theme targets** chooses Noctalia or Hellwal templates, and **Apply
 now** exports the palette. Follow wallpaper changes is also configured there.
+Enable **Saved Noctalia palettes** there to restore the palette saved on each
+Noctalia wallpaper favourite; images without one keep the active palette.
+
+To tune an image itself, select it and open **Colours → Image** (or press **I**).
+Try automatic theme-accent matching, then refine hue, saturation, brightness and
+contrast. **Show original** compares the preview. **Save & apply** keeps the edits
+for that image and selects it as your wallpaper without rewriting the image file.
 
 See the [complete usage guide](../README.md) for individual layout controls,
 keyboard shortcuts, video playback and the command-line interface.

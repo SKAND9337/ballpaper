@@ -1,6 +1,7 @@
 #include "decoder.h"
 #include "process.h"
 #include "online.h"
+#include "image_adjustments.h"
 #include "render/core/image_orientation.h"
 #include "render/core/image_resize.h"
 #include <algorithm>
@@ -98,10 +99,23 @@ RasterDecoder::decode(const std::uint8_t* data, std::size_t size, std::size_t ma
 std::expected<LoadedImageFile, std::string>
 RasterDecoder::loadFile(const std::string& path, int targetSize, bool centerSquareCrop) {
   fs::path source;
-  try { source = path.starts_with("https://") ? wallhavenThumbnail(path, &active) : mediaPoster(path, &active); }
+  ImageAdjustments adjustments;
+  try {
+    if (path.starts_with(imagePreviewPrefix)) {
+      const auto draft = Json::parse(path.substr(imagePreviewPrefix.size()));
+      source = draft.at("source").get<std::string>();
+      adjustments = parseImageAdjustments(draft.at("adjustments"));
+      if (!source.is_absolute() || isVideo(source)) throw std::runtime_error("Image preview requires a local still image");
+    } else {
+      source = path.starts_with("https://") ? wallhavenThumbnail(path, &active) : mediaPoster(path, &active);
+      if (!path.starts_with("https://") && !isVideo(path)) adjustments = loadImageAdjustments(path);
+    }
+  }
   catch (const std::exception& e) { return std::unexpected(e.what()); }
   fs::path thumbnail;
-  try {thumbnail=thumbnailPath(source,targetSize,centerSquareCrop);if(auto image=readThumbnail(thumbnail,targetSize))return std::move(*image);}
+  try {thumbnail=thumbnailPath(source,targetSize,centerSquareCrop);if(auto image=readThumbnail(thumbnail,targetSize)){
+    adjustImagePixels(image->rgba,adjustments);return std::move(*image);
+  }}
   catch(const fs::filesystem_error&) {thumbnail.clear();}
   std::ifstream file(source, std::ios::binary | std::ios::ate);
   if (!file) return std::unexpected("Cannot open image: " + path);
@@ -131,6 +145,7 @@ RasterDecoder::loadFile(const std::string& path, int targetSize, bool centerSqua
     image.width = extent.width; image.height = extent.height;
   }
   try {writeThumbnail(thumbnail,image);}catch(const fs::filesystem_error&) {}
+  adjustImagePixels(image.rgba,adjustments);
   return image;
 }
 }

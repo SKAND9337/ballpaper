@@ -5,7 +5,7 @@ interaction design of **[skwd-wall by liixini](https://github.com/liixini/skwd-w
 Ballpaper targets Umbriel, Niri and Hyprland. It runs inside an existing session;
 there is no compositor fork, Noctalia service or replacement session to launch.
 
-This is a working development preview. The full scope remains in [DESIGN.md](DESIGN.md).
+This is a working development preview.
 
 ## Run
 
@@ -283,6 +283,10 @@ including when a global output gives an unnamed workspace a name. Named assignme
 persist across compositor restarts; unnamed assignments remain valid across daemon
 restarts but do not attach to reused IDs in a new compositor session. Use named
 workspaces for permanent assignments.
+
+Unavailable workspaces with saved assignments remain visible. Click **Remove** on
+one of these cards to delete its saved assignment and remove it from the list.
+Wallpaper files, buckets and current-session workspace assignments stay intact.
 
 The daemon subscribes to Umbriel workspace events and changes each output's wallpaper
 when its active workspace changes. Layer-shell wallpapers are output surfaces, so
@@ -593,6 +597,29 @@ Hellwal before export; Matugen template syntax is not compatible.
 
 ### Noctalia and automatic theme updates
 
+To restore a palette saved on a Noctalia wallpaper favourite, enable **Colours →
+Theme targets → Saved Noctalia palettes**. Selecting that wallpaper in Ballpaper
+then selects its saved built-in, community (for example Jiva), or custom palette,
+including its saved dark/light/auto mode if present. A wallpaper without a saved
+palette keeps the current theme. This option works independently of generated
+theme targets and takes precedence over automatic Noctalia exports; Hellwal can
+still follow wallpaper changes separately. Explicit **Apply now** still exports
+the Ballpaper palette.
+
+```sh
+ballpaperctl colors noctalia-saved on
+# Disable saved-palette following:
+ballpaperctl colors noctalia-saved off
+```
+
+This requires native Noctalia with `config export merged --credentials omit` and
+colour-scheme IPC support. Noctalia merges its configuration fragments and saved
+state; Ballpaper never edits the favourites. Paths match by full path or the same
+file, including symlinks. Portable paths use Ballpaper's environment to expand
+`~`, `$NAME` and `${NAME}`. Wallpaper-generated Noctalia schemes are left untouched
+and reported in `ballpaperctl status`, since they depend on Noctalia owning the
+palette's wallpaper input. Browsing and restarting Ballpaper do not select a theme.
+
 In **Colours → Apply theme**, enable **Noctalia**, then use **Apply now** to export
 the current palette, including edits. Ballpaper writes both dark and light variants
 and terminal colours to `~/.config/noctalia/palettes/ballpaper.json`, then selects
@@ -637,10 +664,31 @@ ballpaperctl colors follow off
 
 `colors apply noctalia` performs a one-time export without changing target/follow
 settings. `colors targets` shows preferences; `colors targets none` disables all
-automatic targets. For compatibility, bare `colors apply` uses Hellwal templates
+automatic generated targets; saved Noctalia following has its own switch. For compatibility, bare `colors apply` uses Hellwal templates
 when no targets are configured. `ballpaperctl status` includes a separate `theme`
 status with background-job activity and errors; theme failures do not undo a
 successful wallpaper change.
+
+### Adjusting an image to your theme
+
+Select a still image and open **Colours → Image**, or press **I** in the library.
+The dedicated image page previews hue, saturation, brightness and contrast edits.
+**Show original** compares against the source; **Reset adjustments** previews a
+neutral edit and **Revert** returns to the saved settings.
+
+**Match a theme accent** shifts the image's dominant hue towards the selected
+primary, secondary or tertiary colour and estimates saturation and brightness.
+It is a starting point you can refine with the sliders. The source theme is shown
+under the buttons: use **Appearance → Colour source → Noctalia** to match the
+connected Noctalia palette, or save a Ballpaper palette in **Colours**. Nearly
+neutral images need manual adjustment because there is no dominant hue to shift.
+
+**Save** stores settings for the image; **Save & apply** also selects it as the
+wallpaper. The original file is never rewritten. Settings live in
+`~/.config/ballpaper/image-adjustments/` and apply to local library previews and
+future wallpaper selections, including rotation and restart restoration. Leaving
+the editor discards unsaved edits. Video adjustment and exporting edited image
+files are not supported. Palette generation still samples the original image.
 
 State lives in `$XDG_STATE_HOME/ballpaper/` (normally `~/.local/state/ballpaper/`).
 `state.json` stores wallpaper assignments; `palette.json` stores both colour modes.

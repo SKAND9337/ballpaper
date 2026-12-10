@@ -34,9 +34,19 @@ if '--image' in sys.argv:
 os.execv({real_hellwal!r}, [{real_hellwal!r}, *sys.argv[1:]])
 ''')
 (helpers/'noctalia').write_text(f'''#!{sys.executable}
-import json, os, pathlib, sys
-assert sys.argv[1:] == ['msg', 'color-scheme-set', 'custom', 'ballpaper'], sys.argv
+import json, os, pathlib, sys, time
 root = pathlib.Path(os.environ['THEME_TEST_ROOT'])
+if sys.argv[1:] == ['config', 'export', 'merged', '--credentials', 'omit']:
+    if (root/'slow-lookup').exists():
+        (root/'lookup-started').touch(); time.sleep(2)
+    if (root/'bad-lookup').exists(): print('[broken'); sys.exit(0)
+    favorites = root/'favorites.toml'
+    print('[wallpaper]\\nfavorite=' + favorites.read_text() if favorites.exists() else '')
+    sys.exit(0)
+if sys.argv[2] == 'theme-mode-set' or (sys.argv[2] == 'color-scheme-set' and sys.argv[3:] != ['custom', 'ballpaper']):
+    with (root/'saved-palettes.log').open('a') as log: log.write(json.dumps(sys.argv[2:]) + '\\n')
+    print('ok'); sys.exit(0)
+assert sys.argv[1:] == ['msg', 'color-scheme-set', 'custom', 'ballpaper'], sys.argv
 if (root/'fail-refresh').exists():
     print('error: test refresh failure'); sys.exit(0)
 palette = json.loads((pathlib.Path(os.environ['NOCTALIA_CONFIG_HOME'])/'noctalia/palettes/ballpaper.json').read_text())
@@ -145,6 +155,38 @@ try:
     ctl('apply', blue); wait_for(lambda: settled(blue) and idle() and 'refresh failed' in ctl('status')['theme']['error'], 'Refresh error not reported')
     (ARTIFACTS/'fail-refresh').unlink()
     ctl('apply', green); wait_for(lambda: settled(green) and idle() and not ctl('status')['theme']['error'], 'Retry failed')
+
+    # Saved palettes take priority over generated Noctalia exports, including misses.
+    ctl('colors', 'noctalia-saved', 'on')
+    favorites = ARTIFACTS/'favorites.toml'
+    favorites.write_text('[{path=' + json.dumps(str(red)) + ", palette_source='community', community_palette='Jiva', theme_mode='dark'}]")
+    saved_log = ARTIFACTS/'saved-palettes.log'
+    def saved_calls():
+        return [json.loads(line) for line in saved_log.read_text().splitlines()] if saved_log.exists() else []
+    count = len(refreshes())
+    ctl('apply', red)
+    wait_for(lambda: settled(red) and idle() and len(saved_calls()) == 2, 'Saved palette was not applied')
+    assert saved_calls() == [['color-scheme-set', 'community', 'Jiva'], ['theme-mode-set', 'dark']]
+    assert len(refreshes()) == count, 'Generated export replaced saved palette'
+    ctl('apply', blue)
+    wait_for(lambda: settled(blue) and idle(), 'Unmatched wallpaper did not settle')
+    assert len(saved_calls()) == 2 and len(refreshes()) == count, 'Unmatched wallpaper changed palette'
+    # No favourites, malformed replies and disabled lookups cannot write a palette.
+    favorites.unlink()
+    ctl('apply', green); wait_for(lambda: settled(green) and idle(), 'Missing favourites did not settle')
+    assert not ctl('status')['theme']['error'] and len(saved_calls()) == 2
+    (ARTIFACTS/'bad-lookup').touch()
+    ctl('apply', red); wait_for(lambda: settled(red) and idle() and ctl('status')['theme']['error'], 'Malformed favourites not reported')
+    (ARTIFACTS/'bad-lookup').unlink()
+    favorites.write_text('[{path=' + json.dumps(str(red)) + ", palette_source='community', community_palette='Jiva'}]")
+    (ARTIFACTS/'slow-lookup').touch()
+    ctl('apply', red); wait_for(lambda: (ARTIFACTS/'lookup-started').exists(), 'Lookup did not start')
+    ctl('colors', 'noctalia-saved', 'off'); ctl('colors', 'follow', 'off')
+    wait_for(idle, 'Disabled lookup did not finish')
+    assert len(saved_calls()) == 2, 'Disabled lookup applied stale palette'
+    (ARTIFACTS/'slow-lookup').unlink()
+    ctl('colors', 'follow', 'on')
+    ctl('apply', green); wait_for(lambda: settled(green) and idle(), 'Restore baseline failed')
 
     # Startup restoration is not a new wallpaper selection.
     count = len(refreshes()); stop(daemon)

@@ -1,4 +1,5 @@
 #include "theme_targets.h"
+#include "noctalia_favorites.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -98,7 +99,8 @@ std::string onColor(const std::string& background, const std::string& low, const
 }
 fs::path themeSettingsPath() { return configDirectory() / "theme.json"; }
 Json themeSettingsJson(const ThemeSettings& settings) {
-  return {{"version", 1}, {"targets", settings.targets}, {"follow_wallpaper", settings.followWallpaper}, {"style", settings.style}};
+  return {{"version", 1}, {"targets", settings.targets}, {"follow_wallpaper", settings.followWallpaper}, {"style", settings.style},
+          {"noctalia_saved_palettes", settings.noctaliaSavedPalettes}};
 }
 ThemeSettings loadThemeSettings() {
   ThemeSettings settings;
@@ -112,6 +114,7 @@ ThemeSettings loadThemeSettings() {
   settings.targets = value.value("targets", settings.targets);
   settings.followWallpaper = value.value("follow_wallpaper", false);
   settings.style = value.value("style", "comfort");
+  settings.noctaliaSavedPalettes = value.value("noctalia_saved_palettes", false);
   validateSettings(settings);
   return settings;
 }
@@ -200,7 +203,7 @@ void ThemeFollower::applied(const fs::path& wallpaper, std::uint64_t requestId) 
   queued.reset(); error.clear();
   try {
     auto settings = loadThemeSettings();
-    if (!settings.followWallpaper || settings.targets.empty()) return;
+    if (!settings.noctaliaSavedPalettes && (!settings.followWallpaper || settings.targets.empty())) return;
     auto alive = std::make_shared<std::atomic_bool>(true);
     queued = Job{wallpaper, std::move(settings), alive}; active = alive;
     wake.notify_one();
@@ -219,24 +222,39 @@ void ThemeFollower::run() {
     lock.unlock();
     std::string failure;
     bool published = false;
-    try {
-      auto palette = generatePalette(job.wallpaper, job.settings.style, job.alive.get());
-      // Re-read before publication: disabling follow or changing targets invalidates in-flight work.
-      if (*job.alive && loadThemeSettings() == job.settings) {
-        // One shared palette for automatic exports, the editor and CLI Apply now.
-        // Previously only the target file changed, so Apply now restored an old palette.
-        std::ifstream saved(palettePath());
-        if (saved) {
-          try { selectPaletteMode(palette, Json::parse(saved).value("mode", "dark")); }
-          catch (const std::exception&) { /* A damaged old palette must not block a fresh generation. */ }
-        }
-        if (*job.alive) {
-          writeState(palettePath(), palette);
-          applyThemeTargets(palette, job.settings.targets, job.alive.get());
+    auto current = [&] { return *job.alive && loadThemeSettings() == job.settings; };
+    if (job.settings.noctaliaSavedPalettes) {
+      try {
+        const auto preset = loadNoctaliaFavorite(job.wallpaper, job.alive.get());
+        if (preset && current()) {
+          applyNoctaliaFavorite(*preset, job.alive.get(), current);
           published = *job.alive;
         }
+      } catch (const std::exception& e) { failure = e.what(); }
+    }
+    auto targets = job.settings.targets;
+    // Saved favourites own Noctalia completely, including when no preset matches.
+    if (job.settings.noctaliaSavedPalettes) std::erase(targets, "noctalia");
+    try {
+      if (job.settings.followWallpaper && !targets.empty() && current()) {
+        auto palette = generatePalette(job.wallpaper, job.settings.style, job.alive.get());
+        // Re-read before publication: disabling follow or changing targets invalidates in-flight work.
+        if (*job.alive && loadThemeSettings() == job.settings) {
+          // One shared palette for automatic exports, the editor and CLI Apply now.
+          // Previously only the target file changed, so Apply now restored an old palette.
+          std::ifstream saved(palettePath());
+          if (saved) {
+            try { selectPaletteMode(palette, Json::parse(saved).value("mode", "dark")); }
+            catch (const std::exception&) { /* A damaged old palette must not block a fresh generation. */ }
+          }
+          if (*job.alive) {
+            writeState(palettePath(), palette);
+            applyThemeTargets(palette, targets, job.alive.get());
+            published = *job.alive;
+          }
+        }
       }
-    } catch (const std::exception& e) { failure = e.what(); }
+    } catch (const std::exception& e) { if (!failure.empty()) failure += "; "; failure += e.what(); }
     lock.lock(); busy = false;
     if (*job.alive) {
       error = failure;

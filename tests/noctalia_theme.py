@@ -98,8 +98,20 @@ try:
     assert 'not found or invalid' not in log and 'failed to parse community palette' not in log
     assert shell.poll() is None
     sp.run(['grim', '-o', 'HEADLESS-1', str(ARTIFACTS/'noctalia-custom.png')], env=env, check=True)
-    print('Passed: real Noctalia accepts both variants, selects ballpaper, refreshes repeated exports and preserves mode')
+    # Read Noctalia's actual merged TOML export and restore favourite settings.
+    assert msg('config-set', 'wallpaper.favorite', '[{path=' + json.dumps(str(path)) + ', palette_source="builtin", builtin_palette="Noctalia", theme_mode="dark"}]') == 'ok'
+    ctl('colors', 'noctalia-saved', 'on')
+    ctl('apply', path)
+    wait_for(lambda: not ctl('status')['theme']['busy'] and msg('color-scheme-get') == 'builtin Noctalia', 'Real saved favourite was not restored')
+    wait_for(lambda: msg('theme-mode-get') == 'dark', 'Saved favourite mode was not restored')
+    assert not ctl('status')['theme']['error']
+    ctl('apply', wallpaper)
+    wait_for(lambda: all(not row['pending'] for row in ctl('status')['outputs']) and not ctl('status')['theme']['busy'], 'Unmatched wallpaper did not settle')
+    assert msg('color-scheme-get') == 'builtin Noctalia', 'Unmatched wallpaper changed active scheme'
+    print('Passed: real Noctalia accepts both variants, selects ballpaper, refreshes repeated exports and preserves mode, and restores saved favourites without changing unmatched wallpapers')
 finally:
+    try: (ARTIFACTS/'final-status.json').write_text(json.dumps(ctl('status'), indent=2))
+    except Exception: pass
     for process in reversed(processes): stop(process)
     for log in logs: log.close()
     print('Artifacts:', ARTIFACTS)

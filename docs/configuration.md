@@ -67,6 +67,20 @@ Apply now reloads it unless you have an explicit preview or unsaved colour edit.
 The automatic style is independent of the preview style. See [automatic theme updates](../README.md#noctalia-and-automatic-theme-updates)
 for commands, multi-display behavior and error reporting.
 
+**Saved Noctalia palettes** on the same page restores the named palette and optional
+theme mode saved on a wallpaper favourite in Noctalia. Without a saved palette the
+active colours remain unchanged. It is off by default and takes precedence over
+automatic Noctalia palette generation, independently of **Follow wallpaper changes**.
+Use `ballpaperctl colors noctalia-saved on|off` to configure it from the CLI.
+Native Noctalia's merged config export and colour-scheme IPC are required;
+wallpaper-generated Noctalia schemes are left unchanged and reported in theme status.
+
+**Colours → Image** stores per-image hue, saturation, brightness and contrast in
+`~/.config/ballpaper/image-adjustments/`. Preview, automatic accent matching, reset
+and original comparison are drafts until **Save** or **Save & apply**. The latter
+also selects the wallpaper. Still-image files remain unchanged. See
+[image adjustments](../README.md#adjusting-an-image-to-your-theme) for details.
+
 ## Migrating from Papers
 
 The old commands `papers`, `papersd` and `papersctl` remain compatibility aliases.
@@ -75,6 +89,10 @@ copied to `ballpaper`, preserving the originals and existing Ballpaper settings.
 Thumbnail caches regenerate. Update compositor rules to match app ID `ballpaper`.
 
 ## Buckets and workspace identity
+
+Workspaces from previous sessions remain listed while they have a saved wallpaper
+assignment. Click **Remove** on an unavailable workspace card to delete its saved
+assignment and remove the card. This keeps your wallpaper files and buckets intact.
 
 Bucket edits save immediately and are picked up by the daemon within a second.
 Intervals are whole seconds, from 1 to 31536000; zero disables rotation. The library
