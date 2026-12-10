@@ -69,10 +69,11 @@ case "$format" in
         chown -R builder:builder /build/arch
         cd /build/arch
         runuser -u builder -- makepkg --printsrcinfo > /output/recipe/SRCINFO
-        mapfile -t dependencies < <(awk '($1 == "depends" || $1 == "makedepends") {print $3}' /output/recipe/SRCINFO)
+        mapfile -t dependencies < <(awk '($1 == "depends" || $1 == "makedepends" || $1 == "checkdepends") {print $3}' /output/recipe/SRCINFO)
         pacman -S --noconfirm --needed "${dependencies[@]}"
         runuser -u builder -- env CI_JOBS="${CI_JOBS:-2}" SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" makepkg --noconfirm
         cp /build/arch/ballpaper-*.pkg.tar.zst /output/packages/
         cp PKGBUILD /output/recipe/
+        cp /build/arch/build/compile_commands.json /output/recipe/
         ;;
 esac

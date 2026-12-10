@@ -36,8 +36,16 @@ test -s /usr/share/licenses/ballpaper/LICENSE
 case "$format" in
     deb) apt-get install -y --no-install-recommends python3 sway grim wtype libgl1-mesa-dri fonts-dejavu-core desktop-file-utils ;;
     rpm) dnf install -y --setopt=install_weak_deps=False python3 sway grim wtype mesa-dri-drivers dejavu-sans-fonts desktop-file-utils shadow-utils util-linux ;;
-    arch) pacman -S --noconfirm --needed python sway grim wtype mesa ttf-dejavu desktop-file-utils ;;
+    arch) pacman -S --noconfirm --needed python sway grim wtype mesa ttf-dejavu desktop-file-utils qemu-user ;;
 esac
+if [[ "$format" == arch ]]; then
+    # Native smoke tests can hide -march=native mistakes when build and test use
+    # the same runner. Nehalem has no AVX/AVX2/AVX-512; fail before publishing.
+    for executable in ballpaper ballpaperd ballpaperctl; do
+        qemu-x86_64 -cpu Nehalem "/usr/bin/$executable" --help > /dev/null
+    done
+    printf '%s\n' 'Installed commands passed on the no-AVX Nehalem CPU model.' > /output/cpu-check.txt
+fi
 # Arch's Sway carries CAP_SYS_NICE, outside Docker's capability bounding set.
 # The headless compositor needs no elevated capabilities in this disposable container.
 if command -v getcap > /dev/null && [[ -n $(getcap /usr/bin/sway) ]]; then

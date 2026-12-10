@@ -88,6 +88,12 @@ assets, and renders a wallpaper plus an app window under headless Sway. Native
 builds require no Nix installation. Helper-dependent video and palette generation
 remain optional in these packages.
 
+Arch and CachyOS downloads explicitly target baseline x86-64 instead of inheriting
+the builder's `-march=native`. Their install check also launches the three public
+commands under QEMU's no-AVX Nehalem CPU model, so a modern CI host cannot hide an
+accidental AVX-512 requirement. Compiler commands and the CPU-check result are
+retained with the package artifacts.
+
 After every CI gate passes, the workflow verifies that all five package artifacts
 match the same source, then publishes the rolling `development` prerelease on
 trusted main. Stable asset names back `/downloads/`; checksums are uploaded last.

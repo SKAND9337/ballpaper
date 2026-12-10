@@ -18,6 +18,10 @@ sha256sums=('CHECKOUT_SHA256')
 options=('!lto' '!debug')
 
 build() {
+    # Downloads must run on the user's CPU, not just the CI runner. CachyOS's
+    # makepkg defaults include -march=native; override it for both languages.
+    export CFLAGS="$CFLAGS -march=x86-64 -mtune=generic"
+    export CXXFLAGS="$CXXFLAGS -march=x86-64 -mtune=generic"
     meson setup ballpaper-checkout build --prefix=/usr --buildtype=release -Db_lto=false
     meson compile -C build -j "${CI_JOBS:-2}"
 }
