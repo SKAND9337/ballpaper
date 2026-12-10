@@ -47,6 +47,12 @@ at 720×540, then captures larger layouts. The other tests and manual compositor
 checks are listed in the
 [complete reference](../README.md#validation-and-remaining-work).
 
+`nix develop --command python3 tests/image_adjustments_ui.py` checks image-preview
+pixels, original comparison, automatic matching, save/reset/revert, desktop
+rendering, reopening and compact controls. `tests/theme_follow.py` covers saved
+Noctalia favourites with an isolated helper; `tests/noctalia_theme.py` also verifies
+the real native Noctalia config export and palette selection when installed.
+
 ## Website and workflow checks
 
 ```sh

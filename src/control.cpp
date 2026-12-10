@@ -14,6 +14,7 @@ int main(int argc, char** argv) {
     "       ballpaperctl pause|resume|mute|unmute [OUTPUT]\n       ballpaperctl volume 0..100 [OUTPUT]\n"
     "       ballpaperctl colors generate FILE [comfort|classic|neon|monochrome] | show | mode dark|light | set ROLE '#RRGGBB' | apply [noctalia|hellwal]\n"
     "       ballpaperctl colors targets [noctalia hellwal|none] | follow on|off | style comfort|classic|neon|monochrome\n"
+    "       ballpaperctl colors noctalia-saved on|off\n"
     "       ballpaperctl appearance source builtin|noctalia | connect-noctalia\n"
     "       ballpaperctl buckets list | directory PATH | create NAME | rename BUCKET NAME | delete BUCKET | activate BUCKET\n"
     "       ballpaperctl buckets add|remove BUCKET FILE... | rotation BUCKET SECONDS [shuffle|name|name-desc|newest|oldest]\n"
@@ -79,7 +80,7 @@ int main(int argc, char** argv) {
     if (command == "colors") {
       if (argc < 3) throw std::runtime_error(help);
       const std::string action = argv[2];
-      if (action == "targets" || action == "follow" || action == "style") {
+      if (action == "targets" || action == "follow" || action == "style" || action == "noctalia-saved") {
         auto settings = loadThemeSettings();
         if (action == "targets" && argc > 3) {
           settings.targets.clear();
@@ -88,6 +89,8 @@ int main(int argc, char** argv) {
               if (std::find(settings.targets.begin(), settings.targets.end(), argv[i]) == settings.targets.end()) settings.targets.emplace_back(argv[i]);
         } else if (action == "follow" && argc == 4 && (std::string(argv[3]) == "on" || std::string(argv[3]) == "off")) {
           settings.followWallpaper = std::string(argv[3]) == "on";
+        } else if (action == "noctalia-saved" && argc == 4 && (std::string(argv[3]) == "on" || std::string(argv[3]) == "off")) {
+          settings.noctaliaSavedPalettes = std::string(argv[3]) == "on";
         } else if (action == "style" && argc == 4) settings.style = argv[3];
         else if (action != "targets" || argc != 3) throw std::runtime_error(help);
         if (argc > 3) saveThemeSettings(settings);

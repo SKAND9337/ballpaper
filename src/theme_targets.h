@@ -10,6 +10,7 @@ struct ThemeSettings {
   std::vector<std::string> targets;
   bool followWallpaper = false;
   std::string style = "comfort";
+  bool noctaliaSavedPalettes = false;
   bool operator==(const ThemeSettings&) const = default;
 };
 fs::path themeSettingsPath();

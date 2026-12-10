@@ -1,6 +1,6 @@
 { lib, stdenv, meson, ninja, pkg-config, wayland-scanner, wayland, wayland-protocols,
   libglvnd, freetype, fontconfig, cairo, pango, harfbuzz, libxkbcommon, glib,
-  nlohmann_json, libwebp, stb, fetchFromGitHub, autoAddDriverRunpath, makeWrapper,
+  nlohmann_json, tomlplusplus, libwebp, stb, fetchFromGitHub, autoAddDriverRunpath, makeWrapper,
   mpvpaper, ffmpeg-headless, hellwal, curl, wl-clipboard, xdg-utils, dbus }:
 stdenv.mkDerivation {
   pname = "ballpaper";
@@ -12,7 +12,7 @@ stdenv.mkDerivation {
   };
   nativeBuildInputs = [ meson ninja pkg-config wayland-scanner autoAddDriverRunpath makeWrapper ];
   buildInputs = [ wayland wayland-protocols libglvnd freetype fontconfig cairo pango
-    harfbuzz libxkbcommon glib nlohmann_json libwebp curl
+    harfbuzz libxkbcommon glib nlohmann_json tomlplusplus libwebp curl
     (stb.overrideAttrs (_: {
       version = "unstable-2025-10-26";
       src = fetchFromGitHub {

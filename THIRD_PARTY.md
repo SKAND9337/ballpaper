@@ -69,6 +69,14 @@ Bundled library assets include the Tabler icon font, with its own notice in
 Wuffs source retains its MIT and Apache-2.0 licence files in `third_party/wuffs/`.
 Generated protocol code retains the notices in the protocol XML inputs.
 
+## TOML configuration
+
+The system-provided **toml++** library (MIT, Mark Gillard and contributors) parses
+native Noctalia's merged configuration export for wallpaper favourites. It is a
+system dependency, not vendored source. The Nix input supplies version 3.4.0;
+native packages use their distribution's `tomlplusplus` development package.
+No Noctalia configuration parser or theme assets are copied into Ballpaper.
+
 ## Glass controls
 
 The initial button treatment and background-opacity interaction were inspired by

@@ -1,4 +1,5 @@
 #include "decoder.h"
+#include "image_adjustments.h"
 #include <cairo.h>
 #include <webp/encode.h>
 #include <iostream>
@@ -12,6 +13,7 @@ int main() {
   try {
     char cache[]="/tmp/ballpaper-thumbnails-test-XXXXXX";check(mkdtemp(cache),"Cannot create cache fixture");
     setenv("XDG_CACHE_HOME",cache,1);
+    setenv("XDG_CONFIG_HOME",cache,1);
     std::vector<std::uint8_t> png;
     auto* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 12, 8);
     auto* context = cairo_create(surface); cairo_set_source_rgb(context, 0.8, 0.2, 0.4); cairo_paint(context);
@@ -40,6 +42,18 @@ int main() {
     for(const auto& entry:std::filesystem::directory_iterator(std::filesystem::path(cache)/"ballpaper/thumbnails"))
       std::ofstream(entry.path())<<"damaged cache";
     warm=decoder.loadFile(path,4,false);check(warm && warm->rgba==small->rgba,"Damaged thumbnail did not regenerate");
+    ballpaper::saveImageAdjustments(path,{120});
+    auto adjusted=decoder.loadFile(path,4,false);
+    auto expected=small->rgba;ballpaper::adjustImagePixels(expected,{120});
+    check(adjusted && adjusted->rgba==expected,"Warm thumbnail ignored saved adjustment");
+    const auto preview=decoder.loadFile(ballpaper::imageAdjustmentPreview(path,{}),4,false);
+    check(preview && preview->rgba==small->rgba,"Original comparison used saved edits");
+    const auto draft=decoder.loadFile(ballpaper::imageAdjustmentPreview(path,{-120}),4,false);
+    expected=small->rgba;ballpaper::adjustImagePixels(expected,{-120});
+    check(draft && draft->rgba==expected,"Draft preview used saved settings");
+    check(ballpaper::loadImageAdjustments(path).hue==120,"Preview saved a draft");
+    ballpaper::saveImageAdjustments(path,{});
+    warm=decoder.loadFile(path,4,false);check(warm && warm->rgba==small->rgba,"Cache compounded edits or reset failed");
     {std::ofstream file(path);file<<"corrupt replacement image";}
     check(!decoder.loadFile(path,4,false),"Changed source reused a stale thumbnail");
     unlink(path);std::filesystem::remove_all(cache);
