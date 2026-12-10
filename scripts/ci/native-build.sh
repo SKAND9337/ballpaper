@@ -74,6 +74,6 @@ case "$format" in
         runuser -u builder -- env CI_JOBS="${CI_JOBS:-2}" SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" makepkg --noconfirm
         cp /build/arch/ballpaper-*.pkg.tar.zst /output/packages/
         cp PKGBUILD /output/recipe/
-        cp /build/arch/build/compile_commands.json /output/recipe/
+        cp /build/arch/src/build/compile_commands.json /output/recipe/
         ;;
 esac
