@@ -90,6 +90,10 @@ Thumbnail caches regenerate. Update compositor rules to match app ID `ballpaper`
 
 ## Buckets and workspace identity
 
+Workspaces from previous sessions remain listed while they have a saved wallpaper
+assignment. Click **Remove** on an unavailable workspace card to delete its saved
+assignment and remove the card. This keeps your wallpaper files and buckets intact.
+
 Bucket edits save immediately and are picked up by the daemon within a second.
 Intervals are whole seconds, from 1 to 31536000; zero disables rotation. The library
 folder recorded when editing buckets supplies the **All wallpapers** catch-all.

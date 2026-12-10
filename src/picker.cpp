@@ -1665,7 +1665,11 @@ private:
       const int windows=row.value("window_count",0);
       const auto subtitle=offline?"Saved assignment · workspace unavailable":output+" · "+std::to_string(windows)+(windows==1?" window":" windows")+(!named?" · Unnamed":"");
       text(*root,left+54,y+42,subtitle,12,muted,area-72);
-      if(row.value("active",false) && connected) {
+      if(offline) {
+        iconButton(left+area-124,y+10,108,"trash","Remove",[this,key]{
+          bucketOperation({{"action","unassign"},{"workspace",key}});
+        });
+      } else if(row.value("active",false) && connected) {
         icon(left+area-108,y+16,"circle-check",18,accent);text(*root,left+area-82,y+18,"Current",12,ink,68);
       }
       const auto binding=bucketConfig["workspaces"].value(key,Json::object());

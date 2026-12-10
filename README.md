@@ -284,6 +284,10 @@ persist across compositor restarts; unnamed assignments remain valid across daem
 restarts but do not attach to reused IDs in a new compositor session. Use named
 workspaces for permanent assignments.
 
+Unavailable workspaces with saved assignments remain visible. Click **Remove** on
+one of these cards to delete its saved assignment and remove it from the list.
+Wallpaper files, buckets and current-session workspace assignments stay intact.
+
 The daemon subscribes to Umbriel workspace events and changes each output's wallpaper
 when its active workspace changes. Layer-shell wallpapers are output surfaces, so
 this does not provide different images simultaneously in workspace-overview cards.
