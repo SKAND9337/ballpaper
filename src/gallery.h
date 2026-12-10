@@ -6,6 +6,7 @@
 #include "render/scene/custom_draw_node.h"
 #include "render/core/async_texture_cache.h"
 #include <map>
+#include <set>
 #include <functional>
 namespace ballpaper {
 class Gallery {
@@ -31,6 +32,8 @@ public:
   std::size_t stopRepeating();
   GalleryView view=GalleryView::Slices;
   bool preview=false;
+  bool selectionMode=false;
+  std::set<std::string> checked;
   bool layer = false;
   float displayAspect = 0;
   std::optional<LayoutStyle> style;

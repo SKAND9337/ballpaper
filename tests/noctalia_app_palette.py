@@ -47,7 +47,7 @@ try:
     msg('bar-hide')
     original_scheme=msg('color-scheme-get')
     settings.parent.mkdir(parents=True)
-    settings.write_text(json.dumps(dict(background_opacity=100,glass_buttons=False,backdrop='none')))
+    settings.write_text(json.dumps(dict(background_opacity=100,glass_buttons=False)))
     app=start([str(BIN/'ballpaper'),'--appearance','--directory',str(LIBRARY)],env,'app');time.sleep(.8)
     # The same source control available by pointer also has a keyboard shortcut.
     keys('c')

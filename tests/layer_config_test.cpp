@@ -29,9 +29,9 @@ int main() {
       "Per-layout controls did not round trip");
     require(profiles.radius==24 && profiles.gap==12 && profiles.layouts[4].cardWidth==32,"Changing one profile altered another");
     require(!profiles.layouts[1].separatePreview,"Existing profiles changed selected card sizing");
-    c.layouts[1].separatePreview=true;c.layouts[1].previewWidth=72;c.layouts[1].previewHeight=84;c.layouts[1].previewAspect="display";
+    c.layouts[1].independentCardSize=true;c.layouts[1].separatePreview=true;c.layouts[1].previewWidth=72;c.layouts[1].previewHeight=84;c.layouts[1].previewAspect="display";
     saveLayerConfig(c);const auto preview=loadLayerConfig().layouts[1];
-    require(preview.separatePreview && preview.previewWidth==72 && preview.previewHeight==84 && preview.previewAspect=="display"
+    require(preview.independentCardSize && preview.separatePreview && preview.previewWidth==72 && preview.previewHeight==84 && preview.previewAspect=="display"
       && preview.cardWidth==64,"Independent preview settings did not round trip");
     c.layouts[1].previewAspect="invalid";bool invalidAspect=false;
     try {saveLayerConfig(c);}catch(...){invalidAspect=true;}

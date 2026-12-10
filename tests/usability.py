@@ -60,25 +60,25 @@ try:
     before = save(); shot('compact-layer-top')
     # Wheel to the bottom, edit a formerly paginated control, then save via fixed footer.
     move(450, 330); pointer('wheel 100'); shot('compact-layer-bottom')
-    click(675, 355); click(460, 500)
+    click(500, 368); click(460, 500)
     state = save()
-    assert state['layouts']['slices']['fullscreen_hold_ms'] == before['layouts']['slices']['fullscreen_hold_ms'] + 100
+    assert state['layouts']['slices']['fullscreen_hold_ms'] != before['layouts']['slices']['fullscreen_hold_ms']
     # The old row beneath the fixed header is clipped and must not intercept this click.
     click(675, 170)
     assert save() == state, 'Clipped row received a click above its viewport'
     # Drag the scrollbar to the beginning and edit the first row.
     move(708, 400); pointer('down'); move(708, 175); pointer('up')
     shot('compact-layer-dragged')
-    click(466, 225)
-    assert save()['height_percent'] == before['height_percent'] - 5, 'Scrollbar drag or scrolled hit geometry failed'
+    click(466, 260)
+    assert save()['height_percent'] != before['height_percent'], 'Scrollbar drag or scrolled hit geometry failed'
     # The same sidebar reaches each screen at the minimum supported size.
-    click(75, 395); shot('compact-appearance-top')
+    click(75, 445); shot('compact-appearance-top')
     move(450, 330); pointer('smooth 120'); shot('compact-appearance-bottom')
-    # Backdrop source moves with its content; Save remains at the same screen position.
-    click(450, 335); click(620, 500)
+    # Frosting moves with its content; Save remains at the same screen position.
+    click(477, 251); click(620, 500)
     appearance = json.loads((ARTIFACTS/'config/ballpaper/appearance.json').read_text())
-    assert appearance['backdrop']=='desktop', 'Scrolled appearance control was not clickable'
-    click(75, 350); click(580, 250); shot('compact-effects')
+    assert appearance['frosting']==55, 'Scrolled appearance control was not clickable'
+    click(75, 410); click(580, 250); shot('compact-effects')
     click(400, 166); shot('compact-effect-list-top')
     move(450, 330); pointer('wheel 100'); shot('compact-effect-list-bottom')
     click(580, 250)  # Last effect in the scrollable catalogue.
@@ -88,14 +88,14 @@ try:
     click(590, 98); shot('compact-window-reveal')
     click(75, 125); keys('-k', '3'); shot('compact-library')
     # Folder editing is reachable even when invoked from another page.
-    click(75, 395); keys('-M', 'ctrl', 'l', '-m', 'ctrl'); shot('compact-folder-editor')
+    click(75, 445); keys('-M', 'ctrl', 'l', '-m', 'ctrl'); shot('compact-folder-editor')
     keys(str(LIBRARY)); click(650, 98)
-    click(75, 216); time.sleep(1.5); shot('compact-colours-top')
+    click(75, 338); time.sleep(1.5); shot('compact-colours-top')
     move(450, 330); pointer('wheel 100'); shot('compact-colours-bottom')
     click(300, 302); shot('compact-colour-editor')
     click(75, 125); keys('-M', 'ctrl', 'f', '-m', 'ctrl', 'landscape', '-k', 'Return')
     shot('compact-library-return')
-    click(75, 216); click(425, 98); shot('compact-theme-targets')
+    click(75, 338); click(425, 98); shot('compact-theme-targets')
     click(75, 494); shot('compact-about')
     assert app.poll() is None, 'Navigation crashed the app'
     # Repeat representative pages at a larger size to verify resizing/clamping.

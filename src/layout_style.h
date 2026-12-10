@@ -23,6 +23,7 @@ struct LayoutStyle {
   std::string borderThemeRole;
   std::string departureEffect="default";
   int departureDuration=2200,fullscreenHold=300;
+  bool independentCardSize=false;
   bool separatePreview=false;
   float previewWidth=52, previewHeight=88;
   std::string previewAspect="free";

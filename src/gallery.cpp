@@ -36,7 +36,7 @@ uniform float secondary_mix;
 uniform vec2 image_size,card_size,canvas_size,origin,pixel_scale,surface_size;
 uniform float opacity,ready,failed,chosen,hovered,video,slope,slice_width;
 uniform int shape;
-uniform float chrome,corner_radius,border_width,unfold;
+uniform float chrome,corner_radius,border_width,unfold,selection_mode,checked;
 uniform vec2 vertical_clip;
 uniform vec2 ring_size;
 uniform vec3 radial_size;
@@ -113,7 +113,7 @@ void main(){
       color=mix(color,vec3(.04,.05,.07),.78);
       color=mix(color,vec3(.94,.94,.92),texture2D(badges,vec2(badge.x/60.0,(badge.y+video*20.0)/40.0)).a);
     }
-    if(chosen>.5){
+    if(chosen>.5 && selection_mode<.5){
       vec2 mark=pixel-vec2(card_size.x*.5,46.0);
       float circle=1.0-smoothstep(8.0,9.0,length(mark));color=mix(color,gold,circle);
       float tick=min(segment(mark,vec2(-4.0,0.0),vec2(-1.0,3.0)),segment(mark,vec2(-1.0,3.0),vec2(4.0,-3.0)));
@@ -124,6 +124,15 @@ void main(){
       float slot=floor(sw.x/16.0);float dot=length(vec2(mod(sw.x,16.0)-8.0,sw.y));
       if(slot>=0.0 && slot<5.0 && dot<6.0)color=mix(vec3(.96),texture2D(image,vec2(.12+slot*.19,.5)).rgb,step(dot,4.7));
     }
+  }
+  if(selection_mode>.5 && chrome>.5){
+    vec2 mark=pixel-vec2(25.0,25.0);
+    float square=1.0-smoothstep(-.5,.5,box(mark,vec2(11.0),3.0));
+    float inset=1.0-smoothstep(-.5,.5,box(mark,vec2(9.0),2.0));
+    color=mix(color,vec3(.94),square);
+    color=mix(color,checked>.5?gold:vec3(.08,.10,.12),inset);
+    float tick=min(segment(mark,vec2(-5.0,0.0),vec2(-1.0,4.0)),segment(mark,vec2(-1.0,4.0),vec2(6.0,-4.0)));
+    if(checked>.5)color=mix(color,vec3(.08,.10,.12),(1.0-smoothstep(.8,1.8,tick))*square);
   }
   if(chrome>.5 && video>.5){
     vec2 q=(uv-.5)*card_size;
@@ -328,6 +337,7 @@ void Gallery::draw(RenderBackend& backend,const CustomDrawContext& c)const{
   glActiveTexture(GL_TEXTURE0);glUniform1i(loc("image"),0);
   glUniform1i(loc("secondary_image"),2);
   glUniform1f(loc("chrome"),!layer);
+  glUniform1f(loc("selection_mode"),selectionMode);
   const auto settings=style?*style:defaultLayoutStyle(view);
   glUniform2f(loc("ring_size"),settings.ringWidth/200,settings.ringHeight/200);
   glUniform1f(loc("border_width"),style?style->borderWidth:0);
@@ -348,6 +358,7 @@ void Gallery::draw(RenderBackend& backend,const CustomDrawContext& c)const{
     glBindTexture(GL_TEXTURE_2D,valid?imageTexture.id.value():0);
     glUniform2f(loc("image_size"),valid?imageTexture.width:1,valid?imageTexture.height:1);
     glUniform1f(loc("unfold"),card.unfold);
+    glUniform1f(loc("checked"),card.index<items.size() && checked.contains(items[card.index].path));
     glUniform1f(loc("corner_radius"),card.radius);glUniform2f(loc("card_size"),card.width,card.height);glUniform1f(loc("ready"),valid);
     glUniform1f(loc("failed"),a && a->failed);glUniform1f(loc("chosen"),card.index==selected);
     glUniform1f(loc("hovered"),hovered && *hovered==card.index);glUniform1f(loc("video"),!particles && card.index<items.size() && isVideo(items[card.index].path));

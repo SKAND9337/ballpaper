@@ -9,6 +9,7 @@ license=('MIT')
 depends=('glibc' 'gcc-libs' 'wayland' 'libglvnd' 'freetype2' 'fontconfig'
          'cairo' 'pango' 'harfbuzz' 'libxkbcommon' 'glib2' 'libwebp' 'curl')
 makedepends=('meson' 'ninja' 'pkgconf' 'python' 'wayland-protocols' 'nlohmann-json' 'stb')
+checkdepends=('dbus')
 optdepends=('ffmpeg: video posters and codec support' 'mpvpaper: video wallpapers'
             'hellwal: palette generation' 'wl-clipboard: clipboard support'
             'xdg-utils: open links' 'ttf-dejavu: fallback UI font')

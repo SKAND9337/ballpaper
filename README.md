@@ -101,7 +101,7 @@ Open **Layer picker** in the app (or press **F2**, or run `ballpaper --settings`
 Choose a layout card, arrange it visually, then **Save** Slices, Depth, Wall, Hex,
 Sandy, Hand, Collection or Fan for
 your usual `ballpaper --layer` hotkey. **1–8** or **G/Tab** switches and remembers the
-layout directly in the layer without applying a wallpaper. `--view` overrides
+layout for the displayed bucket without applying a wallpaper. `--view` overrides
 the saved choice for that invocation. Hover/arrows/wheel browse; click/Enter
 applies and closes; Escape cancels. The layer has no toolbar, badges or labels.
 Only one layer picker opens per session. Running `ballpaper --layer` again while
@@ -122,11 +122,15 @@ Save & try layer remain visible while scrolling. Escape returns to the layout
 library before returning to wallpapers.
 
 Depth, Sandy, Hand and Collection also offer **Selected card (orange)** controls.
-Set **Preview size → Independent** to give the selected wallpaper its own width
-and height while the blue cards keep their usual **Card size**. **Preview aspect**
-can be Free, 16:9 or Monitor; locked proportions fit inside both preview size limits.
+The **Card preview** dropdown offers **Match cards**, **Free size**, and
+**Fixed aspect ratio**. Free size exposes width and height sliders. Fixed aspect
+ratio offers a ratio dropdown and one size slider that scales both dimensions
+together. Ratios include Match display, 16:9, 16:10, 21:9, 4:3, 3:2, 1:1 and 9:16.
+Unselected cards also use one size slider with locked proportions by default;
+choose **Independent width & height** to expose separate dimensions.
 Hand's width runs along its chosen edge. Save the layout to keep these settings.
-Existing profiles use **Same as cards** until independent sizing is enabled.
+Existing profiles retain their saved dimensions. Discrete settings use dropdowns;
+numeric settings use sliders. Dropdowns support arrows, Enter and Escape.
 
 **Border colour → Choose colour…** opens a visual shade/saturation square and
 hue strip. Hex input is optional. Check **Use theme colour** and choose Primary,
@@ -234,6 +238,88 @@ Settings are stored in `$XDG_CONFIG_HOME/ballpaper/layer.json` (normally
 keep their current settings. `--directory` overrides the saved library for that
 invocation. Defaults preserve the original full-height, gapless, straight slices.
 
+### Buckets, workspaces and automatic rotation
+
+Use **Buckets** to organise wallpapers into overlapping groups. Create a bucket,
+then use **Add files…** to open the desktop's native multi-file chooser, or
+**Select from Library** to choose existing wallpapers. Library's **Select** mode
+shows checkboxes on each card, plus **Select all**, **Clear**, and **Add to bucket…**.
+The member list's **Remove** action removes membership only; files stay on disk.
+A wallpaper can belong to any number of buckets. **All wallpapers** always contains
+the supported images and videos in your library folder.
+
+Choose **Use in Library and layer picker** to save the active bucket.
+The library and every layer-picker layout use that bucket. A workspace assignment
+can override the layer picker's bucket on its target display. Empty buckets do not
+fall back to unrelated images: the layer reports that no wallpapers are available,
+and automatic rotation keeps the previous wallpaper with an error in `status`.
+
+Each bucket also has a **Layer picker style** dropdown. Choose a layout or **Use
+default** to follow the Layer picker page. Layout shortcuts inside the picker save
+to the bucket being displayed, including workspace-assigned buckets. Layout sizes
+and appearance remain shared.
+
+The separate **Schedule** page configures each bucket, including All wallpapers.
+Set an interval in seconds, minutes, hours or days; **0** turns it off. Choose shuffle without repeats, name A–Z,
+name Z–A, newest first or oldest first. Date ordering uses file modification time.
+**Pause all**, **Resume all** and **Next now** control the service on all displays;
+the CLI also accepts a single output. Next now resumes rotation on that output.
+Bucket edits save immediately. Enabling a timer or assigning a workspace starts
+`ballpaperd` if necessary, so rotation continues after the app closes.
+
+The separate **Workspaces** page lists Umbriel workspaces live, including unnamed
+workspaces. Each card shows its display, window count and current-workspace status.
+Use its dropdown to choose a bucket or return to the default; **Image…** opens the
+native chooser for a fixed wallpaper. An older wallpaper service gets a separate
+notice with **Restart service**, while your workspaces remain visible.
+Fixed wallpaper assignments do not rotate. Unassigned workspaces use the active
+bucket's timer, while keeping their own last wallpaper and rotation sequence.
+
+Umbriel's global names, including numeric names such as `"1"`, identify named
+workspaces independently of their output. Unnamed workspaces use Umbriel's stable
+`ws-*` ID for the compositor session; their current index/output are used only to
+locate them, never as their saved identity. Assignments follow moves between outputs,
+including when a global output gives an unnamed workspace a name. Named assignments
+persist across compositor restarts; unnamed assignments remain valid across daemon
+restarts but do not attach to reused IDs in a new compositor session. Use named
+workspaces for permanent assignments.
+
+The daemon subscribes to Umbriel workspace events and changes each output's wallpaper
+when its active workspace changes. Layer-shell wallpapers are output surfaces, so
+this does not provide different images simultaneously in workspace-overview cards.
+On workspace arrival, the workspace's saved wallpaper fades into the background
+with a quiet crossfade, without selecting a new wallpaper or covering windows.
+The **Workspace fade** slider controls its duration from instant to five seconds
+(default 300 ms), independently of the compositor animation and scheduled effects.
+The CLI equivalent is `ballpaperctl workspaces transition 750` in milliseconds.
+Timers advance visible workspaces only; returning starts
+a fresh interval. Timed rotation uses the selected effect on the background layer,
+so it never covers application windows. Current selections and timer timestamps
+survive daemon restarts; the in-memory shuffle deck starts a new cycle on restart.
+`ballpaperctl stop` also suspends automation for its output until an explicit apply,
+resume or next request.
+
+```sh
+ballpaperctl buckets directory ~/Pictures/Wallpapers
+ballpaperctl buckets create Nature
+ballpaperctl buckets add Nature ~/Pictures/Wallpapers/forest.jpg ~/Pictures/Wallpapers/lake.png
+ballpaperctl buckets activate Nature
+ballpaperctl buckets rotation Nature 600 shuffle
+ballpaperctl buckets rotation all 3600 newest
+ballpaperctl workspaces
+ballpaperctl workspaces assign-bucket 1 Nature        # global name "1"
+ballpaperctl workspaces assign-image chat ~/Pictures/Wallpapers/lake.png
+ballpaperctl workspaces assign-bucket 2 Nature --output DP-1  # resolve current position to stable identity
+ballpaperctl rotation pause DP-1
+ballpaperctl rotation resume DP-1
+ballpaperctl rotation next DP-1
+```
+
+CLI bucket edits work without the daemon; run `ballpaperd` to apply assignments and
+timers. Position-based CLI selection requires its live Umbriel workspace inventory.
+The app and CLI share `buckets.json`; edits are atomic and locked against concurrent
+writers. Missing files are skipped without erasing their saved memberships.
+
 ### Glass and app transparency
 
 Open **Appearance**, press **F3**, or run `ballpaper --appearance`.
@@ -241,26 +327,16 @@ From the fullscreen slice selector, F3 closes the layer and opens Appearance;
 F2 opens Selector settings. Neither shortcut applies the selected wallpaper. Glass buttons are translucent,
 with rounded rims and crisp text. Switch **Button finish** to **Flat** if preferred.
 
-**App backdrop** chooses the image inside Ballpaper independently of the library:
-
-- **None** draws no image. Background opacity still controls the panel tint.
-- **Desktop wallpaper** follows the wallpaper applied by Ballpaper on the display
-  containing the app, updating while the window stays open. Video wallpapers use
-  a still poster. If no wallpaper is reported, no image is shown; use Custom image
-  for a wallpaper managed by another service.
-- **Custom image** uses its own saved file. Choose **Choose image…**, enter or paste
-  a path, then **Use image**. **Save** keeps the choice; **Revert** restores it.
-  Browsing, applying wallpapers and changing the library do not alter this image.
-
-The old Wallpaper backdrop setting migrates to Desktop wallpaper; the old Desktop
-setting migrates to None. No mode uses the highlighted library thumbnail.
+**Background opacity** controls the panel tint over the desktop. Ballpaper does
+not draw an image behind its controls. Old app backdrop settings are ignored;
+saving appearance removes them while preserving opacity and other settings.
 
 **Colour source → Noctalia** makes Ballpaper follow Noctalia's application palette
 and resolved light/dark mode. Start native Noctalia, select **Noctalia**, then
 **Save**. Selection connects automatically; **Connect / refresh Noctalia** retries
 setup if the shell was unavailable. **Built-in** restores Ballpaper's own colours.
 The source changes surfaces, text, accents, glass/flat controls and theme-linked
-picker borders. Custom border colours and the app backdrop remain independent.
+picker borders. Custom border colours remain independent.
 
 Ballpaper registers `theme.templates.user.ballpaper_ui` through Noctalia's
 `config-set` IPC and requests `templates-apply`. Noctalia renders the active app
@@ -284,7 +360,7 @@ ballpaperctl appearance source builtin
 CLI source changes take effect when the app next opens. Selecting Built-in stops
 following the export; the registered template remains available for reconnecting.
 
-When no backdrop image is drawn, glass requests real desktop blur inside the
+Glass requests real desktop blur inside the
 rounded buttons using `ext-background-effect-v1`. This optional protocol is supported by Umbriel,
 [Niri 26.04+](https://github.com/niri-wm/niri/wiki/Window-Effects), and
 [current Hyprland](https://github.com/hyprwm/Hyprland/blob/main/src/protocols/BackgroundEffect.cpp).
@@ -296,17 +372,10 @@ Appearance reports whether client blur is advertised, which is not a guarantee
 that compositor policy permits it for Ballpaper.
 
 **Frosting** is configurable from 0–100% with a slider, minus/plus, or Up/Down.
-With no app image, zero clears Ballpaper's blur request; nonzero requests blur and
+Zero clears Ballpaper's blur request; nonzero requests blur and
 adjusts the glass veil. The compositor controls the actual blur radius and passes:
-the protocol does not provide a client strength setting. Flat buttons and an app
-backdrop image clear the request too. Umbriel must allow `appearance.blur.client_requests`
+the protocol does not provide a client strength setting. Flat buttons clear the request too. Umbriel must allow `appearance.blur.client_requests`
 and have blur enabled. Requests are updated with the app layout and rounded corners.
-
-With a **Desktop wallpaper** or **Custom image** backdrop, Frosting directly controls
-Ballpaper's blur kernel, and the lens shader bends the image near each button's rim
-on any compositor. Unavailable images fall back to the normal panels with an
-explanation in Appearance. Ballpaper's own shader cannot sample the
-live desktop; native desktop blur and compositor shaders operate below the app.
 
 #### Optional Umbriel desktop distortion
 
@@ -320,13 +389,13 @@ not control this compositor preset. No compositor configuration is changed autom
 
 This is a window-level Umbriel enhancement, not a portable per-button lens API.
 Umbriel clips the preset to non-empty client blur regions when it honors those
-requests. With an empty request (zero frosting, Flat, or Wallpaper), PR #931 can
+requests. With an empty request (zero frosting or Flat), PR #931 can
 apply the preset across the translucent window instead. Remove the preset rule
 or set `backdrop_effect = "off"` to disable that compositor-owned effect. Normal
 client-requested blur needs no custom preset and is the portable default.
 
 Drag **Background opacity**, use minus/plus, or press Left/Right for five-point
-steps. Home/End select 0%/100%; G changes finish, B changes backdrop and C changes
+steps. Home/End select 0%/100%; G changes finish and C changes
 colour source while Appearance is open.
 Changes preview live; **Save** (Ctrl+S) keeps them and **Revert** restores the
 last save. Backgrounds start at 75% opacity. Text, colour swatches and gallery
@@ -659,7 +728,7 @@ own backend startup. The tested package closure contains no GTK or Qt libraries.
 manual checks. Synthetic video tests do not prove codec or hardware-decoder
 coverage.
 
-Wallpaper Engine scenes/properties, Workshop discovery, playlists/schedules,
+Wallpaper Engine scenes/properties, Workshop discovery, calendar-based schedules,
 richer metadata/favourites, colour preset management,
 advanced effects and broader transition support remain work to do. The current
 preview is not full skwd parity. See [scene-renderer evaluation](docs/SCENES.md)

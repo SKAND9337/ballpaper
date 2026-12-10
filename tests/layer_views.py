@@ -63,7 +63,9 @@ try:
     rendered=set()
     for i,view in enumerate(views):
         keys('-k',str(i+1));time.sleep(.5);shot('layer-'+view)
-        assert json.loads(config.read_text())['view']==view,'Layer choice did not persist'
+        bucket_file=config.with_name('buckets.json')
+        chosen=json.loads(bucket_file.read_text())['buckets']['all'].get('picker_view',json.loads(config.read_text())['view']) if bucket_file.exists() else json.loads(config.read_text())['view']
+        assert chosen==view,'Layer choice did not persist for the bucket'
         assert current()==str(baseline),'Browsing applied a wallpaper'
         f=frame();w,h,_=f
         assert f[2][:w*3*int(h*.20)]==desktop[2][:w*3*int(h*.20)],'Chrome/pixels escaped above the band'
@@ -76,7 +78,7 @@ try:
     app=launch('saved-collection');shot('saved-collection');close(app)
     for view in views:
         app=launch('direct-'+view,view)
-        assert json.loads(config.read_text())['view']=='collection','CLI override changed saved layout'
+        assert json.loads(config.with_name('buckets.json').read_text())['buckets']['all']['picker_view']=='collection','CLI override changed saved bucket layout'
         keys('-k','Right');time.sleep(.5)
         keys('-k','Return');wait_for(lambda:app.poll() is not None,'Direct layout apply did not close')
         wait_for(lambda:current()==str(LIBRARY/'01-wallpaper.png'),'Direct layout selected wrong wallpaper')

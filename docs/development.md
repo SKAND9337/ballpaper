@@ -23,7 +23,7 @@ nix build path:.
 nix develop path:.#ci --command bash scripts/ci/integration.sh
 ```
 
-The Nix derivation runs the twelve Meson test suites. Flake checks also verify the
+The Nix derivation runs the Meson test suites. Flake checks also verify the
 installed command wrappers, compatibility aliases, helper and desktop entry.
 The integration runner uses the installed package under a private headless Sway
 session, with synthetic media and isolated configuration. It checks image pixels,
@@ -93,3 +93,40 @@ match the same source, then publishes the rolling `development` prerelease on
 trusted main. Stable asset names back `/downloads/`; checksums are uploaded last.
 Publication is serialized, and older runs cannot overwrite newer snapshots.
 Pull requests build and validate packages but cannot publish them.
+
+## Buckets and Umbriel workspace rotation
+
+```sh
+nix develop --command python3 tests/bucket_ui.py
+nix develop --command python3 tests/controls_ui.py
+nix develop --command python3 tests/background_rotation.py
+nix develop --command python3 tests/workspace_arrival.py --umbriel /path/to/current/umbriel
+nix develop --command python3 tests/bucket_rotation.py --umbriel /path/to/current/umbriel
+```
+
+The UI checks exercise visible multi-selection, overlapping membership, separate
+bucket/workspace/schedule pages, sliders, dropdowns, preview modes and compact
+layouts. The background-rotation pixel test verifies that timed effects animate
+on the desktop while opaque application pixels stay unchanged, and that disabling
+the schedule stops further changes. The workspace-arrival test checks a short,
+uniform background fade with opaque application pixels untouched, even when a long
+slide is configured for wallpaper changes. The native-file-chooser unit test uses an isolated D-Bus portal to check
+file/folder requests, cancellation, errors and shutdown. The Umbriel check owns an isolated two-output compositor;
+it covers catch-all rotation, pause/resume, fixed and bucket assignments, global
+numeric names, stable IDs across output moves, daemon restart, layer filtering,
+empty-bucket recovery and stop semantics. Use a current Umbriel build exposing
+`ws-*` identities and global workspace names. Neither test changes your desktop.
+
+For the older-service regression, run:
+
+```sh
+nix develop --command python3 tests/workspace_ui.py --umbriel /path/to/umbriel --legacy-daemon /path/to/older/ballpaperd
+```
+
+This isolated test covers three unnamed workspaces, socket discovery without
+desktop environment hints, assignments while the service is outdated, and an
+explicit service restart that preserves the current wallpaper and applies saved
+workspace assignments. It also saves the workspace fade through the slider.
+The workspace-arrival pixel test checks the default fade, a custom duration and
+instant mode; the bucket tests cover independent picker styles and workspace
+overrides. Presentation-setting edits must not reset rotation timers.

@@ -76,6 +76,7 @@ def main():
                WLR_BACKENDS='headless', WLR_HEADLESS_OUTPUTS='2', WLR_RENDERER='pixman',
                LIBGL_ALWAYS_SOFTWARE='1', BALLPAPER_SOCKET=str(RUNTIME / 'ballpaper.sock'))
     env.pop('WAYLAND_DISPLAY', None)
+    env.pop('UMBRIEL_SOCKET', None)
     env.pop('DISPLAY', None)
     if 'BALLPAPER_TEST_BIN' in os.environ:
         env.pop('BALLPAPER_LIBRARY_ASSETS_DIR', None)

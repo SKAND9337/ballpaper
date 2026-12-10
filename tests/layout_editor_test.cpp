@@ -30,6 +30,10 @@ int main(){try{
   placeLayout(config,7,PlacementTool::Aim,.5,.6,1920,1080);
   require(std::abs(fanDirectionDegrees(fan)-90)<.001,"Aiming ignored the band's position");
   fan.height=100;fan.position=50;
+  const auto lockedRatio=config.layouts[1].cardHeight/config.layouts[1].cardWidth;
+  placeLayout(config,1,PlacementTool::Cards,.8,.85);
+  require(std::abs(config.layouts[1].cardHeight/config.layouts[1].cardWidth-lockedRatio)<.001,"Locked card sizing changed proportions");
+  config.layouts[1].independentCardSize=true;
   placeLayout(config,1,PlacementTool::Cards,.8,.85);
   require(std::abs(config.layouts[1].cardWidth-60)<.01 && std::abs(config.layouts[1].cardHeight-70)<.01,"Card sizing used wrong space");
   require(config.layouts[2].height==100 && config.layouts[2].position==50,"Editing changed another profile");

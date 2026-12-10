@@ -13,7 +13,7 @@ int main(){
         auto style=defaultLayoutStyle(view);style.edge=edge;style.height=60;
         const auto before=galleryLayout(view,24,12,12,size[0],size[1]*.6F,0,false,&style);
         style.separatePreview=true;style.previewWidth=70;style.previewHeight=80;
-        for(auto aspect:{"free","16:9","display"}) {
+        for(auto aspect:{"free","16:9","16:10","21:9","4:3","3:2","1:1","9:16","display"}) {
           style.previewAspect=aspect;
           const auto cards=galleryLayout(view,24,12,12,size[0],size[1]*.6F,0,false,&style);
           for(const auto& c:cards) {
@@ -25,7 +25,9 @@ int main(){
             const bool side=view==GalleryView::Hand && (style.edge=="left" || style.edge=="right");
             if(style.previewAspect!="free") {
               const float ratio=side?c.height/c.width:c.width/c.height;
-              require(std::abs(ratio-(style.previewAspect=="16:9"?16.F/9:size[0]/size[1]))<.001F,"Selected card ignored its locked aspect or band height");
+              const auto colon=style.previewAspect.find(':');
+              const float expected=colon==std::string::npos?size[0]/size[1]:std::stof(style.previewAspect.substr(0,colon))/std::stof(style.previewAspect.substr(colon+1));
+              require(std::abs(ratio-expected)<.001F,"Selected card ignored its locked aspect or band height");
             }
             auto inside=c.project(.5F,.5F);require(c.hit(inside.x,inside.y).has_value(),"Resized preview is not selectable");
             const auto depart=departingCard(c,view,true,0,size[0],size[1]);

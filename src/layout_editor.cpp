@@ -47,8 +47,14 @@ void placeLayout(LayerConfig& config, int index, PlacementTool tool, float x, fl
     case PlacementTool::Cards:
       // Hand width runs along its selected screen edge.
       if(index==5 && (s.edge=="left" || s.edge=="right"))std::swap(x,localY);
-      s.cardWidth=std::clamp(2*std::abs(x-.5F)*100,10.F,90.F);
-      s.cardHeight=std::clamp(2*std::abs(localY-.5F)*100,10.F,100.F);
+      if(s.independentCardSize) {
+        s.cardWidth=std::clamp(2*std::abs(x-.5F)*100,10.F,90.F);
+        s.cardHeight=std::clamp(2*std::abs(localY-.5F)*100,10.F,100.F);
+      } else {
+        const float ratio=s.cardHeight/s.cardWidth;
+        s.cardWidth=std::clamp(2*std::max(std::abs(x-.5F),std::abs(localY-.5F)/ratio)*100,std::max(10.F,10.F/ratio),std::min(90.F,100.F/ratio));
+        s.cardHeight=std::clamp(s.cardWidth*ratio,10.F,100.F);
+      }
       break;
     case PlacementTool::Ring:
       s.ringWidth=std::clamp(std::abs(x-.5F)*100,10.F,90.F);
@@ -72,7 +78,7 @@ std::string_view placementHelp(int index, PlacementTool tool) {
     case PlacementTool::Aim:return "Click or drag toward the place the fan should face. Use Fan opening to narrow its spread; a full circle has no outside edge.";
     case PlacementTool::Move:return index==7?"Drag the crosshair to place the fan's centre.":"Drag up or down to position the picker. Reduce its height to leave desktop space.";
     case PlacementTool::Height:return "Drag toward the centre for a shorter band; toward the top or bottom for a taller one.";
-    case PlacementTool::Cards:return "Drag away from the centre to make cards wider or taller. The box shows their size.";
+    case PlacementTool::Cards:return "Drag away from the centre to resize cards. Proportions stay locked unless independent sizing is selected.";
     case PlacementTool::Angle:return index==7?"Drag left for a narrow fan; right for a full circle.":"Drag horizontally to change the angle. The layout updates as you move.";
     case PlacementTool::Ring:return "Drag away from the centre to widen or deepen the orbit around the cards.";
   }
@@ -81,11 +87,16 @@ std::string_view placementHelp(int index, PlacementTool tool) {
 std::string_view settingHelp(std::string_view label) {
   if(label=="Band height")return "How much of the display the picker occupies vertically.";
   if(label=="Band position")return "Where the band sits in the space left above and below it.";
-  if(label=="Card width")return "Blue card width; also sizes the orange card unless Preview size is Independent.";
+  if(label=="Card sizing")return "Keep proportions locked, or adjust width and height independently.";
+  if(label=="Card size")return "Relative card size; width and height change together.";
+  if(label=="Card preview")return "Match the other cards, resize freely, or use a fixed aspect ratio.";
+  if(label=="Aspect ratio")return "Keep the selected card in this shape as its size changes.";
+  if(label=="Horizontal position" || label=="Vertical position")return "Position of the fan's focus relative to the picker band.";
+  if(label=="Card width")return "Width of the unselected cards.";
   if(label=="Card height")return "Blue card height within the band; for Hand, distance inward from the edge.";
-  if(label=="Preview size")return "Give the orange selected card its own size. Blue cards keep their Card width and height.";
-  if(label=="Preview width")return "Selected card width limit; for Hand, along its edge. Changing this enables independent sizing.";
-  if(label=="Preview height")return "Selected card height limit within the band. Locked aspects fit inside both size limits.";
+  if(label=="Preview size")return "Relative size of the selected card; its aspect ratio stays locked.";
+  if(label=="Preview width")return "Selected card width; for Hand, along its screen edge.";
+  if(label=="Preview height")return "Selected card height within the picker band.";
   if(label=="Preview aspect")return "Free uses both dimensions; 16:9 or Monitor keeps that shape inside the size limits.";
   if(label=="Ring width" || label=="Ring height")return "Radius of the orbit that carries the cards.";
   if(label=="Columns")return "How many wallpaper tiles fit across each row.";

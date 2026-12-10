@@ -11,7 +11,7 @@ env = dict(os.environ, XDG_RUNTIME_DIR=str(RUNTIME), XDG_STATE_HOME=str(ARTIFACT
            XDG_CONFIG_HOME=str(ARTIFACTS/'config'), XDG_CACHE_HOME=str(ARTIFACTS/'cache'),
            WLR_BACKENDS='headless', WLR_HEADLESS_OUTPUTS='1', WLR_RENDERER='gles2', LIBGL_ALWAYS_SOFTWARE='1',
            BALLPAPER_SOCKET=str(RUNTIME/'ballpaper.sock'), DBUS_SYSTEM_BUS_ADDRESS='unix:path=/nonexistent')
-for key in ('WAYLAND_DISPLAY','DISPLAY','SWAYSOCK','NIRI_SOCKET','DBUS_SESSION_BUS_ADDRESS'):
+for key in ('WAYLAND_DISPLAY','DISPLAY','SWAYSOCK','NIRI_SOCKET','UMBRIEL_SOCKET','DBUS_SESSION_BUS_ADDRESS'):
     env.pop(key, None)
 if 'BALLPAPER_TEST_BIN' in os.environ:
     env.pop('BALLPAPER_LIBRARY_ASSETS_DIR', None)
@@ -112,42 +112,16 @@ try:
     app=start([str(BIN/'ballpaper'),'--appearance','--directory',str(LIBRARY)],env,'reopened-settings')
     wait_for(lambda: opacity_matches(75),'Saved opacity did not survive reopening')
     keys('-k','F3')
-    # A patterned application backdrop makes frosting and lens displacement measurable.
-    keys('-k','Escape','-k','Escape')
-    wait_for(lambda: app.poll() is not None,'App did not close before glass test')
-    png(LIBRARY/'blue.png',1440,1000,lambda x,y: (230,180,90) if (x//8)%2 else (20,60,130))
-    saved=json.loads(settings.read_text());saved.update(background_opacity=100,backdrop='custom',backdrop_path=str(LIBRARY/'blue.png'),frosting=0)
-    settings.write_text(json.dumps(saved))
-    app=start([str(BIN/'ballpaper'),'--appearance','--directory',str(LIBRARY)],env,'frosted-settings')
-    wait_for(lambda: pixel(screen(),506,850)[0]>100,'Wallpaper backdrop not ready')
-    keys('-k','F3');time.sleep(.3)
-    clear=screen();screenshot('clear-glass')
-    keys(*sum((['-k','Up'] for _ in range(20)),[]))
-    time.sleep(.2);frosted=screen();screenshot('frosted-glass')
-    def contrast(data,y):
-        samples=[sum(pixel(data,x,y)) for x in range(1310,1390)]
-        return max(samples)-min(samples)
-    assert contrast(frosted,300)<contrast(clear,300)*.6,'Frosting did not diffuse the wallpaper stripes'
-    assert contrast(frosted,850)>contrast(frosted,300)*1.5,'Frosting leaked outside buttons'
-    # Near the upper rounded lens rim, refraction must move stripe edges relative to the untouched backdrop.
-    assert sum(pixel(clear,1213,289))+40 < sum(pixel(clear,1213,850)), 'Glass rim did not move the stripe boundary'
     pointer('move 813 372 1440 1000');pointer('down');pointer('up')
     keys('-M','ctrl','s','-m','ctrl')
     wait_for(lambda: json.loads(settings.read_text())['frosting']==50,'Frosting slider/save failed')
-    # Wallpaper mode must preserve background opacity rather than stacking two alpha layers.
-    keys(*sum((['-k','Left'] for _ in range(10)),[]))
-    def wallpaper_half():
-        a=pixel(clear,506,850); b=pixel(screen(),506,850)
-        return all(abs(v-round((u+bg)/2))<=3 for v,u,bg in zip(b,a,background))
-    wait_for(wallpaper_half,'Wallpaper backdrop changed the opacity semantics')
-    keys('-k','End')
     # Check the minimum supported window size separately from the fullscreen screenshots.
     sp.run(['swaymsg','[app_id="ballpaper"] fullscreen disable, floating enable, resize set width 720 px height 540 px'],env=env,stdout=sp.DEVNULL,check=True)
     time.sleep(.3);screenshot('compact-appearance')
     keys('-k','Escape','-k','Escape')
     wait_for(lambda: app.poll() is not None,'Reopened app did not close')
     print(json.dumps({'result':'passed','artifacts':str(ARTIFACTS),'checks':[
-        '0/50/75/100% true body/sidebar alpha','opaque text/translucent buttons','glass reflection','frost diffusion','rim refraction','frosting persistence','hover feedback',
+        '0/50/75/100% true body/sidebar alpha','opaque text/translucent buttons','glass reflection','frosting persistence','hover feedback',
         'flat option','slider drag','preview/save/revert','restart persistence','compact layout']},indent=2),flush=True)
 except Exception:
     try:

@@ -53,19 +53,22 @@ or **Colours**. These shortcuts also work:
 | F3 | Appearance | Glass, frosting and app background opacity |
 | F4 | Effects | Browse, import and preview image effects |
 | C | Colours | Hellwal palette generation and editing |
+| B | Buckets | Wallpaper collections and membership |
 | W | Wallhaven | Online SFW search and downloads |
 
 Scroll long pages with the wheel, touchpad, scrollbar or Page Up/Down. The sidebar,
 page tabs and bottom actions stay in place. Use each settings page's **Save**
-control to keep your changes.
+control to keep your changes. Bucket edits save immediately.
 
 **Layer picker** shows a library of layouts. Choose a card, then drag within its
 miniature screen to adjust position, height, size or angle. The remaining settings
 have descriptions; **Fine controls** opens exact numbers when needed.
 Depth, Sandy, Hand and Collection have **Selected card (orange)** controls below
-the departure settings. Choose **Preview size → Independent**, set the preview's
-width and height, and optionally choose **16:9** or **Monitor** proportions.
-The blue cards retain their usual size. Choose **Save** to keep the layout.
+the departure settings. **Card preview** offers **Match cards**, **Free size**, or
+**Fixed aspect ratio**. Free size shows width and height sliders; Fixed aspect ratio
+shows a ratio dropdown and one proportional size slider. Normal cards keep their
+proportions locked unless **Independent width & height** is selected.
+Choose **Save** to keep the layout.
 For Fan, **Place focus** sets the origin and **Aim fan** points it toward any
 spot in the miniature. **Fan opening** independently controls how wide it spreads.
 Border colours have a visual picker. Check **Use theme colour** to select a
@@ -75,8 +78,8 @@ fixed custom colour. Hex input remains optional.
 To match Noctalia, start the shell, open **Appearance**, scroll to **Colour source**,
 choose **Noctalia**, and **Save**. Ballpaper connects automatically and follows its
 application palette and light/dark mode. Use **Connect / refresh Noctalia** if the
-shell was unavailable. **Built-in** restores Ballpaper's original colours. The
-app backdrop is chosen separately, and theme-linked borders follow the saved source.
+shell was unavailable. **Built-in** restores Ballpaper's original colours.
+Theme-linked borders follow the saved source.
 
 **Effects** shows searchable preview cards. Hover to play a preview, select a card
 to edit it, or use **Remove** and **Add effects** to organise your library.
@@ -99,3 +102,20 @@ This clears saved assignments but leaves the service available. Closing the pick
 does not stop wallpapers. Terminating the daemon preserves its saved assignments,
 which it restores next time it starts. Ballpaper does not change login autostart
 configuration or terminate other wallpaper applications.
+
+## Group wallpapers and rotate them
+
+In **Buckets**, create a collection and use **Add files…** to select images in the
+desktop's file chooser. To choose existing library images, use **Select from Library**.
+Library's **Select** mode has visible checkboxes, Select all and Add to bucket controls.
+The same wallpaper can be in several buckets. Activate a bucket to filter Library
+and the layer picker. **All wallpapers** is always available.
+
+Open **Schedule** to set each bucket's interval and shuffle or sorting order.
+Choose seconds, minutes, hours or days. Zero means off. Open **Workspaces** to
+assign a bucket or choose a fixed image for each Umbriel workspace. Assignments
+follow workspace moves between displays. Use named workspaces, including globally
+named numbers, for assignments that persist across compositor restarts.
+
+See the [complete bucket guide](../README.md#buckets-workspaces-and-automatic-rotation)
+for workspace identity, commands and timer details.

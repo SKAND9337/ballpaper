@@ -7,15 +7,16 @@ Prefer the app's settings pages to editing files while it is running.
 
 | Default location | Purpose |
 | --- | --- |
+| `~/.config/ballpaper/buckets.json` | Overlapping buckets, active bucket, rotation intervals/order and workspace assignments |
 | `~/.config/ballpaper/picker.json` | Last main-picker view |
 | `~/.config/ballpaper/layer.json` | Selector layouts and saved library |
-| `~/.config/ballpaper/appearance.json` | App glass, blur, opacity, backdrop and colour source |
+| `~/.config/ballpaper/appearance.json` | App glass, blur, opacity and colour source |
 | `~/.config/ballpaper/noctalia-ui.template.json` | Input template registered with native Noctalia |
 | `~/.config/ballpaper/noctalia-ui.json` | Incoming resolved Noctalia application colours |
 | `~/.config/ballpaper/transitions.json` | Image effects and reveal timing |
 | `~/.config/ballpaper/theme.json` | Enabled theme targets, automatic updates and Hellwal style |
 | `~/.config/noctalia/palettes/ballpaper.json` | Generated Noctalia dark/light and terminal palette |
-| `~/.local/state/ballpaper/state.json` | Wallpaper assignments |
+| `~/.local/state/ballpaper/state.json` | Wallpaper assignments, workspace history and rotation pause state |
 | `~/.local/state/ballpaper/palette.json` | Light and dark colour palettes |
 | `~/.cache/ballpaper/` | Thumbnails and downloaded preview data |
 
@@ -42,7 +43,7 @@ while open. **Connect / refresh Noctalia** retries setup. **Built-in** restores
 Ballpaper's own colours. Noctalia's selected theme is unchanged by connecting.
 Missing or invalid updates retain the last valid palette, with built-in colours
 used until the first valid export. Theme-linked borders also use this source;
-custom border colours and backdrop images are independent.
+custom border colours are independent.
 
 For scripted setup, run `ballpaperctl appearance connect-noctalia`, then
 `ballpaperctl appearance source noctalia` before opening Ballpaper. The connection
@@ -59,8 +60,8 @@ See the [colour commands and template example](../README.md#command-line).
 and runs `noctalia msg color-scheme-set custom ballpaper` to activate and refresh it.
 Its path uses `NOCTALIA_CONFIG_HOME/noctalia` before `XDG_CONFIG_HOME/noctalia`.
 
-**Follow wallpaper changes** is off by default. Once enabled, only successful
-explicit wallpaper applies trigger generation; picker browsing and startup/display
+**Follow wallpaper changes** is off by default. Once enabled, successful
+wallpaper applies, including automatic rotation and workspace changes, trigger generation; picker browsing and startup/display
 restoration do not. Automatic updates also refresh the shared saved palette;
 Apply now reloads it unless you have an explicit preview or unsaved colour edit.
 The automatic style is independent of the preview style. See [automatic theme updates](../README.md#noctalia-and-automatic-theme-updates)
@@ -72,3 +73,33 @@ The old commands `papers`, `papersd` and `papersctl` remain compatibility aliase
 On first use, saved settings and state from the old `papers` directories are
 copied to `ballpaper`, preserving the originals and existing Ballpaper settings.
 Thumbnail caches regenerate. Update compositor rules to match app ID `ballpaper`.
+
+## Buckets and workspace identity
+
+Bucket edits save immediately and are picked up by the daemon within a second.
+Intervals are whole seconds, from 1 to 31536000; zero disables rotation. The library
+folder recorded when editing buckets supplies the **All wallpapers** catch-all.
+`ballpaperctl buckets directory PATH` changes that folder for scripted setup.
+
+Each bucket has a **Layer picker style** dropdown. **Use default** follows the
+layout chosen on the Layer picker page; other choices override it for that bucket.
+The picker uses the current workspace's assigned bucket when available. Switching
+layouts inside the picker also remembers the choice for that bucket. Layout size
+and appearance settings remain shared. `--view` overrides the initial layout for
+one launch. Script with `ballpaperctl buckets picker BUCKET fan` (or `default`).
+
+Named Umbriel assignments use the global workspace name, even when it is numeric.
+Unnamed workspaces use their immutable `ws-*` identity scoped to the compositor
+session; output and index are never the stored identity. Named assignments survive
+a compositor restart; unnamed ones require reassignment in a new session.
+See [buckets and rotation](../README.md#buckets-workspaces-and-automatic-rotation)
+for UI steps, commands, timer behaviour and overview limitations.
+
+Workspace arrivals use a background crossfade to the workspace's saved
+wallpaper. The **Workspace fade** slider on Workspaces saves its duration immediately,
+from instant to 5000 ms (default 300 ms). Script with
+`ballpaperctl workspaces transition 750`. This controls Ballpaper's wallpaper fade,
+not the compositor's workspace animation. Workspace arrivals do not advance the
+rotation sequence. Scheduled changes keep the configured wallpaper effect,
+rendered behind application windows. Workspace
+tracking currently supports Umbriel; rendering uses standard layer-shell surfaces.

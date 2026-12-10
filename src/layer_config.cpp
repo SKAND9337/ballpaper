@@ -26,7 +26,7 @@ void validateLayerConfig(const LayerConfig& c) {
     range(s.height,10,100,"layout height");range(s.position,0,100,"layout position");
     range(s.cardWidth,10,90,"card width");range(s.cardHeight,10,i==7?250:100,"card height");
     range(s.previewWidth,10,90,"preview width");range(s.previewHeight,10,100,"preview height");
-    if(s.previewAspect!="free" && s.previewAspect!="16:9" && s.previewAspect!="display")
+    if(s.previewAspect!="free" && s.previewAspect!="16:9" && s.previewAspect!="16:10" && s.previewAspect!="21:9" && s.previewAspect!="4:3" && s.previewAspect!="3:2" && s.previewAspect!="1:1" && s.previewAspect!="9:16" && s.previewAspect!="display")
       throw std::runtime_error("Unknown preview card aspect ratio");
     range(s.gap,0,160,"layout gap");range(s.angle,0,i==7?360:160,"layout angle");
     range(s.fanX,-100,200,"fan horizontal focus");range(s.fanY,-100,200,"fan vertical focus");
@@ -67,6 +67,7 @@ LayerConfig loadLayerConfig() {
     const auto& j=json["layouts"][key];auto& s=c.layouts[i];
     s.height=j.value("height_percent",s.height);s.position=j.value("position_percent",s.position);
     s.cardWidth=j.value("card_width_percent",s.cardWidth);s.cardHeight=j.value("card_height_percent",s.cardHeight);
+    s.independentCardSize=j.value("independent_card_size",false);
     s.separatePreview=j.value("separate_preview",false);
     s.previewWidth=j.value("preview_width_percent",s.previewWidth);s.previewHeight=j.value("preview_height_percent",s.previewHeight);
     s.previewAspect=j.value("preview_aspect",s.previewAspect);
@@ -94,7 +95,7 @@ void saveLayerConfig(const LayerConfig& c) {
     const auto& s=c.layouts[i];
     layouts[std::string(galleryIds[i])]={{"height_percent",s.height},{"position_percent",s.position},
       {"card_width_percent",s.cardWidth},{"card_height_percent",s.cardHeight},{"gap",s.gap},{"angle",s.angle},
-      {"separate_preview",s.separatePreview},{"preview_width_percent",s.previewWidth},
+      {"independent_card_size",s.independentCardSize},{"separate_preview",s.separatePreview},{"preview_width_percent",s.previewWidth},
       {"preview_height_percent",s.previewHeight},{"preview_aspect",s.previewAspect},
       {"corner_radius",s.radius},{"border_width",s.borderWidth},{"border_color",s.borderColor},
       {"border_theme_role",s.borderThemeRole},

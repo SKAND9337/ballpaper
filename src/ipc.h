@@ -6,6 +6,8 @@
 
 namespace ballpaper {
 Json request(const Json& message);
+// Stop only the current user's Ballpaper peer, retaining its saved state.
+void stopServiceForRestart();
 class Server {
 public:
   explicit Server(std::function<Json(const Json&)> handler);

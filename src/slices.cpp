@@ -1,4 +1,5 @@
 #include "slices.h"
+#include "buckets.h"
 #include "slice_node.h"
 #include "carousel.h"
 #include "gallery.h"
@@ -23,8 +24,8 @@ namespace {
 // Animation never changes selection; only explicit input advances the carousel.
 class Slices {
 public:
-  Slices(std::vector<Item> library, std::string output, LayerConfig config, ApplyWallpaper apply)
-      : items(std::move(library)), target(std::move(output)), config(std::move(config)), applyWallpaper(std::move(apply)),
+  Slices(std::vector<Item> library, std::string output, LayerConfig config, ApplyWallpaper apply, std::string bucket)
+      : items(std::move(library)), target(std::move(output)), bucket(std::move(bucket)), config(std::move(config)), applyWallpaper(std::move(apply)),
         surface(runtime.connection, findOutput(), true) {
     gallery.layer = true;
     gallery.setView(static_cast<GalleryView>(std::ranges::find(galleryIds, this->config.view)-galleryIds.begin()));
@@ -76,7 +77,7 @@ private:
   Timer themeColourTimer;
   std::vector<Item> items;
   std::vector<std::size_t> order;
-  std::string target;
+  std::string target, bucket;
   LayerConfig config;
   ApplyWallpaper applyWallpaper;
   BackgroundSurface surface;
@@ -91,8 +92,8 @@ private:
     gallery.style=config.layouts[static_cast<int>(view)];gallery.setView(view);gallery.setItems(sliceView()?std::vector<Item>{}:items);
     gallery.select(selected,false);
     config.view=std::string(galleryIds[static_cast<int>(view)]);
-    // Preserve the saved library/style when switching a session's layout.
-    try {auto saved=loadLayerConfig();saved.view=config.view;saveLayerConfig(saved);}
+    // Remember this choice for the bucket actually shown, including workspace overrides.
+    try {changeBuckets({{"action","picker"},{"bucket",bucket},{"view",config.view}});}
     catch(const std::exception& e){std::cerr<<"ballpaper: "<<e.what()<<'\n';}
     const auto found=std::find(order.begin(),order.end(),selected);
     selection=found==order.end()?0:found-order.begin();motion={static_cast<double>(selection),0};
@@ -547,11 +548,14 @@ SelectorExit runSlices(const fs::path& directory, const std::string& output, App
     return SelectorExit::Closed;
   }
   auto config = loadLayerConfig();
-  if(!view.empty()){config.view=view;validateLayerConfig(config);}
-  const auto folder = directory.empty() ? (config.directory.empty() ? defaultLibrary() : fs::path(config.directory)) : directory;
-  auto items = scanLibrary(folder);
-  if (items.empty()) throw std::runtime_error("No wallpapers found in " + folder.string());
-  Slices slices(std::move(items), output, std::move(config), std::move(apply));
+  const auto buckets=loadBuckets();
+  const auto folder = !directory.empty()?directory:buckets.contains("directory")?fs::path(buckets["directory"].get<std::string>()):config.directory.empty()?defaultLibrary():fs::path(config.directory);
+  const auto active=layerBucket(buckets,output);
+  config.view=view.empty()?bucketPickerView(buckets,active,config.view):view;
+  validateLayerConfig(config);
+  auto items = bucketItems(buckets,active,folder);
+  if (items.empty()) throw std::runtime_error("No available wallpapers in bucket: " + buckets["buckets"][active]["name"].get<std::string>());
+  Slices slices(std::move(items), output, std::move(config), std::move(apply), active);
   const auto result=slices.run();if(activeView)*activeView=slices.viewId();return result;
 }
 }

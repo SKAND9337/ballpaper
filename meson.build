@@ -29,7 +29,7 @@ blur_c = custom_target('background-effect-code', input: blur_xml, output: 'ext-b
   command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
 common_deps = [dependency('nlohmann_json'), dependency('threads'), dependency('libcurl')]
-common = static_library('ballpaper-common', 'src/model.cpp', 'src/ipc.cpp', 'src/process.cpp', 'src/theme.cpp', 'src/theme_targets.cpp', 'src/app_palette.cpp', 'src/colour_picker.cpp', 'src/layer_config.cpp', 'src/appearance.cpp', 'src/transition_config.cpp', 'src/effect_library.cpp', 'src/online.cpp',
+common = static_library('ballpaper-common', 'src/model.cpp', 'src/ipc.cpp', 'src/process.cpp', 'src/theme.cpp', 'src/theme_targets.cpp', 'src/app_palette.cpp', 'src/colour_picker.cpp', 'src/layer_config.cpp', 'src/appearance.cpp', 'src/buckets.cpp', 'src/workspaces.cpp', 'src/transition_config.cpp', 'src/effect_library.cpp', 'src/online.cpp',
   dependencies: common_deps, include_directories: include_directories('src'))
 common_dep = declare_dependency(link_with: common, dependencies: common_deps,
   include_directories: include_directories('src'))
@@ -68,7 +68,7 @@ native = static_library('ballpaper-native', 'src/runtime.cpp', 'src/decoder.cpp'
 native_dep = declare_dependency(link_with: native,
   dependencies: [noctalia_ui_dep, dependency('libwebp'), common_dep])
 
-executable('ballpaper', ['src/picker.cpp', 'src/layout_editor.cpp', 'src/gallery.cpp', 'src/gallery_layout.cpp', 'src/glass.cpp', 'src/compositor_blur.cpp', blur_h, blur_c, 'src/slices.cpp', 'src/slice_node.cpp', 'src/background.cpp', layer_h, layer_c], dependencies: native_dep, install: true)
+executable('ballpaper', ['src/picker.cpp', 'src/file_chooser.cpp', 'src/layout_editor.cpp', 'src/gallery.cpp', 'src/gallery_layout.cpp', 'src/glass.cpp', 'src/compositor_blur.cpp', blur_h, blur_c, 'src/slices.cpp', 'src/slice_node.cpp', 'src/background.cpp', layer_h, layer_c], dependencies: native_dep, install: true)
 executable('ballpaperd', ['src/daemon.cpp', 'src/background.cpp', 'src/video.cpp', layer_h, layer_c],
   dependencies: native_dep, install: true)
 executable('ballpaperctl', 'src/control.cpp', dependencies: common_dep, install: true)
@@ -109,3 +109,7 @@ install_subdir('data/previews', install_dir: get_option('datadir') / 'ballpaper'
 test('effect-library', executable('effect-library-test', 'tests/effect_library_test.cpp', dependencies: common_dep))
 test('colour-picker', executable('colour-picker-test', 'tests/colour_picker_test.cpp', dependencies: common_dep))
 test('layout-editor', executable('layout-editor-test', 'tests/layout_editor_test.cpp', 'src/layout_editor.cpp', 'src/gallery_layout.cpp', dependencies: native_dep))
+
+test('buckets', executable('buckets-test', 'tests/buckets_test.cpp', dependencies: common_dep))
+test('native-file-chooser', executable('file-chooser-test', 'tests/file_chooser_test.cpp', 'src/file_chooser.cpp',
+  include_directories: include_directories('src'), dependencies: [dependency('gio-2.0'), dependency('threads')]))

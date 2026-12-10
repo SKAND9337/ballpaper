@@ -1,7 +1,7 @@
 { lib, stdenv, meson, ninja, pkg-config, wayland-scanner, wayland, wayland-protocols,
   libglvnd, freetype, fontconfig, cairo, pango, harfbuzz, libxkbcommon, glib,
   nlohmann_json, libwebp, stb, fetchFromGitHub, autoAddDriverRunpath, makeWrapper,
-  mpvpaper, ffmpeg-headless, hellwal, curl, wl-clipboard, xdg-utils }:
+  mpvpaper, ffmpeg-headless, hellwal, curl, wl-clipboard, xdg-utils, dbus }:
 stdenv.mkDerivation {
   pname = "ballpaper";
   version = "0.1.0";
@@ -22,6 +22,7 @@ stdenv.mkDerivation {
       };
     }))
   ];
+  nativeCheckInputs = [ dbus ];
   doCheck = true;
   postFixup = ''
     wrapProgram $out/bin/ballpaper --prefix PATH : ${lib.makeBinPath [ mpvpaper ffmpeg-headless hellwal wl-clipboard xdg-utils ]}

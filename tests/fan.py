@@ -81,8 +81,9 @@ try:
     initial['layouts']['fan']['transition']='instant';config.write_text(json.dumps(initial))
     app=start([str(BIN/'ballpaper'),'--layer','--view','hand','--directory',str(LIBRARY)],env,'layer')
     time.sleep(.6);keys('-k','8');time.sleep(.5)
-    assert json.loads(config.read_text())['view']=='fan'
-    keys('-k','g');assert json.loads(config.read_text())['view']=='slices'
+    assert json.loads(config.with_name('buckets.json').read_text())['buckets']['all']['picker_view']=='fan'
+    keys('-k','g');assert json.loads(config.with_name('buckets.json').read_text())['buckets']['all']['picker_view']=='slices'
+    assert json.loads(config.read_text())['view']=='fan','Layer shortcut changed the global default'
     keys('-k','8','-k','Right');time.sleep(.6)
     pointer=sp.Popen(
         [str(ROOT/'build/pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True)

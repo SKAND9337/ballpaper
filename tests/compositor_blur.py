@@ -19,7 +19,7 @@ env=dict(os.environ,XDG_RUNTIME_DIR=str(RUNTIME),XDG_STATE_HOME=str(ARTIFACTS/'s
 for key in ('WAYLAND_DISPLAY','DISPLAY','SWAYSOCK','NIRI_SOCKET','UMBRIEL_SOCKET','HYPRLAND_INSTANCE_SIGNATURE','DBUS_SESSION_BUS_ADDRESS'):env.pop(key,None)
 if 'BALLPAPER_TEST_BIN' in os.environ:env.pop('BALLPAPER_LIBRARY_ASSETS_DIR',None)
 settings=ARTIFACTS/'config/ballpaper/appearance.json';settings.parent.mkdir(parents=True)
-settings.write_text(json.dumps(dict(background_opacity=0,glass_buttons=True,frosting=50,wallpaper_backdrop=False)))
+settings.write_text(json.dumps(dict(background_opacity=0,glass_buttons=True,frosting=50)))
 def sockets():return {p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()}
 def key(*keys):sp.run(['wtype','-s','100',*keys,'-s','150'],env=env,check=True)
 def screen(name=None):

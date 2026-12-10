@@ -18,10 +18,8 @@ int main() {
       bool rejected = false; try { saveAppearance({opacity, true}); } catch (...) { rejected = true; }
       require(rejected && loadAppearance().opacity == 100, "Invalid opacity replaced valid settings");
     }
-    saveAppearance({75, true, 0, "desktop"});
-    require(loadAppearance() == Appearance{75, true, 0, "desktop"}, "Desktop backdrop settings lost");
-    saveAppearance({75, true, 100, "custom", "/custom image.png"});
-    require(loadAppearance() == Appearance{75, true, 100, "custom", "/custom image.png"}, "Custom backdrop settings lost");
+    saveAppearance({75, true, 100});
+    require(loadAppearance() == Appearance{75, true, 100}, "Frosting settings lost");
     for (const float frost : {-1.0F, 101.0F, std::numeric_limits<float>::quiet_NaN()}) {
       bool rejected = false; try { saveAppearance({75, true, frost}); } catch (...) { rejected = true; }
       require(rejected && loadAppearance().frosting == 100, "Invalid frosting replaced valid settings");
@@ -31,18 +29,19 @@ int main() {
     std::ofstream(appearancePath()) << "{\"background_opacity\":\"50\"}";
     bool rejected = false; try { loadAppearance(); } catch (...) { rejected = true; }
     require(rejected, "Wrong opacity type accepted");
-    std::ofstream(appearancePath()) << "{\"wallpaper_backdrop\":true}";
-    require(loadAppearance().backdrop=="desktop" && loadAppearance().backdropPath.empty(),"Legacy image backdrop did not migrate to desktop source");
-    std::ofstream(appearancePath()) << "{\"wallpaper_backdrop\":false}";
-    require(loadAppearance().backdrop=="none","Legacy transparent panels did not migrate to None");
-    rejected=false;try {saveAppearance({75,true,50,"selected"});}catch(...){rejected=true;}
-    require(rejected,"Arbitrary library selection accepted as a backdrop mode");
-    Json outputs=Json::array({{{"name","DP-1"},{"running",true},{"current",{{"path","/first.png"}}}},
-      {{"name","DP-2"},{"running",true},{"current",{{"path","/second.png"}}},{"pending",{{"path","/loading.png"}}}}});
-    require(desktopBackdropPath(outputs,"DP-2")=="/second.png","Backdrop ignored its display or used a pending wallpaper");
-    require(desktopBackdropPath(outputs,"DP-3").empty() && desktopBackdropPath(outputs,"").empty(),"Unknown display chose an arbitrary wallpaper");
-    outputs[1]["running"]=false;
-    require(desktopBackdropPath(outputs,"DP-2").empty(),"Stopped wallpaper remained as app backdrop");
+    for(const auto* source:{"none","desktop","custom"}) {
+      writeState(appearancePath(),{{"background_opacity",80},{"glass_buttons",false},{"frosting",35},
+        {"backdrop",source},{"backdrop_path","/custom image.png"},{"colour_source","noctalia"},{"wallpaper_backdrop",true}});
+      const Appearance migrated{80,false,35,"noctalia"};
+      require(loadAppearance()==migrated,"Removed backdrop settings changed retained appearance settings");
+      saveAppearance(loadAppearance());
+      require(loadAppearance()==migrated,"Migrated settings did not persist");
+      std::ifstream input(appearancePath());const auto saved=Json::parse(input);
+      require(!saved.contains("backdrop") && !saved.contains("backdrop_path") && !saved.contains("wallpaper_backdrop"),
+        "Save retained obsolete backdrop settings");
+    }
+    std::ofstream(appearancePath()) << R"({"wallpaper_backdrop":true})";
+    require(loadAppearance()==Appearance{},"Legacy backdrop settings changed defaults");
     std::cout << "Appearance persistence and opacity validation passed\n";
   } catch (const std::exception& e) { std::cerr << e.what() << '\n'; result = 1; }
   fs::remove_all(path); return result;

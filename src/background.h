@@ -28,11 +28,12 @@ private:
   bool foreground;
   zwlr_layer_surface_v1* layer = nullptr;
 };
+enum class WallpaperPresentation { Immediate, WorkspaceArrival, Background, Foreground };
 class Background {
 public:
   Background(Runtime& runtime, wl_output* output);
   ~Background();
-  void apply(const std::string& path, const std::string& mode, std::function<void(bool)> completion, const std::string& picker = {}, bool present = true);
+  void apply(const std::string& path, const std::string& mode, std::function<void(bool)> completion, const std::string& picker = {}, WallpaperPresentation presentation = WallpaperPresentation::Foreground, int workspaceDuration = 300);
   void cancelPending();
   bool running() const { return surface.isRunning(); }
 private:

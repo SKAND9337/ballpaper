@@ -105,6 +105,21 @@ Json readState(const fs::path& path) {
             || entry["volume"].get<int>() < 0 || entry["volume"].get<int>() > 100)))
       throw std::runtime_error("Invalid playback settings in state file");
   }
+  if(state.contains("contexts")) {
+    if(!state["contexts"].is_object())throw std::runtime_error("Invalid saved workspace history");
+    for(const auto& [key,entry]:state["contexts"].items()) {
+      if(!entry.is_object() || !entry.contains("bucket") || !entry["bucket"].is_string()
+          || !entry.contains("changed_at") || !entry["changed_at"].is_number_integer() || entry["changed_at"].get<long long>()<0
+          || !entry.contains("assignment") || !entry["assignment"].is_object())throw std::runtime_error("Invalid saved workspace history");
+      const auto& assignment=entry["assignment"];
+      if(!assignment.contains("path") || !assignment["path"].is_string() || !assignment.contains("mode")
+          || !assignment["mode"].is_string() || !validMode(assignment["mode"].get<std::string>()))throw std::runtime_error("Invalid saved workspace wallpaper");
+    }
+  }
+  for(const auto* field:{"stopped","rotation_paused"})if(state.contains(field)) {
+    if(!state[field].is_object())throw std::runtime_error("Invalid rotation pause state");
+    for(const auto& value:state[field])if(!value.is_boolean())throw std::runtime_error("Invalid rotation pause state");
+  }
   return state;
 }
 void writeState(const fs::path& path, const Json& state) {

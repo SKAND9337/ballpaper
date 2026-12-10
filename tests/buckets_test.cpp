@@ -1,0 +1,71 @@
+#include "buckets.h"
+#include <fstream>
+#include <iostream>
+#include <set>
+using namespace ballpaper;
+void require(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
+int main() {
+  auto temp=(fs::temp_directory_path()/"ballpaper-buckets-XXXXXX").string();if(!mkdtemp(temp.data()))return 1;
+  setenv("XDG_CONFIG_HOME",temp.c_str(),1);int result=0;
+  try {
+    const fs::path a=fs::path(temp)/"a.png",b=fs::path(temp)/"b.png",c=fs::path(temp)/"c.png";
+    for(const auto& path:{a,b,c})std::ofstream(path)<<"test";
+    require(loadBuckets()==defaultBuckets(),"Missing bucket config did not use catch-all");
+    changeBuckets({{"action","create"},{"name","Nature"}});
+    auto config=changeBuckets({{"action","create"},{"name","Quiet"}});
+    const auto nature=bucketId(config,"Nature"),quiet=bucketId(config,"quiet");
+    changeBuckets({{"action","add"},{"bucket",nature},{"paths",{a.string(),b.string(),a.string()}}});
+    config=changeBuckets({{"action","add"},{"bucket",quiet},{"paths",{a.string(),c.string()}}});
+    require(config["buckets"][nature]["members"].size()==2,"Duplicate membership accepted");
+    require(bucketItems(config,quiet,temp).size()==2,"Overlapping membership lost");
+    config=changeBuckets({{"action","remove"},{"bucket",nature},{"paths",{a.string()}}});
+    require(bucketItems(config,nature,temp).size()==1 && bucketItems(config,quiet,temp).size()==2 && fs::exists(a),"Removing membership altered another bucket or file");
+    const auto key=workspaceKey({{"named",true},{"name","work"},{"output","DP-1"},{"index",2}});
+    require(key==workspaceKey({{"named",true},{"name","work"},{"output","DP-2"},{"index",1}}),"Named workspace identity changed on move");
+    const auto anonymous=workspaceKey({{"named",false},{"id","ws-4"},{"session","test-session"},{"output","DP-1"},{"index",2}});
+    require(anonymous==workspaceKey({{"named",false},{"id","ws-4"},{"session","test-session"},{"output","DP-2"},{"index",1}}),"Anonymous workspace assignment followed output/index instead of stable ID");
+    require(anonymous!=workspaceKey({{"named",false},{"id","ws-4"},{"session","new-session"},{"output","DP-1"},{"index",2}}),"A reused ID inherited another compositor session's assignment");
+    require(workspaceKey({{"named",false},{"output",nullptr},{"index",nullptr}}).empty(),"Detached unnamed workspace gained a selector");
+    config=changeBuckets({{"action","assign"},{"workspace",key},{"bucket",quiet}});
+    require(effectiveBucket(config,{{"named",true},{"name","work"}})==quiet,"Workspace bucket ignored");
+    changeBuckets({{"action","activate"},{"bucket",quiet}});
+    config=changeBuckets({{"action","rotation"},{"bucket",quiet},{"seconds",3600},{"order","name-desc"}});
+    const auto descending=bucketItems(config,quiet,temp);require(descending.front().path==c.string(),"Reverse name order ignored");
+    fs::remove(c);require(bucketItems(config,quiet,temp).size()==1,"Missing file remained playable");
+    require(bucketPickerView(config,nature,"depth")=="depth","Legacy bucket did not inherit global style");
+    changeBuckets({{"action","picker"},{"bucket",nature},{"view","fan"}});
+    changeBuckets({{"action","picker"},{"bucket",quiet},{"view","wall"}});
+    config=loadBuckets();
+    require(bucketPickerView(config,nature,"depth")=="fan" && bucketPickerView(config,quiet,"depth")=="wall","Bucket picker styles did not persist independently");
+    config=changeBuckets({{"action","picker"},{"bucket",quiet},{"view","default"}});
+    require(bucketPickerView(config,quiet,"hex")=="hex","Default style did not restore inheritance");
+    changeBuckets({{"action","workspace-transition"},{"milliseconds",1250}});
+    require(loadBuckets()["workspace_transition_ms"]==1250,"Workspace duration did not persist");
+    changeBuckets({{"action","workspace-transition"},{"milliseconds",0}});
+    require(loadBuckets()["workspace_transition_ms"]==0,"Instant workspace arrival rejected");
+    const auto before=loadBuckets();
+    for(const auto& op:{Json{{"action","rotation"},{"bucket",quiet},{"seconds",-1}},
+      Json{{"action","rotation"},{"bucket",quiet},{"seconds",1},{"order","bad"}},
+      Json{{"action","picker"},{"bucket",quiet},{"view","bad"}},
+      Json{{"action","workspace-transition"},{"milliseconds",-1}},
+      Json{{"action","workspace-transition"},{"milliseconds",5001}},
+      Json{{"action","workspace-transition"},{"milliseconds",1.5}},
+      Json{{"action","create"},{"name","QUIET"}},Json{{"action","delete"},{"bucket","all"}}}) {
+      bool rejected=false;try{changeBuckets(op);}catch(...){rejected=true;}
+      require(rejected && loadBuckets()==before,"Invalid operation replaced valid configuration");
+    }
+    config=changeBuckets({{"action","delete"},{"bucket",quiet}});
+    require(config["active_bucket"]=="all" && !config["workspaces"].contains(key) && fs::exists(a),"Deleting bucket left dangling references or removed files");
+    RotationSequence shuffle;std::vector<Item> items{{"a","A"},{"b","B"},{"c","C"}};std::string previous;
+    for(int cycle=0;cycle<10;++cycle) {
+      std::set<std::string> seen;
+      for(int i=0;i<3;++i){const auto next=shuffle.next(items,"shuffle",previous);require(next!=previous,"Shuffle repeated adjacent wallpapers");seen.insert(next);previous=next;}
+      require(seen.size()==3,"Shuffle repeated before exhausting the bucket");
+    }
+    RotationSequence ordered;require(ordered.next(items,"name","c")=="a","Ordered rotation did not wrap");
+    require(ordered.next({},"shuffle","").empty(),"Empty bucket selected a wallpaper");
+    require(ordered.next({{"only","Only"}},"shuffle","only")=="only","Single-image bucket failed");
+    std::cout<<"Bucket membership, assignments, persistence and rotation sequences passed\n";
+  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';result=1;}
+  fs::remove_all(temp);return result;
+}

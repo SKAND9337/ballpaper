@@ -1,5 +1,7 @@
 #include "ipc.h"
 #include <cstring>
+#include <signal.h>
+#include <sys/syscall.h>
 #include <fcntl.h>
 #include <stdexcept>
 #include <sys/file.h>
@@ -48,6 +50,26 @@ Json request(const Json& message) {
     if (response.size() > maxMessage) throw std::runtime_error("Control response is too large");
   }
   return Json::parse(response.substr(0, response.find('\n')));
+}
+void stopServiceForRestart() {
+  const auto addr=address(socketPath());
+  const int socketFd=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0);
+  if(socketFd<0)throw std::runtime_error("Cannot contact the wallpaper service");
+  struct Close {int fd;~Close(){close(fd);}} socketGuard{socketFd};
+  if(connect(socketFd,reinterpret_cast<const sockaddr*>(&addr),sizeof(addr))!=0)return;
+  ucred peer{};socklen_t size=sizeof(peer);
+  if(getsockopt(socketFd,SOL_SOCKET,SO_PEERCRED,&peer,&size)!=0 || peer.uid!=geteuid())
+    throw std::runtime_error("Cannot verify the wallpaper service owner");
+  const int pidFd=syscall(SYS_pidfd_open,peer.pid,0);
+  if(pidFd<0)throw std::runtime_error("Cannot open the wallpaper service process");
+  Close processGuard{pidFd};
+  const auto executable=fs::read_symlink("/proc/"+std::to_string(peer.pid)+"/exe").filename().string();
+  if(executable!="ballpaperd" && executable!=".ballpaperd-wrapped" && executable!="papersd")
+    throw std::runtime_error("The socket is not owned by a recognised Ballpaper service");
+  if(syscall(SYS_pidfd_send_signal,pidFd,SIGTERM,nullptr,0)!=0)
+    throw std::runtime_error("Could not stop the wallpaper service");
+  pollfd process{pidFd,POLLIN,0};
+  if(poll(&process,1,5000)<=0)throw std::runtime_error("The wallpaper service has not stopped yet. Try again.");
 }
 Server::Server(std::function<Json(const Json&)> callback) : path(socketPath()), handler(std::move(callback)) {
   const auto addr = address(path);

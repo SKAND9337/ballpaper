@@ -108,7 +108,11 @@ std::vector<GalleryCard> galleryLayout(GalleryView view,std::size_t count,std::s
   const float along=side?height:width,normal=side?width:height;
   float previewWidth=along*settings.previewWidth/100,previewHeight=normal*settings.previewHeight/100;
   if(settings.previewAspect!="free") {
-    float ratio=settings.previewAspect=="16:9"?16.F/9:displayAspect>0?displayAspect:width*settings.height/(100*height);
+    float ratio=displayAspect>0?displayAspect:width*settings.height/(100*height);
+    if(settings.previewAspect!="display") {
+      const auto colon=settings.previewAspect.find(':');
+      if(colon!=std::string::npos)ratio=std::stof(settings.previewAspect.substr(0,colon))/std::stof(settings.previewAspect.substr(colon+1));
+    }
     if(side)ratio=1/ratio;
     // Width and height form a bounding box, so locked ratios also fit short bands.
     previewWidth=std::min(previewWidth,previewHeight*ratio);

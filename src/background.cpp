@@ -139,20 +139,27 @@ void Background::presentTransition() {
   });
   if (!presentation->surface.initialize()) presentation.reset();
 }
-void Background::apply(const std::string& path, const std::string& fit, std::function<void(bool)> completion, const std::string&, bool present) {
+void Background::apply(const std::string& path, const std::string& fit, std::function<void(bool)> completion, const std::string&, WallpaperPresentation mode, int workspaceDuration) {
+  if(mode!=WallpaperPresentation::Foreground){++presentationSerial;presentation.reset();}
   TransitionConfig settings;
   try {
     settings = loadTransitionConfig();
 
   }
   catch (const std::exception& e) { std::cerr << "ballpaper: " << e.what() << "; using default transition\n"; }
+  // Workspace arrivals use their own quiet crossfade, independent of
+  // the configured wallpaper effect used for rotation and explicit selections.
+  if(mode==WallpaperPresentation::WorkspaceArrival) {
+    settings=TransitionConfig{};settings.duration=workspaceDuration;
+    if(!workspaceDuration)settings.effect="instant";
+  }
   // Restoring a saved assignment must not cover the user's windows at startup.
-  if (!present) settings.effect = "instant";
-  player.load(path, fit, settings, 0, [this, present, completion = std::move(completion)](bool success) {
+  if (mode==WallpaperPresentation::Immediate) settings.effect = "instant";
+  player.load(path, fit, settings, 0, [this, mode, completion = std::move(completion)](bool success) {
     if (success) {
-      if (present && player.animating()) presentTransition();
+      if (mode==WallpaperPresentation::Foreground && player.animating()) presentTransition();
       else { ++presentationSerial; presentation.reset(); }
-      if (!present) {
+      if (mode==WallpaperPresentation::Immediate) {
         // A picker owns the foreground animation. Commit the settled desktop
         // before acknowledging it, even when its frame callback is occluded.
         paint(); surface.renderNow();
