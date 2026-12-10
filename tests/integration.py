@@ -78,6 +78,8 @@ def main():
     env.pop('WAYLAND_DISPLAY', None)
     env.pop('UMBRIEL_SOCKET', None)
     env.pop('DISPLAY', None)
+    env.pop('DBUS_SESSION_BUS_ADDRESS', None)
+    env.pop('SWAYSOCK', None)
     if 'BALLPAPER_TEST_BIN' in os.environ:
         env.pop('BALLPAPER_LIBRARY_ASSETS_DIR', None)
     config = ARTIFACTS / 'sway.conf'
@@ -85,8 +87,12 @@ def main():
                       'output HEADLESS-2 mode 1920x1080 scale 1.5 transform 90 position 1440 0\n'
                       'seat seat0 fallback true\nfocus_follows_mouse no\ndefault_border none\n')
     compositor = start(['sway', '-c', str(config)], env, 'sway')
-    wayland = wait_for(lambda: next((p for p in RUNTIME.glob('wayland-*') if p.is_socket()), None),
-                       'Headless compositor did not start')
+    def compositor_socket():
+        if compositor.poll() is not None:
+            detail = (ARTIFACTS / 'sway.log').read_text(errors='replace')[-4000:]
+            raise RuntimeError(f'Headless compositor exited ({compositor.returncode}):\n{detail}')
+        return next((p for p in RUNTIME.glob('wayland-*') if p.is_socket()), None)
+    wayland = wait_for(compositor_socket, 'Headless compositor did not start')
     env['WAYLAND_DISPLAY'] = wayland.name
     env['SWAYSOCK'] = str(next(RUNTIME.glob('sway-ipc.*.sock')))
 

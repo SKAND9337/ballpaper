@@ -28,7 +28,9 @@
     };
     ci = pkgs.mkShell {
       inputsFrom = [ (pkgs.callPackage ./nix/package.nix {}) ];
-      packages = with pkgs; [ python3 sway grim wtype mpvpaper ffmpeg-headless hellwal wl-clipboard
+      # The test harness owns the headless session. Sway's desktop wrapper starts
+      # D-Bus with /etc/dbus-1/session.conf, which a Nix-on-Ubuntu runner lacks.
+      packages = with pkgs; [ python3 sway-unwrapped grim wtype mpvpaper ffmpeg-headless hellwal wl-clipboard
         actionlint shellcheck gitleaks ];
       LIBGL_ALWAYS_SOFTWARE = "1";
       __EGL_VENDOR_LIBRARY_FILENAMES = "${pkgs.mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
