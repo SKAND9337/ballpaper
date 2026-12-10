@@ -75,6 +75,9 @@ Border colours have a visual picker. Check **Use theme colour** to select a
 colour that follows the saved Ballpaper palette, or leave it unchecked for a
 fixed custom colour. Hex input remains optional.
 
+In **Appearance → Sidebar logo**, choose a logo preview or **Letter B**, then
+click **Save** to update the sidebar.
+
 To match Noctalia, start the shell, open **Appearance**, scroll to **Colour source**,
 choose **Noctalia**, and **Save**. Ballpaper connects automatically and follows its
 application palette and light/dark mode. Use **Connect / refresh Noctalia** if the

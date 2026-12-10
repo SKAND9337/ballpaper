@@ -247,8 +247,9 @@ private:
     AsyncTextureCache::ReadySubscription subscription;
     TextureHandle texture;
   };
-  std::map<std::string,std::unique_ptr<Thumbnail>> thumbnails;
-  std::set<std::string> visibleThumbnails;
+  using ThumbnailKey = std::pair<std::string, int>;
+  std::map<ThumbnailKey, std::unique_ptr<Thumbnail>> thumbnails;
+  std::set<ThumbnailKey> visibleThumbnails;
   EffectLibrary effectLibrary;
   bool addingEffects=false, importingEffect=false, editingEffectSearch=false;
   std::string importDraft, importError, hoveredEffect, effectQuery;
@@ -992,6 +993,12 @@ private:
     });
   }
   void finishScene() {
+    std::erase_if(thumbnails, [this](auto& entry) {
+      if (visibleThumbnails.contains(entry.first)) return false;
+      entry.second->subscription.disconnect();
+      runtime.textures.release(entry.second->request);
+      return true;
+    });
     if(dropdown) {
       auto& menu=*dropdown;
       const float width=std::max(220.F,menu.anchor.w),height=std::min(6,static_cast<int>(menu.options.size()))*40+12;
@@ -1012,21 +1019,34 @@ private:
     }
     window.setSceneRoot(root.get());
   }
-  void thumbnail(const std::string& path,float x,float y,float width,float height) {
-    visibleThumbnails.insert(path);
-    if(!thumbnails.contains(path)) {
+  bool thumbnail(const std::string& path, float x, float y, float width, float height, float radius = 6, int targetSize = 256) {
+    const ThumbnailKey key{path, targetSize};
+    visibleThumbnails.insert(key);
+    if(!thumbnails.contains(key)) {
       auto thumb=std::make_unique<Thumbnail>();auto* stable=thumb.get();
-      thumb->request.path=path;thumb->request.targetSize=256;
+      thumb->request.path=path;thumb->request.targetSize=targetSize;
       thumb->request.generation=runtime.textures.generation(path);
       runtime.textures.acquire(thumb->request);
       thumb->subscription=runtime.textures.subscribeReady(thumb->request,[this,stable](TextureHandle texture){stable->texture=texture;invalidate();});
-      thumbnails.emplace(path,std::move(thumb));
+      thumbnails.emplace(key,std::move(thumb));
     }
-    const auto& texture=thumbnails.at(path)->texture;
-    if(!texture.valid()){icon(x+24,y+13,"photo",22,muted);return;}
+    const auto& texture=thumbnails.at(key)->texture;
+    if (!texture.valid()) return false;
     auto node=std::make_unique<ImageNode>();node->setPosition(x,y);node->setSize(width,height);
-    node->setTextureId(texture.id);node->setTextureSize(texture.width,texture.height);node->setFitMode(ImageFitMode::Cover);node->setRadius(6);
+    node->setTextureId(texture.id);node->setTextureSize(texture.width,texture.height);node->setFitMode(ImageFitMode::Cover);node->setRadius(radius);
     contentParent().addChild(std::move(node));
+    return true;
+  }
+  void sidebarLogo(int choice, float x, float y, int size) {
+    if (choice != 0) {
+      const auto path = pickerAsset("logos/ballpaper-logo-" + std::to_string(choice) + ".png");
+      // Resample once to the output's buffer pixels, including at fractional scales.
+      const int targetSize = static_cast<int>(window.bufferWidthFor(size));
+      if (thumbnail(path.string(), x, y, size, size, 0, targetSize)) return;
+    }
+    const float scale = size / 32.0F;
+    rect(*root, x, y, size, size, accent, 10 * scale);
+    text(*root, x + 10 * scale, y + 3 * scale, "B", 21 * scale, rgbHex(appColours.palette.onPrimary));
   }
   void icon(float x,float y,const std::string& name,float size,Color color) {
     auto node=std::make_unique<GlyphNode>();node->setCodepoint(GlyphRegistry::lookup(name));
@@ -1147,7 +1167,7 @@ private:
       }
     }
     if(previewItems.empty()){
-      for(const auto* name:{"warm.png","cool.png"}){const auto path=previewAsset(name);if(fs::exists(path)){Item item;item.path=path.string();item.name="Example wallpaper";previewItems.push_back(item);}}
+      for(const auto* name:{"previews/warm.png","previews/cool.png"}){const auto path=pickerAsset(name);if(fs::exists(path)){Item item;item.path=path.string();item.name="Example wallpaper";previewItems.push_back(item);}}
     }
     loadPreview();
   }
@@ -1282,14 +1302,16 @@ private:
     const auto [dw,dh]=editorDisplay();placeLayout(layerConfig,selectorIndex(),placementTool,x,y,dw,dh);
     settingsStatus="Placement updated. Save to use it with your hotkey.";invalidate();
   }
-  fs::path previewAsset(const char* name) const {
-    auto local=fs::read_symlink("/proc/self/exe").parent_path().parent_path()/"data/previews"/name;
-    if(fs::exists(local))return local;
-    return fs::path(BALLPAPER_INSTALL_ASSETS).parent_path()/"previews"/name;
+  fs::path pickerAsset(const fs::path& name) const {
+    const auto base = fs::read_symlink("/proc/self/exe").parent_path().parent_path();
+    for (const auto& directory : {base / "data", base / "share/ballpaper"}) {
+      if (fs::exists(directory / name)) return directory / name;
+    }
+    return fs::path(BALLPAPER_INSTALL_ASSETS).parent_path() / name;
   }
   void prepareEffectSamples(){
     if(sampleA.ready() && sampleB.ready())return;
-    const auto a=previewAsset("warm.png"),b=previewAsset("cool.png");
+    const auto a=pickerAsset("previews/warm.png"),b=pickerAsset("previews/cool.png");
     if(fs::exists(a) && !sampleA.loading())sampleA.load(a.string(),"cover",{},320,[](bool){});
     if(fs::exists(b) && !sampleB.loading())sampleB.load(b.string(),"cover",{},320,[](bool){});
   }
@@ -1659,7 +1681,7 @@ private:
         const float y=418+i*66;if(y+60<scrollTop+pageScroll || y>scrollBottom+pageScroll)continue;
         const auto path=members[i].get<std::string>();
         rect(*root,left,y,area,58,rgbHex(appColours.palette.container),8);
-        thumbnail(path,left+6,y+5,72,48);
+        if (!thumbnail(path, left+6, y+5, 72, 48)) icon(left+30, y+18, "photo", 22, muted);
         text(*root,left+90,y+9,fs::path(path).filename().string(),13,ink,area-206);
         text(*root,left+90,y+30,fs::path(path).parent_path().string(),10,muted,area-206);
         iconButton(w-150,y+10,114,"minus","Remove",[this,path]{bucketOperation({{"action","remove"},{"bucket",selectedBucket},{"paths",Json::array({path})}});});
@@ -1668,7 +1690,15 @@ private:
     endScroll();text(*root,left,h-38,bucketStatus,12,muted,area);
   }
   void renderAppearance(float left, float area, float w, float h) {
-    const float coloursY=407;
+    const float logoY = 407;
+    constexpr int logoColumns = 3;
+    constexpr int logoChoices = Appearance::logoCount + 1;
+    constexpr int logoRows = (logoChoices + logoColumns - 1) / logoColumns;
+    constexpr float tileHeight = 100, tileGap = 10;
+    constexpr int previewSize = 60;
+    const float tileWidth = std::min(120.0F, (area - (logoColumns - 1) * tileGap) / logoColumns);
+    const float gridY = logoY + 26;
+    const float coloursY = gridY + logoRows * (tileHeight + tileGap) + 8;
     beginScroll(116, h - 112, coloursY+(appearance.colourSource=="noctalia"?240:140));
     text(*root, left, 123, tintGlassFallback ? "Desktop blur unavailable · tinted glass keeps controls readable" : "Desktop blur available · strength follows compositor settings", 12, muted, area);
     text(*root, left, 161, "Background opacity", 14, ink, area - 230);
@@ -1681,6 +1711,22 @@ private:
     text(*root, left, 327, "Frosting", 14, ink, area - 230);
     text(*root,w-130,327,std::to_string(static_cast<int>(std::round(appearance.frosting)))+"%",14,ink,100);
     slider(left,358,area,appearance.frosting,0,100,1,[this](float v){appearance.frosting=v;previewAppearance();});
+    text(*root, left, logoY, "Sidebar logo", 14, ink, area);
+    for (int index = 0; index < logoChoices; ++index) {
+      const int choice = index == Appearance::logoCount ? 0 : index + 1;
+      const float x = left + (index % logoColumns) * (tileWidth + tileGap);
+      const float y = gridY + (index / logoColumns) * (tileHeight + tileGap);
+      const bool selected = appearance.sidebarLogo == choice;
+      button(x, y, tileWidth, "", [this, choice] {
+        appearance.sidebarLogo = choice;
+        appearanceStatus = choice == savedAppearance.sidebarLogo ? "Sidebar logo is already applied." : "Save to apply the sidebar logo.";
+        invalidate();
+      }, selected, tileHeight);
+      sidebarLogo(choice, x + (tileWidth - previewSize) / 2, y + 9, previewSize);
+      const auto labelColour = selected && !appearance.glassButtons ? rgbHex(appColours.palette.onPrimary) : ink;
+      text(*root, x + 12, y + 75, choice == 0 ? "Letter B" : "Logo " + std::to_string(choice), 12, labelColour, tileWidth - 24);
+      if (selected) icon(x + tileWidth - 23, y + 8, "check", 15, labelColour);
+    }
     text(*root,left,coloursY,"Colour source",14,ink,area);
     button(left,coloursY+30,(area-8)/2,"Built-in",[this]{chooseColourSource("builtin");},appearance.colourSource=="builtin");
     button(left+(area+8)/2,coloursY+30,(area-8)/2,"Noctalia",[this]{chooseColourSource("noctalia");},appearance.colourSource=="noctalia");
@@ -2210,6 +2256,7 @@ private:
   bool tintGlassFallback = false;
   void rebuild() {
     dirty = false; hits.clear(); controls.clear(); controlBounds.clear(); previewNode = nullptr; galleryNode=nullptr;
+    visibleThumbnails.clear();
     scrollContent = nullptr; scrollLimit = 0; placementBounds={};colourPlane={};hueStrip={}; effectCards.clear();effectTileNodes.clear();
     const auto currentPage = pageId();
     if (scrollPage != currentPage) { pageScroll = 0; draggingScroll = false; scrollPage = currentPage; }
@@ -2229,7 +2276,8 @@ private:
     panel(0, 188, appColours.palette.sidebar); panel(188, w - 188, appColours.palette.surface);
     tintGlassFallback=!runtime.connection.extension<CompositorBlur>().supported();
     window.setOpaque(appearance.opacity == 100);
-    rect(*root, 24, 26, 32, 32, accent, 10); text(*root, 34, 29, "B", 21, rgbHex(appColours.palette.onPrimary));
+    const int logoSize = savedAppearance.sidebarLogo == 0 ? 32 : 48;
+    sidebarLogo(savedAppearance.sidebarLogo, 40 - logoSize / 2.0F, 42 - logoSize / 2.0F, logoSize);
     text(*root, 68, 30, "Ballpaper", 23, ink);
     text(*root, 26, 88, "WALLPAPERS", 10, muted, 150);
     navigation(108,"Library",[this]{localLibrary();},galleryActive()&&!remote);
@@ -2247,10 +2295,7 @@ private:
     text(*root,left,27,title,23,ink,area-110);
     button(w-116,22,38,window.fullscreen()?"↙":"↗",[this]{window.toggleFullscreen();});
     button(w-68,22,38,"×",[this]{running=false;});
-    visibleThumbnails.clear();
-    if(bucketsPage)renderBuckets(left,area,w,h);
-    std::erase_if(thumbnails,[this](auto& entry){if(visibleThumbnails.contains(entry.first))return false;entry.second->subscription.disconnect();runtime.textures.release(entry.second->request);return true;});
-    if(bucketsPage){finishScene();return;}
+    if(bucketsPage){renderBuckets(left,area,w,h);finishScene();return;}
     if(galleryActive()){renderGallery(w,h);finishScene();return;}
     if (layerSettings) {
       if (effectsTab) {

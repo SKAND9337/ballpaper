@@ -26,6 +26,19 @@ int main() {
     }
     std::ofstream(appearancePath()) << "{}";
     require(loadAppearance() == Appearance{}, "Old settings must gain default frosting");
+    require(loadAppearance().sidebarLogo == Appearance::defaultLogo, "Old settings must gain the default logo");
+    for (int logo = 0; logo <= Appearance::logoCount; ++logo) {
+      Appearance appearance;
+      appearance.sidebarLogo = logo;
+      saveAppearance(appearance);
+      require(loadAppearance() == appearance, "Sidebar logo choice did not persist");
+    }
+    auto invalidLogo = loadAppearance();
+    invalidLogo.sidebarLogo = Appearance::logoCount + 1;
+    bool rejectedLogo = false;
+    try { saveAppearance(invalidLogo); } catch (...) { rejectedLogo = true; }
+    require(rejectedLogo && loadAppearance().sidebarLogo == Appearance::logoCount,
+      "Invalid sidebar logo replaced the saved choice");
     std::ofstream(appearancePath()) << "{\"background_opacity\":\"50\"}";
     bool rejected = false; try { loadAppearance(); } catch (...) { rejected = true; }
     require(rejected, "Wrong opacity type accepted");
