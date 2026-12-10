@@ -5,7 +5,7 @@ interaction design of **[skwd-wall by liixini](https://github.com/liixini/skwd-w
 Ballpaper targets Umbriel, Niri and Hyprland. It runs inside an existing session;
 there is no compositor fork, Noctalia service or replacement session to launch.
 
-This is a working development preview. The full scope remains in [DESIGN.md](DESIGN.md).
+This is a working development preview.
 
 ## Run
 
