@@ -105,6 +105,7 @@ install_subdir('data/transitions', install_dir: get_option('datadir') / 'ballpap
 install_data('data/transitions/studio/SKWD-LICENSE', 'data/transitions/studio/THREE-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
 
 install_subdir('data/previews', install_dir: get_option('datadir') / 'ballpaper')
+install_subdir('data/logos', install_dir: get_option('datadir') / 'ballpaper')
 
 test('effect-library', executable('effect-library-test', 'tests/effect_library_test.cpp', dependencies: common_dep))
 test('colour-picker', executable('colour-picker-test', 'tests/colour_picker_test.cpp', dependencies: common_dep))
