@@ -44,7 +44,7 @@ try:
     pointer=sp.Popen([str(ROOT/'build/pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True)
     processes.append(pointer);assert pointer.stdout.readline().strip()=='ready'
     keys('i');wait_for(lambda:pixel(600,350)==(220,20,30),'Editor original preview missing')
-    click(1011,692) # Hue +120 degrees.
+    click(604,692) # Hue +120 degrees.
     wait_for(lambda:pixel(600,350)[1]>200 and pixel(600,350)[0]<40,'Hue slider did not update preview')
     edited=pixel(600,350);shot('image-adjustments-edited')
     assert not (settings/'image-adjustments').exists(),'Preview persisted settings'

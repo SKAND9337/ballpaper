@@ -109,7 +109,7 @@ Json generateNativePalette(const fs::path &image, const std::string &scheme, con
   check(alive);
   auto palette = makeTheme(
       colours(*result),
-      {{"kind", "wallpaper-generated"}, {"identity", themeIdentity(image.string() + scheme)}},
+      {{"kind", "wallpaper-generated"}, {"identity", themeIdentity(image.string() + scheme)}, {"wallpaper", image.string()}},
       {{"backend", "noctalia-core"},
        {"revision", revision},
        {"scheme", scheme},

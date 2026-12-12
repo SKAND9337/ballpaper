@@ -4,6 +4,11 @@ add_project_arguments('-Wno-missing-field-initializers', language: 'cpp')
 add_project_arguments('-DBALLPAPER_INSTALL_ASSETS="' + (get_option('prefix') / get_option('datadir') / 'ballpaper/assets') + '"', language: 'cpp')
 add_project_arguments('-DBALLPAPER_INSTALL_TRANSITIONS="' + (get_option('prefix') / get_option('datadir') / 'ballpaper/transitions') + '"', language: 'cpp')
 
+asset_paths_config = configuration_data()
+asset_paths_config.set_quoted('BALLPAPER_BUILD_SOURCE', meson.project_source_root())
+asset_paths_config.set_quoted('BALLPAPER_BUILD_DIRECTORY', meson.project_build_root())
+configure_file(output: 'asset_build_paths.h', configuration: asset_paths_config)
+
 noctalia_ui_stb_includes = []
 if not meson.get_compiler('c').has_header('stb/stb_image_resize2.h')
   noctalia_ui_stb_includes = [include_directories('vendor/compat')]
@@ -30,7 +35,7 @@ blur_c = custom_target('background-effect-code', input: blur_xml, output: 'ext-b
   command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
 common_deps = [noctalia_theme_dep, dependency('nlohmann_json'), dependency('tomlplusplus'), dependency('threads'), dependency('libcurl'), dependency('libsecret-1')]
-common = static_library('ballpaper-common', 'src/model.cpp', 'src/library.cpp', 'src/history.cpp', 'src/event_hooks.cpp', 'src/schedule.cpp', 'src/providers.cpp', 'src/palette_library.cpp', 'src/playback_policy.cpp', 'src/bucket_loader.cpp', 'src/look_pack.cpp', 'src/ipc.cpp', 'src/process.cpp', 'src/theme.cpp', 'src/theme_model.cpp', 'src/native_theme.cpp', 'src/noctalia_transfer.cpp', 'src/theme_targets.cpp', 'src/noctalia_favorites.cpp', 'src/image_adjustments.cpp', 'src/app_palette.cpp', 'src/colour_picker.cpp', 'src/layer_config.cpp', 'src/appearance.cpp', 'src/buckets.cpp', 'src/workspaces.cpp', 'src/transition_config.cpp', 'src/effect_library.cpp', 'src/online.cpp', 'src/settings.cpp', 'src/wallhaven_api.cpp', 'src/wallhaven_sync.cpp', 'src/wallhaven_keyring.cpp',
+common = static_library('ballpaper-common', 'src/model.cpp', 'src/asset_paths.cpp', 'src/library.cpp', 'src/history.cpp', 'src/event_hooks.cpp', 'src/schedule.cpp', 'src/providers.cpp', 'src/palette_library.cpp', 'src/playback_policy.cpp', 'src/bucket_loader.cpp', 'src/look_pack.cpp', 'src/ipc.cpp', 'src/process.cpp', 'src/theme.cpp', 'src/theme_model.cpp', 'src/native_theme.cpp', 'src/noctalia_transfer.cpp', 'src/theme_targets.cpp', 'src/noctalia_favorites.cpp', 'src/image_adjustments.cpp', 'src/app_palette.cpp', 'src/colour_picker.cpp', 'src/layer_config.cpp', 'src/appearance.cpp', 'src/buckets.cpp', 'src/workspaces.cpp', 'src/transition_config.cpp', 'src/effect_library.cpp', 'src/online.cpp', 'src/settings.cpp', 'src/wallhaven_api.cpp', 'src/wallhaven_sync.cpp', 'src/wallhaven_keyring.cpp',
   dependencies: common_deps, include_directories: include_directories('src', 'vendor/noctalia-theme'))
 common_dep = declare_dependency(link_with: common, dependencies: common_deps,
   include_directories: include_directories('src'))
@@ -124,3 +129,5 @@ install_data('vendor/noctalia-theme/LICENSE', rename: 'noctalia-theme-LICENSE', 
 install_data('vendor/noctalia-theme/material-color-utilities/LICENSE', rename: 'material-color-utilities-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
 install_data('vendor/noctalia-theme/wuffs/LICENSE-MIT', rename: 'theme-wuffs-LICENSE-MIT', install_dir: get_option('datadir') / 'licenses/ballpaper')
 install_data('vendor/noctalia-theme/wuffs/LICENSE-APACHE', rename: 'theme-wuffs-LICENSE-APACHE', install_dir: get_option('datadir') / 'licenses/ballpaper')
+
+test('asset-paths', executable('asset-paths-test', 'tests/asset_paths_test.cpp', dependencies: common_dep))

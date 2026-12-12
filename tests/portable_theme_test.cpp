@@ -43,6 +43,13 @@ int main(int, char **argv) {
       validatePalette(p);
       check(p["colors"].size() == 74, "Incomplete generated roles: " + scheme);
       check(p["theme"]["recipe"]["scheme"] == scheme, "Scheme identity lost");
+      check(!themeEdited(p), "Unedited generated theme incorrectly marked edited");
+      check(p["theme"]["source"]["wallpaper"] == image.string(), "Generation image provenance missing");
+      auto rebound = p;
+      rebound["wallpaper"] = (root / "different-wallpaper.png").string();
+      saveNamedPalette("Provenance", rebound);
+      check(loadNamedPalette("Provenance")["theme"]["source"]["wallpaper"] == image.string(),
+            "Changing association must not change the colour source image");
       for (const auto *mode : {"dark", "light"})
         for (const auto &[role, value] : p["colors"].items())
           check(validHex(value.at(mode).at("color")), "Invalid generated role: " + role);
@@ -78,6 +85,7 @@ int main(int, char **argv) {
     check(p["colors"]["primary"]["dark"]["color"] == "#AbCdEf",
           "Manual override lost precedence or spelling");
     check(p["colors"]["primary"]["light"] == original["primary"]["light"], "Dark edit changed light variant");
+    check(themeEdited(p), "Edited theme not identified");
     auto snapshot = p;
     ThemeHistory history;
     history.remember(p);
@@ -86,6 +94,7 @@ int main(int, char **argv) {
     check(history.redo(p) && p != snapshot, "Redo failed");
     resetThemeAdjustments(p, "dark", "*");
     check(p["colors"]["primary"]["dark"] == original["primary"]["dark"], "Reset did not restore original");
+    check(!themeEdited(p), "Reset theme incorrectly marked edited");
     resetThemeRole(p, "light", "primary");
     resetThemeAdjustments(p, "light", "all");
     setPaletteRole(p, "primary", "dark", "#ABCDEF");

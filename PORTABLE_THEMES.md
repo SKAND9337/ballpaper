@@ -10,17 +10,32 @@ running shell. The ten schemes are **m3-tonal-spot**, **m3-content**,
 
 ## Using the editor
 
-Open **Colours → Palette**. **Generate** uses the wallpaper selected in Library.
-**Editor** shows a desktop panel, widgets, application windows, notification,
+Open **Colours → Palette → Desktop**. The source summary identifies wallpaper-generated,
+built-in, community and custom colours. New native themes record the image used to
+sample their colours separately from the wallpaper association: binding another
+wallpaper does not rewrite their origin. Older themes without that information
+say that the original image was not recorded.
+
+**Choose colours** presents actual desktop colour previews under **Wallpaper**,
+**Built-in themes** and **Saved themes**. Wallpaper styles use descriptive names
+such as Balanced, True to wallpaper and Soft colours. Previews are generated in
+the background with the bundled engine. Optional Hellwal generation is below the
+native styles. Built-in and saved themes use the selected wallpaper only as a
+backdrop; it does not determine their colours.
+
+**Desktop** shows overlapping application windows, a panel, widgets, notification,
 error state and a terminal with all 16 ANSI colours. Click a component to select
 its colour role. The second role menu exposes its foreground, background and
-border choices; the first menu lists every role.
+border choices; the first menu lists every role with readable names. The inspector
+also shows the exact token, original hex value, and whether the current colour is
+original, adjusted or a manual override. On narrow windows, clicking a component
+opens the inspector; **Desktop preview** takes you back.
 
 The divider shows the actual saved dark variant on the left and light variant
 on the right. It does not blend colours. **Edit dark / Edit light** selects the
 variant being edited independently of the divider and application policy.
 
-Use the colour plane, hue picker or hex field (`#RRGGBB` or `#RRGGBBAA`, Enter to
+Use **Pick colour** to open the colour plane and hue picker, or edit the hex field (`#RRGGBB` or `#RRGGBBAA`, Enter to
 commit). Hue, saturation, brightness and contrast adjustments can affect the
 selected role, its group (surfaces, accents or terminal), or the whole palette.
 Manual colour overrides take precedence over adjustments. **Reset role** removes
@@ -31,26 +46,26 @@ overrides for the same wallpaper. Loading another theme is also undoable.
 
 The contrast inspector calculates the selected foreground against the chosen
 background using linear-sRGB relative luminance, compositing foreground alpha.
-**Improve selected role to 4.5 : 1** is an explicit edit towards black or white;
+**Improve readability to 4.5 : 1** is an explicit edit towards black or white;
 it can make the role opaque. Import, generation and manual hex entry never run
 this adjustment automatically.
 
-**Save palette** stores the draft. **Library** saves named themes, loads built-ins
-or saved themes, and associates a theme with the selected wallpaper. Applying a
+**Save theme / Save changes** stores the draft. **Save & transfer** saves named
+themes and associates a theme with the selected wallpaper. Applying a
 wallpaper restores its association in the daemon, even when the editor is closed
 and automatic generation is disabled. An unsaved draft does not replace shared
 state until saved. **Theme targets** controls application separately: Ballpaper,
 Noctalia and/or Hellwal templates. The default target is Ballpaper; automatic
-generation is off until **Follow wallpaper changes** is enabled.
+generation is off until **Follow wallpaper** is enabled.
 
-The **Library → Apply policy** setting is dark, light or auto. Ballpaper's auto
+The **Applied appearance** setting (also on **Theme targets**) is dark, light or auto. Ballpaper's auto
 policy uses local time: light from 07:00 through 18:59, dark otherwise. The daemon
 re-evaluates it every 30 seconds. Noctalia export preserves `auto`, letting
 Noctalia use its own automatic-mode rules. Preview selection does not change it.
 
 ## One-time Noctalia import
 
-Use **Library → Import installed Noctalia configuration**, **Import directory**
+Use **Save & transfer → Import installed Noctalia configuration**, **Import directory**
 or **Import bundle file**. No running Noctalia process is needed. Imports become
 Ballpaper-owned copies; this is not automatic or bidirectional synchronisation.
 
@@ -92,7 +107,7 @@ portable paths (`~`, `$NAME`, `${NAME}`) are preserved alongside resolved paths.
 Relocation updates the current/export path while retaining the original source
 path, and refuses destination collisions before moving associations.
 
-CLI imports print the full report. UI imports show issues in the Library page
+CLI imports print the full report. UI imports show issues in the Save & transfer page
 and save `theme-import-report.json` in Ballpaper's configuration directory.
 Wallpaper files themselves are not copied. A missing community asset must be
 provided before a fresh import can resolve it; import does not download it.
@@ -178,7 +193,10 @@ types, collisions, missing assets, round trips and editor-independent following.
 `tests/theme_editor_ui.py` uses private XDG directories and a private headless
 Sway compositor. It exercises role selection, hex input, picker controls,
 adjustments, undo/redo, the comparison divider, 1280×900 and 720×540 layouts,
-application colours and wallpaper following with Noctalia/Hellwal disabled.
+application colours, visual source choices, one-time import and wallpaper following
+with Noctalia/Hellwal disabled. It launches the nested build from outside the
+checkout without asset-path overrides. The `asset-paths` test covers nested,
+out-of-tree and installed asset resolution.
 `tests/theme_upstream_parity.py` additionally checks the installed Noctalia's
 independent decoder and fixed-palette/terminal parser; that executable is used
 only for verification.
@@ -191,3 +209,11 @@ notes are recorded in `vendor/noctalia-theme/UPSTREAM.json`. Noctalia's optional
 HEIF/JPEG-XL/icon codecs are not bundled; native generation reports an error for
 unsupported formats. Video wallpaper generation uses Ballpaper's FFmpeg poster
 path and does not promise parity with a separately chosen Noctalia video frame.
+
+## Running a development build
+
+`./build/parity/ballpaper --windowed` resolves fonts, logos and Studio lighting
+assets from the source checkout, including nested build directories. Launching
+from a different working directory does not require environment overrides or
+asset symlinks. Out-of-tree Meson builds use their configured source directory;
+installed builds prefer the assets packaged beside the executable.

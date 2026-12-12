@@ -1,4 +1,5 @@
 #include "studio_transition.h"
+#include "asset_paths.h"
 #include "transition_shaders.h"
 #include "studio_shaders.h"
 #include "render/backend/render_backend.h"
@@ -22,11 +23,7 @@ public:
   }
   void loadEnvironment() {
     if (environment) return;
-    const auto base = fs::read_symlink("/proc/self/exe").parent_path().parent_path();
-    fs::path path = base / "share/ballpaper/transitions/studio/environment.rgba";
-    if (!fs::exists(path)) path = fs::path(BALLPAPER_INSTALL_TRANSITIONS) / "studio/environment.rgba";
-    // Development binaries live in build/ beside the source tree.
-    if (!fs::exists(path) && fs::exists(base / "meson.build")) path = base / "data/transitions/studio/environment.rgba";
+    const auto path=ballpaperAsset("transitions/studio/environment.rgba");
     constexpr auto bytes = 1536 * 1024 * 4;
     if (!fs::exists(path) || fs::file_size(path) != bytes) throw std::runtime_error("Missing Ballpaper Studio lighting asset: " + path.string());
     std::vector<unsigned char> pixels(bytes);

@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "asset_paths.h"
 #include "library.h"
 #include "schedule.h"
 #include "providers.h"
@@ -220,7 +221,7 @@ public:
     runtime.connection.extension<CompositorBlur>().detach();
     for(auto& [path,thumb]:thumbnails){thumb->subscription.disconnect();runtime.textures.release(thumb->request);}
     thumbnails.clear();
-    alive = false;if(themeJob)*themeJob=false;
+    alive = false;if(themeJob)*themeJob=false;if(themeCatalogJob)*themeCatalogJob=false;
     for (auto& worker : workers) if (worker.valid()) worker.wait();
     runtime.connection.setPointerEventCallback({}); runtime.connection.setKeyboardEventCallback({});
     runtime.connection.setOutputChangeCallback({});
@@ -372,7 +373,11 @@ private:
   std::string themeView="Editor",selectedThemeRole="primary",themeScope="role",contrastRole="surface",themeName="My theme";
   std::vector<std::string> componentRoles;
   float themeDivider=.5F;
-  bool themeGesture=false,editingThemeName=false;
+  bool themeGesture=false,editingThemeName=false,themePickerOpen=false,themeCompactInspector=false;
+  std::string themeSourceCategory="wallpaper",themeCatalogKey;
+  std::map<std::string,Json> themeCatalog;
+  std::map<std::string,std::string> themeCatalogErrors;
+  std::shared_ptr<std::atomic_bool> themeCatalogJob;
   std::shared_ptr<std::atomic_bool> themeJob;
   std::uint64_t themeJobId=0;
   ThemeSettings themeSettings;
@@ -557,6 +562,7 @@ private:
     if (index >= filtered.size()) return;
     if(index==selected && gallery.view!=GalleryView::Fan)return;
     if(themeJob){*themeJob=false;themeJob.reset();++themeJobId;}
+    if(themeCatalogJob){*themeCatalogJob=false;themeCatalogJob.reset();themeCatalogKey.clear();}
     selected = index; gallery.select(index); invalidate(); window.requestFrameTick();
   }
   void selectFromPointer(std::size_t index) {
@@ -1615,11 +1621,7 @@ private:
     settingsStatus="Placement updated. Save to use it with your hotkey.";invalidate();
   }
   fs::path pickerAsset(const fs::path& name) const {
-    const auto base = fs::read_symlink("/proc/self/exe").parent_path().parent_path();
-    for (const auto& directory : {base / "data", base / "share/ballpaper"}) {
-      if (fs::exists(directory / name)) return directory / name;
-    }
-    return fs::path(BALLPAPER_INSTALL_ASSETS).parent_path() / name;
+    return ballpaperAsset(name);
   }
   fs::path sidebarLogoAsset(int choice) const {
     return pickerAsset("logos/ballpaper-logo-" + std::to_string(choice) + ".png");
@@ -2607,7 +2609,7 @@ private:
   }
   void renderImageAdjustments(float left, float area, float w, float h) {
     const float previewHeight=std::clamp(area*.5F,190.F,400.F), controlsY=200+previewHeight;
-    beginScroll(126,h-112,controlsY+560+imageDraft.effects.size()*94);
+    beginScroll(126,h-112,controlsY+440+imageDraft.effects.size()*94);
     text(*root,left,134,adjustmentSource.filename().string()+(imageDraft==imageSaved?"":" · Unsaved"),14,ink,area);
     rect(*root,left,162,area,previewHeight,rgbHex(appColours.palette.container),8);
     thumbnail(imageAdjustmentPreview(adjustmentSource,imageOriginal?ImageAdjustments{}:imageDraft),
@@ -2617,26 +2619,25 @@ private:
     const std::array<std::string,4> labels{"Hue","Saturation","Brightness","Contrast"};
     const std::array<int ImageAdjustments::*,4> fields{&ImageAdjustments::hue,&ImageAdjustments::saturation,&ImageAdjustments::brightness,&ImageAdjustments::contrast};
     for(std::size_t i=0;i<fields.size();++i) {
-      const auto field=fields[i];const float y=controlsY+56+i*60;
-      text(*root,left,y,labels[i],13,ink,area-90);
-      text(*root,w-110,y,std::to_string(imageDraft.*field)+(i==0?"°":"%"),13,ink,80);
-      slider(left,y+22,area,imageDraft.*field,i==0?-180:0,i==0?180:200,1,[this,field](float value){if(!busy){imageDraft.*field=static_cast<int>(value);imageOriginal=false;}});
+      const auto field=fields[i];const float y=controlsY+56+(i/2)*60,cell=(area-24)/2,x=left+(i%2)*(cell+24);
+      text(*root,x,y,labels[i]+" · "+std::to_string(imageDraft.*field)+(i==0?"°":"%"),13,ink,cell);
+      slider(x,y+22,cell,imageDraft.*field,i==0?-180:0,i==0?180:200,1,[this,field](float value){if(!busy){imageDraft.*field=static_cast<int>(value);imageOriginal=false;}});
     }
-    text(*root,left,controlsY+302,"Match a theme accent",14,ink,area);
+    text(*root,left,controlsY+182,"Match a theme accent",14,ink,area);
     const auto& theme=borderTheme();
     for(int i=0;i<3;++i) {
       const auto swatch=theme.colours[i];const float width=(area-16)/3;
-      button(left+i*(width+8),controlsY+330,width,swatch.label,[this,swatch]{matchImage(swatch.hex);});
-      rect(*root,left+i*(width+8)+8,controlsY+363,width-16,3,rgbHex(std::stoul(swatch.hex.substr(1),nullptr,16)),1);
+      button(left+i*(width+8),controlsY+210,width,swatch.label,[this,swatch]{matchImage(swatch.hex);});
+      rect(*root,left+i*(width+8)+8,controlsY+243,width-16,3,rgbHex(std::stoul(swatch.hex.substr(1),nullptr,16)),1);
     }
-    paragraph(left,controlsY+382,theme.source,area,11,2);
+    paragraph(left,controlsY+262,theme.source,area,11,2);
     const std::vector<std::string> effectIds{"grayscale","sepia","invert","warm","cool","posterize","vignette","blur"};
     const std::vector<std::string> effectNames{"Grayscale","Sepia","Invert","Warm","Cool","Posterize","Vignette","Blur"};
-    text(*root,left,controlsY+432,"Stacked effects · applied in order",14,ink,area);
-    dropdownButton(left,controlsY+460,area-130,effectNames,0,[this,effectIds](int i){if(imageDraft.effects.size()<16)imageDraft.effects.push_back({effectIds[i],100});imageOriginal=false;invalidate();});
-    button(left+area-120,controlsY+460,120,"Export PNG",[this]{const auto source=adjustmentSource;const auto draft=imageDraft;work([source,draft]{auto path=source.parent_path()/(source.stem().string()+"-edited.png");for(int i=2;fs::exists(path);++i)path=source.parent_path()/(source.stem().string()+"-edited-"+std::to_string(i)+".png");exportAdjustedImage(source,path,draft);return "Exported "+path.string();});});
+    text(*root,left,controlsY+312,"Stacked effects · applied in order",14,ink,area);
+    dropdownButton(left,controlsY+340,area-130,effectNames,0,[this,effectIds](int i){if(imageDraft.effects.size()<16)imageDraft.effects.push_back({effectIds[i],100});imageOriginal=false;invalidate();});
+    button(left+area-120,controlsY+340,120,"Export PNG",[this]{const auto source=adjustmentSource;const auto draft=imageDraft;work([source,draft]{auto path=source.parent_path()/(source.stem().string()+"-edited.png");for(int i=2;fs::exists(path);++i)path=source.parent_path()/(source.stem().string()+"-edited-"+std::to_string(i)+".png");exportAdjustedImage(source,path,draft);return "Exported "+path.string();});});
     for(std::size_t i=0;i<imageDraft.effects.size();++i) {
-      const float y=controlsY+514+i*94;const auto effect=imageDraft.effects[i];
+      const float y=controlsY+394+i*94;const auto effect=imageDraft.effects[i];
       text(*root,left,y,effect.kind+" · "+std::to_string(effect.amount)+"%",13,ink,area-190);
       button(left+area-180,y-6,80,"Up",[this,i]{if(i)std::swap(imageDraft.effects[i],imageDraft.effects[i-1]);invalidate();});
       button(left+area-92,y-6,92,"Remove",[this,i]{imageDraft.effects.erase(imageDraft.effects.begin()+i);invalidate();});
@@ -2650,36 +2651,40 @@ private:
   }
   void renderColors(float left, float area, float w, float h) {
     if (themeTargetsPage) {
-      beginScroll(126, h - 112, 610);
-      text(*root, left, 136, "Choose where Ballpaper sends your palette.", 14, muted, area);
+      beginScroll(126, h - 112, 564);
+      text(*root, left, 136, "Apply this theme to", 18, ink, area);
       const std::vector<std::pair<std::string, std::string>> targets{{"ballpaper", "Ballpaper"}, {"noctalia", "Noctalia"}, {"hellwal", "Hellwal templates"}};
       for (std::size_t i = 0; i < targets.size(); ++i) {
         const auto [id, label] = targets[i];
         const bool enabled = std::ranges::find(themeSettings.targets, id) != themeSettings.targets.end();
-        button(left, 178 + i * 48, area, label + (enabled ? ": On" : ": Off"), [this, id] {
-          if (busy) return;
-          auto& targets = themeSettings.targets;
-          if (std::ranges::find(targets, id) == targets.end()) targets.push_back(id); else std::erase(targets, id);
+        button(left+i*(area+8)/3,178,(area-16)/3,label+(enabled?": On":": Off"),[this,id]{
+          if(busy)return;
+          auto& targets=themeSettings.targets;
+          if(std::ranges::find(targets,id)==targets.end())targets.push_back(id);else std::erase(targets,id);
           persistThemeSettings();
-        }, enabled);
+        },enabled);
       }
-      button(left, 474, area, std::string("Follow wallpaper changes: ") + (themeSettings.followWallpaper ? "On" : "Off"), [this] {
-        if (busy) return;
-        themeSettings.followWallpaper = !themeSettings.followWallpaper; persistThemeSettings();
-      }, themeSettings.followWallpaper);
-      button(left, 474, area, "Automatic palette style: " + themeSettings.style, [this] {
-        if (busy) return;
-        auto styles=generationSchemes();styles.insert(styles.end(),{"comfort","classic","neon","monochrome"});
-        auto it = std::ranges::find(styles, themeSettings.style);
-        themeSettings.style = it == styles.end() || ++it == styles.end() ? styles.front() : *it;
-        persistThemeSettings();
-      });
-      button(left, 474, area, std::string("Saved Noctalia palettes: ") + (themeSettings.noctaliaSavedPalettes ? "On" : "Off"), [this] {
-        if (busy) return;
-        themeSettings.noctaliaSavedPalettes = !themeSettings.noctaliaSavedPalettes; persistThemeSettings();
-      }, themeSettings.noctaliaSavedPalettes);
-      paragraph(left, 474, "Use the palette saved on a Noctalia wallpaper favourite. No saved palette keeps the current colours. Overrides automatic Noctalia export.", area, 12, 3);
-      text(*root, left, 560, "Only applied wallpapers update the theme. Browsing never does.", 12, muted, area);
+      text(*root,left,234,"Applied appearance · independent of the preview",12,muted,area);
+      if(!palette.empty()){
+        const std::vector<std::string> modes{"dark","light","auto"},labels{"Dark","Light","Automatic"};
+        const auto policy=palette["theme"].value("mode_policy","dark");
+        for(int i=0;i<3;++i)button(left+i*(area+8)/3,256,(area-16)/3,labels[i],[this,mode=modes[i]]{rememberTheme();setThemePolicy(palette,mode);invalidate();},policy==modes[i]);
+      }
+      button(left,318,area*.5F-4,std::string("Follow wallpaper: ")+(themeSettings.followWallpaper?"On":"Off"),[this]{
+        if(busy)return;
+        themeSettings.followWallpaper=!themeSettings.followWallpaper;persistThemeSettings();
+      },themeSettings.followWallpaper);
+      auto styles=generationSchemes();styles.insert(styles.end(),{"comfort","classic","neon","monochrome"});
+      std::vector<std::string> labels;for(const auto& id:styles)labels.push_back(schemeLabel(id));
+      auto at=std::ranges::find(styles,themeSettings.style);
+      dropdownButton(left+area*.5F+4,318,area*.5F-4,labels,at==styles.end()?0:int(at-styles.begin()),[this,styles](int i){if(!busy){themeSettings.style=styles[i];persistThemeSettings();}});
+      paragraph(left,366,"Following restores a wallpaper's saved theme, or generates colours with the selected style when it has no association.",area,12,2);
+      button(left,422,area,std::string("Use existing Noctalia favourite palettes: ")+(themeSettings.noctaliaSavedPalettes?"On":"Off"),[this]{
+        if(busy)return;
+        themeSettings.noctaliaSavedPalettes=!themeSettings.noctaliaSavedPalettes;persistThemeSettings();
+      },themeSettings.noctaliaSavedPalettes);
+      paragraph(left,470,"Optional Noctalia integration. Uses its saved favourite palette instead of exporting the Ballpaper theme to Noctalia.",area,12,2);
+      text(*root,left,532,"Only applying a wallpaper changes your desktop. Browsing is a preview.",12,muted,area);
       endScroll();
       text(*root, left, h - 96, status, 12, muted, area);
 

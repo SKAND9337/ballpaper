@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include "asset_paths.h"
 #include "decoder.h"
 #include "model.h"
 #include "core/application_identity.h"
@@ -17,13 +18,10 @@
 namespace ballpaper {
 Runtime::Bootstrap::Bootstrap() {
   setApplicationIdentity({"ballpaper", "BALLPAPER"});
-  const auto base = fs::read_symlink("/proc/self/exe").parent_path().parent_path();
   std::vector<fs::path> candidates;
   if (const char* override = std::getenv("BALLPAPER_LIBRARY_ASSETS_DIR"); override && *override) candidates.emplace_back(override);
   else if (const char* legacy = std::getenv("PAPERS_LIBRARY_ASSETS_DIR"); legacy && *legacy) candidates.emplace_back(legacy);
-  candidates.push_back(base / "share/ballpaper/assets");
-  candidates.push_back(base / "vendor/noctalia-ui/assets");
-  candidates.emplace_back(BALLPAPER_INSTALL_ASSETS);
+  candidates.push_back(ballpaperAsset("assets/fonts/noctalia-tabler.ttf").parent_path().parent_path());
   for (const auto& assets : candidates) if (fs::is_regular_file(assets / "fonts/noctalia-tabler.ttf")
       && fs::is_regular_file(assets / "fonts/tabler.json")) {
     paths::setAssetRoots({.application = assets, .library = assets}); return;
