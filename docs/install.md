@@ -29,9 +29,10 @@ Keep `source.json` with your package to record its exact commit. If verification
 fails while a new snapshot is being published, download the package and checksums
 again. The matching `ballpaper-source.tar.gz` includes the packaging recipes.
 
-Image browsing, image wallpapers and transitions are included. Optional helpers
-are resolved from `PATH`: video wallpapers need **mpvpaper** and **FFmpeg**,
-palette generation needs **Hellwal**, clipboard support uses **wl-clipboard**,
+Images, transitions and native FFmpeg video playback are included. Optional tools
+are resolved from `PATH`: metadata and video thumbnails use **FFmpeg** tools,
+YouTube discovery/downloads use **yt-dlp**, palette generation needs **Hellwal**,
+clipboard support uses **wl-clipboard**,
 and opening links uses **xdg-utils**. Install those separately where your distro
 provides them; Noctalia colour following needs native Noctalia running. The native
 packages do not require a Noctalia shell for normal wallpaper use.

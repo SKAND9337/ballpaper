@@ -353,7 +353,7 @@ private:
     const auto generation=slot.generation=++imageGeneration;slot.attempted=assignment.at("path");
     if (isVideo(assignment.at("path").get<std::string>())) {
       auto initial=assignment;initial["muted"]=true;
-      slot.pendingVideo = std::make_unique<Video>(outputName, initial);
+      slot.pendingVideo = std::make_unique<Video>(runtime,outputName, initial);
       return;
     }
     if (!slot.background || !slot.background->running()) {
@@ -452,6 +452,7 @@ private:
         Json row{{"name", key}, {"width", output.effectiveLogicalWidth()}, {"height", output.effectiveLogicalHeight()}, {"scale", output.configuredScale()}};
         if (const auto it = slots.find(key); it != slots.end()) {
           row["current"] = it->second.current; row["pending"] = it->second.pending;
+          row["video"]=it->second.video?it->second.video->status():Json();
           row["error"] = it->second.error;row["locked"]=state["locked"].value(key,false);row["playback"]=it->second.effectiveAudio;row["schedule_rule"]=activeRules.contains(key)?activeRules.at(key).at("id"):Json("");
           row["bucket"]=effectiveBucket(buckets,activeWorkspace(key),key);row["rotation_paused"]=state["stopped"].value(key,false) || state["rotation_paused"].value(key,false);row["workspace"]=activeWorkspace(key);
           row["running"] = (it->second.background && it->second.background->running())

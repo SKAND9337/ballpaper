@@ -33,7 +33,7 @@ try:
         time.sleep(.2)
     def field(x,y,value):click(x,y);keys(value,'-k','Return')
     if '--public-collections' in sys.argv:
-        click(80,162);click(1050,100);field(400,235,'jrmnt');click(400,285)
+        keys('-k','w');click(1050,100);field(400,235,'jrmnt');click(400,285)
         time.sleep(4);shot('public-collections')
         click(400,476)
         wait_for(lambda:len(list((ARTIFACTS/'cache/ballpaper/wallhaven').glob('*.jpg')))>=5,'Public collection thumbnails did not load',timeout=35)
@@ -42,7 +42,7 @@ try:
         assert app.poll() is None
         print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS),checks=['public collection listing','collection contents','details'])),flush=True)
         raise SystemExit(0)
-    click(80,162);shot('discover')
+    keys('-k','w');shot('discover')
     click(700,100);shot('search')
     field(400,235,'nature -city')
     click(400,288);keys('-k','Home','-k','Down','-k','Down','-k','Return')
@@ -62,7 +62,7 @@ try:
     assert len(bucket['wallhaven'])==1 and bucket['wallhaven'][0]['filters']==saved['filters']
     shot('linked-bucket')
     # Account form stays masked, and typed text is not written to preferences.
-    click(80,162);click(700,145);field(400,280,'test-user')
+    keys('-k','w');click(700,145);field(400,280,'test-user')
     field(400,358,'exampleKeyForMaskingOnly');shot('account-key-masked')
     assert 'exampleKeyForMaskingOnly' not in (prefs/'wallhaven.toml').read_text()
     click(1050,100);shot('collections')
@@ -73,7 +73,7 @@ try:
     assert app.poll() is None
     stop(app)
     app=start([str(BIN/'ballpaper'),'--directory',str(LIBRARY)],env,'reopened');time.sleep(1)
-    click(80,162);click(300,145);shot('saved-search-reopened')
+    keys('-k','w');click(300,145);shot('saved-search-reopened')
     assert settings()['searches'][0]==saved
     print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS))),flush=True)
 except Exception:

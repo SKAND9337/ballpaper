@@ -46,7 +46,8 @@ fs::path cachePath() {
 }
 bool isVideo(const fs::path& path) {
   const auto ext = lower(path.extension().string());
-  return ext == ".mp4" || ext == ".mkv" || ext == ".webm" || ext == ".mov" || ext == ".m4v";
+  return ext == ".mp4" || ext == ".mkv" || ext == ".webm" || ext == ".mov" || ext == ".m4v"
+      || ext == ".gif" || ext == ".apng";
 }
 fs::path socketPath() {
   if (const auto* path = std::getenv("BALLPAPER_SOCKET"); path && *path) return path;

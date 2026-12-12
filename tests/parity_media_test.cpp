@@ -22,6 +22,8 @@ int main() {
     rejects([&]{searchBing(root,"../bad",nullptr,[](const auto&){return Json::object();});});
     const auto videos=parseYouTube({{"entries",Json::array({{{"id","abcdefghijk"},{"title","A video"},{"channel","Artist"},{"duration",12}},{{"id","../bad"}},{{"id","ABCDEFGHIJK"},{"live_status","is_live"}}})}},root);
     check(videos.items.size()==1 && isVideo(videos.items[0].path) && videos.items[0].metadata["duration"]==12,"YouTube result validation failed");
+    const auto nullable=parseYouTube({{"entries",Json::array({nullptr,{{"id",nullptr}},{{"id","abcdefghijk"},{"title",nullptr},{"channel",nullptr},{"duration",nullptr}}})}},root);
+    check(nullable.items.size()==1 && nullable.items[0].name=="abcdefghijk","Nullable YouTube metadata broke discovery");
     rejects([]{onlineThumbnail("https://evil.invalid/image.jpg");});
     auto forecast=refreshWeather({{"latitude",51.5},{"longitude",0}},nullptr,[](const auto&){return Json{{"current",{{"weather_code",95},{"wind_speed_10m",70}}}};});
     check(forecast["weather"]=="stormy" && weatherKind(75,0)=="snowy" && weatherKind(0,45)=="windy" && weatherKind(500,0).empty(),"Weather classification failed");

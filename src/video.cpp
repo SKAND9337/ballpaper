@@ -1,100 +1,263 @@
 #include "video.h"
-#include <cstring>
-#include <fstream>
-#include <sys/socket.h>
-#include <sys/un.h>
-#include <unistd.h>
-
+#include "media_stream.h"
+#include "runtime.h"
+#include "background.h"
+#include "transition_shaders.h"
+#include "render/backend/render_backend.h"
+#include "render/backend/gles_texture_manager.h"
+#include "render/core/shader_program.h"
+#include "render/scene/custom_draw_node.h"
+#include <algorithm>
 namespace ballpaper {
-Video::Video(const std::string& output, const Json& assignment) {
-  std::string temp = (fs::temp_directory_path() / "ballpaper-player-XXXXXX").string();
-  if (!mkdtemp(temp.data())) throw std::runtime_error("Cannot create video workspace");
-  directory = temp; socket = directory / "mpv.sock";
-  const auto mode = assignment.value("mode", "cover");
-  std::string options = "config=no scripts= load-scripts=no terminal=no input-default-bindings=no input-terminal=no "
-    "loop-file=inf keep-open=yes osc=no osd-level=0 border=no hwdec=auto-safe background-color=#101218 "
-    "mute=" + std::string(assignment.value("muted", true) ? "yes" : "no")
-    + " pause=" + (assignment.value("paused", false) ? "yes" : "no")
-    + " volume=" + std::to_string(assignment.value("volume", 50))
-    + " input-ipc-server=" + socket.string();
-  if (mode == "cover") options += " panscan=1";
-  if (mode == "contain") options += " panscan=0";
-  if (mode == "stretch") options += " keepaspect=no";
-  if (mode == "center") options += " video-unscaled=yes";
-  try {
-    child = std::make_unique<Child>(std::vector<std::string>{"mpvpaper", "-o", options, "--", output,
-      assignment.at("path").get<std::string>()}, directory / "stdout.log", directory / "stderr.log");
-  } catch (...) { fs::remove_all(directory); throw; }
-  deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-}
-Video::~Video() {
-  child.reset();
-  if (fd >= 0) close(fd);
-  std::error_code ignored; fs::remove_all(directory, ignored);
-}
-void Video::addFds(std::vector<pollfd>& fds) const {
-  if (!error.empty()) return;
-  if (child && child->descriptor() >= 0) fds.push_back({child->descriptor(), POLLIN, 0});
-  if (fd >= 0) fds.push_back({fd, static_cast<short>(POLLIN | (outputBuffer.empty() ? 0 : POLLOUT)), 0});
-}
-int Video::timeout() const {
-  if (!error.empty()) return -1;
-  if (fd < 0) return 50;
-  if (!loaded) return 250;
-  return child->descriptor() < 0 ? 1000 : -1;
-}
-void Video::send(const Json& command) { outputBuffer += Json{{"command", command}}.dump() + "\n"; }
-void Video::control(const std::string& property, const Json& value) {
-  if (!ready()) throw std::runtime_error("Video is not ready");
-  send(Json::array({"set_property", property, value}));
-}
-void Video::tick() {
-  if (!error.empty()) return;
-  if (auto code = child->poll()) {
-    error = "Video helper exited (" + std::to_string(*code) + ")";
-    std::ifstream log(directory / "stdout.log");
-    std::string line;
-    while (std::getline(log, line)) if (line.find("Error") != std::string::npos || line.find("Failed") != std::string::npos)
-      error = line.substr(0, 180);
-    return;
+namespace {
+struct VideoTextures {
+  Runtime &runtime;
+  GlesTextureManager manager;
+  std::array<TextureHandle, 3> planes;
+  std::shared_ptr<const VideoFrame> frame;
+  explicit VideoTextures(Runtime &runtime) : runtime(runtime) {}
+  ~VideoTextures() {
+    runtime.gl.makeCurrentSurfaceless();
+    manager.cleanup();
   }
-  if (!loaded && std::chrono::steady_clock::now() > deadline) { error = "Video did not become ready within 20 seconds"; return; }
-  if (fd < 0) {
-    const int candidate = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-    if (candidate < 0) { error = "Cannot open video control socket"; return; }
-    sockaddr_un address{}; address.sun_family = AF_UNIX;
-    if (socket.string().size() >= sizeof(address.sun_path)) { close(candidate); error = "Video socket path is too long"; return; }
-    std::strcpy(address.sun_path, socket.c_str());
-    if (connect(candidate, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) { close(candidate); return; }
-    fd = candidate;
-    send(Json::array({"observe_property", 1, "video-out-params"}));
+  void upload(const std::shared_ptr<const VideoFrame> &next) {
+    if (frame && frame->serial == next->serial)
+      return;
+    if (!runtime.gl.makeCurrentSurfaceless())
+      throw std::runtime_error("Cannot upload video frame: graphics context unavailable");
+    for (int p = 0; p < 3; ++p) {
+      const int width = p ? next->width / 2 : next->width, height = p ? next->height / 2 : next->height;
+      bool okay = false;
+      if (planes[p].width == width && planes[p].height == height)
+        okay = manager.updateSubImage(planes[p], next->planes[p].data(), 0, 0, width, height,
+                                      TextureDataFormat::Alpha);
+      else
+        okay = manager.replace(planes[p], next->planes[p].data(), width, height, TextureDataFormat::Alpha);
+      if (!okay)
+        throw std::runtime_error("Cannot upload native video texture");
+    }
+    glFlush();
+    frame = next;
   }
-  while (!outputBuffer.empty()) {
-    const auto count = ::send(fd, outputBuffer.data(), outputBuffer.size(), MSG_NOSIGNAL);
-    if (count < 0 && errno == EINTR) continue;
-    if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
-    if (count <= 0) { error = "Video control connection failed"; return; }
-    outputBuffer.erase(0, count);
+};
+struct VideoSource {
+  MediaStream stream;
+  VideoTextures texture;
+  VideoSource(Runtime &runtime, const fs::path &path, int maxDimension)
+      : stream(path, maxDimension), texture(runtime) {}
+};
+std::shared_ptr<VideoSource> sourceFor(Runtime &runtime, const fs::path &path) {
+  static std::map<std::string, std::weak_ptr<VideoSource>> sources;
+  std::erase_if(sources, [](const auto &item) { return item.second.expired(); });
+  // In-place edits get a fresh decoder; aliases of the same file share one source.
+  const auto key = fs::weakly_canonical(path).string() + ":" + std::to_string(fs::file_size(path)) + ":" +
+                   std::to_string(fs::last_write_time(path).time_since_epoch().count());
+  if (auto existing = sources[key].lock())
+    return existing;
+  int dimension = 1920;
+  for (const auto &output : runtime.connection.outputs())
+    dimension = std::max({dimension, output.width, output.height});
+  auto source = std::make_shared<VideoSource>(runtime, path, dimension);
+  sources[key] = source;
+  return source;
+}
+class VideoProgram final : public RenderExtension {
+public:
+  ShaderProgram shader;
+  void destroy() override { shader.destroy(); }
+  void abandon() noexcept override { shader.abandon(); }
+  void initialize() {
+    if (shader.isValid())
+      return;
+    shader.create(transitionVertex, R"(
+precision highp float;
+uniform sampler2D plane_y, plane_u, plane_v;
+uniform vec2 size, image_size, pixel_scale;
+uniform float opacity, kr, kb;
+uniform bool full_range;
+uniform int fit;
+varying vec2 uv;
+void main(){
+  vec2 extent=size;
+  if(fit==0)extent=image_size*max(size.x/image_size.x,size.y/image_size.y);
+  if(fit==1)extent=image_size*min(size.x/image_size.x,size.y/image_size.y);
+  if(fit==3)extent=image_size/pixel_scale;
+  vec2 at=(uv-.5)*size/extent+.5;
+  if(min(at.x,at.y)<0. || max(at.x,at.y)>1.){gl_FragColor=vec4(16./255.,18./255.,24./255.,1.)*opacity;return;}
+  float y=texture2D(plane_y,at).a,u=texture2D(plane_u,at).a-128./255.,v=texture2D(plane_v,at).a-128./255.;
+  if(!full_range){y=(y-16./255.)*(255./219.);u*=255./224.;v*=255./224.;}
+  float kg=1.-kr-kb;
+  vec3 rgb=vec3(y+2.*(1.-kr)*v,y-2.*kb*(1.-kb)/kg*u-2.*kr*(1.-kr)/kg*v,y+2.*(1.-kb)*u);
+  gl_FragColor=vec4(clamp(rgb,0.,1.),1.)*opacity;
+})");
   }
-  char bytes[8192];
-  for (;;) {
-    const auto count = recv(fd, bytes, sizeof(bytes), 0);
-    if (count < 0 && errno == EINTR) continue;
-    if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
-    if (count <= 0) { error = "Video helper disconnected"; return; }
-    input.append(bytes, count);
-    if (input.size() > 1024 * 1024) { error = "Video helper sent oversized data"; return; }
-    for (;;) {
-      const auto newline = input.find('\n');
-      if (newline == std::string::npos) break;
-      auto event = Json::parse(input.substr(0, newline), nullptr, false); input.erase(0, newline + 1);
-      if (event.is_discarded()) continue;
-      if (event.value("event", "") == "property-change" && event.value("name", "") == "video-out-params"
-          && event.contains("data") && event["data"].is_object()) loaded = true;
-      if (event.value("event", "") == "end-file" && event.value("reason", "") == "error")
-        error = "Could not play this video";
-      if (event.contains("error") && event["error"] != "success") error = "Video control failed: " + event["error"].get<std::string>();
+};
+class VideoNode final : public CustomDrawNode {
+public:
+  VideoTextures *textures = nullptr;
+  std::string fit = "cover";
+  void draw(RenderBackend &backend, const CustomDrawContext &c) const override {
+    if (!textures || !textures->frame)
+      return;
+    auto &program = backend.extension<VideoProgram>();
+    program.initialize();
+    const auto id = program.shader.id();
+    auto loc = [&](const char *name) { return glGetUniformLocation(id, name); };
+    const auto &frame = *textures->frame;
+    backend.setBlendMode(RenderBlendMode::PremultipliedAlpha);
+    glUseProgram(id);
+    glUniform2f(loc("surface_size"), c.surfaceWidth, c.surfaceHeight);
+    glUniform2f(loc("size"), c.width, c.height);
+    glUniformMatrix3fv(loc("transform"), 1, GL_FALSE, c.transform.m.data());
+    const float imageHeight = fit == "center" ? frame.sourceHeight : frame.height;
+    glUniform2f(loc("image_size"), imageHeight * frame.aspect, imageHeight);
+    glUniform2f(loc("pixel_scale"), c.pixelScaleX, c.pixelScaleY);
+    glUniform1f(loc("opacity"), c.opacity);
+    glUniform1f(loc("kr"), frame.kr);
+    glUniform1f(loc("kb"), frame.kb);
+    glUniform1i(loc("full_range"), frame.fullRange);
+    glUniform1i(loc("fit"), fit == "cover" ? 0 : fit == "contain" ? 1 : fit == "center" ? 3 : 2);
+    const char *uniforms[]{"plane_y", "plane_u", "plane_v"};
+    for (int p = 0; p < 3; ++p) {
+      glActiveTexture(GL_TEXTURE0 + p);
+      glBindTexture(GL_TEXTURE_2D, textures->planes[p].id.value());
+      glUniform1i(loc(uniforms[p]), p);
+    }
+    const GLfloat points[]{0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1};
+    const auto attr = static_cast<GLuint>(glGetAttribLocation(id, "point"));
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glVertexAttribPointer(attr, 2, GL_FLOAT, GL_FALSE, 0, points);
+    glEnableVertexAttribArray(attr);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glDisableVertexAttribArray(attr);
+    glActiveTexture(GL_TEXTURE0);
+  }
+};
+} // namespace
+struct Video::State {
+  Runtime &runtime;
+  std::shared_ptr<VideoSource> source;
+  std::uint64_t consumer = 0, presented = 0;
+  bool paused = false, muted = true, loaded = false;
+  int volume = 50;
+  std::unique_ptr<VideoTextures> frozen;
+  std::shared_ptr<const VideoFrame> pausedFrame;
+  RectNode root;
+  VideoNode *image = nullptr;
+  BackgroundSurface surface;
+  State(Runtime &runtime, wl_output *output, const Json &assignment)
+      : runtime(runtime), source(sourceFor(runtime, assignment.at("path").get<std::string>())),
+        paused(assignment.value("paused", false)), muted(assignment.value("muted", true)),
+        volume(assignment.value("volume", 50)), surface(runtime.connection, output) {
+    consumer = source->stream.attach(paused);
+    source->stream.playback(consumer, paused, muted, volume);
+    root.setStyle({.fill = rgbHex(0x101218)});
+    root.setClipChildren(true);
+    auto node = std::make_unique<VideoNode>();
+    image = node.get();
+    image->fit = assignment.value("mode", "cover");
+    root.addChild(std::move(node));
+    surface.setRenderContext(&runtime.renderer);
+    surface.setSceneRoot(&root);
+    surface.holdFirstFrameUntil([this] { return presented != 0; });
+    surface.setConfigureCallback([this](auto, auto) { layout(); });
+    surface.setScaleChangedCallback([this](float) { layout(); });
+    if (!surface.initialize()) {
+      source->stream.detach(consumer);
+      throw std::runtime_error("Cannot create native video surface");
     }
   }
+  ~State() {
+    source->stream.detach(consumer);
+    surface.setSceneRoot(nullptr);
+  }
+  void layout() {
+    root.setSize(surface.width(), surface.height());
+    image->setSize(surface.width(), surface.height());
+    surface.requestRedraw();
+  }
+  void tick() {
+    source->stream.drain();
+    auto frame = pausedFrame ? pausedFrame : source->stream.frame();
+    if (!frame)
+      return;
+    if (frame->serial == presented) {
+      if (!loaded && surface.width() > 0 && surface.height() > 0) {
+        surface.renderNow();
+        loaded = true;
+      }
+      return;
+    }
+    if (paused) {
+      if (!frozen)
+        frozen = std::make_unique<VideoTextures>(runtime);
+      frozen->upload(frame);
+      pausedFrame = frame;
+      image->textures = frozen.get();
+    } else {
+      source->texture.upload(frame);
+      image->textures = &source->texture;
+    }
+    image->markPaintDirty();
+    presented = frame->serial;
+    surface.requestRedraw();
+    if (!loaded && surface.width() > 0 && surface.height() > 0) {
+      surface.renderNow();
+      loaded = true;
+    }
+  }
+};
+Video::Video(Runtime &runtime, const std::string &output, const Json &assignment) {
+  const auto &outputs = runtime.connection.outputs();
+  const auto at = std::find_if(outputs.begin(), outputs.end(), [&](const auto &candidate) {
+    return (candidate.connectorName.empty() ? candidate.interfaceName : candidate.connectorName) == output;
+  });
+  if (at == outputs.end())
+    throw std::runtime_error("Video display disconnected");
+  state = std::make_unique<State>(runtime, at->output, assignment);
 }
+Video::~Video() = default;
+void Video::addFds(std::vector<pollfd> &fds) const {
+  if (error.empty())
+    fds.push_back({state->source->stream.descriptor(), POLLIN, 0});
 }
+int Video::timeout() const { return !error.empty() || state->loaded ? -1 : 50; }
+bool Video::ready() const { return state->loaded && error.empty(); }
+bool Video::running() const { return state->surface.isRunning() && error.empty(); }
+void Video::tick() {
+  if (!error.empty())
+    return;
+  try {
+    error = state->source->stream.status().value("error", "");
+    if (error.empty())
+      state->tick();
+  } catch (const std::exception &e) {
+    error = e.what();
+  }
+}
+void Video::control(const std::string &property, const Json &value) {
+  if (property == "pause") {
+    const bool paused = value.get<bool>();
+    if (paused && !state->paused) {
+      state->pausedFrame =
+          state->image->textures ? state->image->textures->frame : state->source->stream.frame();
+      state->presented = 0;
+    }
+    if (!paused && state->paused) {
+      state->pausedFrame.reset();
+      state->image->textures = &state->source->texture;
+      state->frozen.reset();
+      state->presented = 0;
+    }
+    state->paused = paused;
+  } else if (property == "mute")
+    state->muted = value.get<bool>();
+  else if (property == "volume")
+    state->volume = value.get<int>();
+  else
+    throw std::runtime_error("Unknown video control");
+  state->source->stream.playback(state->consumer, state->paused, state->muted, state->volume);
+  state->tick();
+}
+Json Video::status() const { return state->source->stream.status(); }
+} // namespace ballpaper

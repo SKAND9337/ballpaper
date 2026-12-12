@@ -52,8 +52,11 @@ wallpaper explicitly. See [Niri's backdrop documentation](https://niri-wm.github
 
 ## Video or palette generation fails
 
-Video playback requires mpvpaper/libmpv and FFmpeg; palette generation requires
-Hellwal 1.0.9 or newer. The Nix package provides helper paths automatically.
+Video playback uses linked FFmpeg libraries and tries hardware decoding with a
+software fallback. `ballpaperctl status` includes the active decoder and audio
+errors under each output's `video` field. Audio needs a PulseAudio-compatible
+server (including PipeWire Pulse). YouTube search/download needs yt-dlp and
+FFmpeg tools; palette generation needs Hellwal 1.0.9 or newer. The Nix package provides helper paths automatically.
 Other packages must put them on PATH and install `ballpaper-helper` alongside the
 commands. Video decoding depends on codecs and hardware support. Videos start
 muted; adjust the picker controls or use `ballpaperctl unmute OUTPUT`.

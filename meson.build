@@ -64,8 +64,9 @@ native_dep = declare_dependency(link_with: native,
   dependencies: [noctalia_ui_dep, dependency('libwebp'), common_dep])
 
 executable('ballpaper', ['src/picker.cpp', 'src/file_chooser.cpp', 'src/layout_editor.cpp', 'src/gallery.cpp', 'src/gallery_layout.cpp', 'src/glass.cpp', 'src/compositor_blur.cpp', blur_h, blur_c, 'src/slices.cpp', 'src/slice_node.cpp', 'src/background.cpp', layer_h, layer_c], dependencies: native_dep, install: true)
-executable('ballpaperd', ['src/daemon.cpp', 'src/background.cpp', 'src/video.cpp', layer_h, layer_c],
-  dependencies: native_dep, install: true)
+media_deps = [dependency('libavformat'), dependency('libavcodec'), dependency('libavutil'), dependency('libswscale'), dependency('libswresample'), dependency('libpulse')]
+executable('ballpaperd', ['src/daemon.cpp', 'src/background.cpp', 'src/video.cpp', 'src/media_stream.cpp', 'src/audio_output.cpp', layer_h, layer_c],
+  dependencies: [native_dep, media_deps], install: true)
 executable('ballpaperctl', 'src/control.cpp', dependencies: native_dep, install: true)
 executable('ballpaper-helper', 'src/helper.cpp', install: true)
 test('model-and-ipc', executable('model-test', 'tests/model_test.cpp', dependencies: common_dep))

@@ -20,11 +20,12 @@ skwd-deck, skwd-lens and skwd-paper engines; those engines are not bundled here.
 | History and display locks | Persisted 64-entry history per display, previous/forward, missing-file skipping, automatic-change locks; **Filters / info → Displays / history** |
 | Conditional schedules | First matching rule per display; nested All/Any/Not; time, date, weekdays, year, sunrise/sunset, weather, power, battery and connected-display predicates; native rule editor and TOML/CLI |
 | Location and weather | Explicit coordinates in the rule page or CLI; Open-Meteo weather cache refreshed while weather rules exist; no inferred location |
-| Bing Daily | Eight recent images by market, thumbnails, UHD download and attribution; **Wallhaven → Bing Daily** |
-| YouTube | Search/URL discovery, thumbnails, bounded download and attribution; **Wallhaven → YouTube videos**; optional external yt-dlp |
-| Image-effect stacks | Ordered grayscale, sepia, invert, warm, cool, posterize, vignette and blur, after existing H/S/B/C controls; **Image adjustments** |
+| Bing Daily | Eight recent images by market, thumbnails, UHD download and attribution; **Library → Source: Bing Daily** |
+| YouTube | Search/URL discovery, thumbnails, bounded download and attribution; **Library → Source: YouTube**; yt-dlp bundled in Nix |
+| Image-effect stacks | Ordered grayscale, sepia, invert, warm, cool, posterize, vignette and blur, after existing H/S/B/C controls; **Library → Edit image**, also under Colours |
 | PNG export | Full-resolution edited PNG, preserved original and alpha, refusal to overwrite an existing destination; UI and CLI |
 | Saved palettes | Named palettes and per-wallpaper profiles; **Colours → Palette**; profiles used by automatic theme following |
+| Native video | Video plus GIF/APNG animation through in-process FFmpeg decoding, one decoder and shared YUV GPU textures per source, shared VAAPI/CUDA devices with software fallback, bounded audio, looping and independent per-display pause; no mpvpaper |
 | Playback policies | One audible player for duplicate videos, automatic battery pause/mute/threshold; **Displays** and CLI; manual intent survives automatic policy changes |
 | Event hooks | Wallpaper-success/stop events with literal argument substitution, child-process limits and timeouts; `hooks.toml` |
 | Look packs | Validated portable appearance/layout/transition/palette settings, preflight check, import backup and rollback; **Appearance** and CLI |
@@ -32,11 +33,12 @@ skwd-deck, skwd-lens and skwd-paper engines; those engines are not bundled here.
 
 Existing image/video playback, eight layouts, transition imports, Wallhaven,
 linked folders, shared scheduling, random intervals, Hellwal and Noctalia remain
-in place. This branch does not replace the rendering architecture.
+in place. Video now uses Ballpaper's own background surfaces and shared GLES renderer.
 
 ## Review walkthrough
 
-1. Open the library and choose **Filters / info**. Mark a favourite, add tags,
+1. Open **Library** and choose Local files, Wallhaven, Bing Daily or YouTube in
+   the **Source** selector. For local files choose **Filters / info**. Mark a favourite, add tags,
    try shape/resolution filters, and save those filters to a bucket. **Show hidden**
    makes hidden entries available again; hiding never deletes a wallpaper.
 2. Open **Displays / history**. Assign different buckets, lock one display,
@@ -190,10 +192,19 @@ completed with all 23 Meson unit suites passing, plus these six integration scri
 workspace test uses Pixman because this host cannot initialise headless Sway EGL.
 App rendering still runs through software GLES.
 
+The native playback revision adds `native_video.py`: two outputs share one source
+(including a symlink alias), loop, pause independently and stop decoding when both
+are paused. A private PulseAudio null sink verifies actual volume/mute samples and
+stream teardown. `library_sources_ui.py` exercises source selection, a fixture
+YouTube search/download/apply, errors and cancellation; `wallhaven_ui.py` covers
+saved searches and collections after the navigation change.
+
 Online parser tests use fixtures. A live Bing smoke test returned eight results
-and downloaded/decoded a 3840×2160 UHD image in a disposable directory.
-YouTube downloads require a separately installed
-`yt-dlp` on PATH and ffmpeg; network availability, account restrictions and upstream
+and downloaded/decoded a 3840×2160 UHD image in a disposable directory. A live
+YouTube search returned 22 videos, and a separate live URL download produced a
+474,561-byte MKV. The UI download/apply test uses a local helper fixture.
+YouTube uses `yt-dlp` and FFmpeg tools, bundled in the Nix package and development
+shell; other packages declare these dependencies. network availability, account restrictions and upstream
 API changes can still make individual requests fail. Niri and Hyprland providers
 have protocol fixtures, including legacy negative IDs and newer Hyprland workspace
 addresses; real compositor sessions still need manual review. The baseline
@@ -207,12 +218,15 @@ Umbriel workspace integration remains covered separately.
 | Wallpaper Engine | Scene loading/rendering, editable project properties, shaders/assets and scene audio |
 | Semantic search | Local model/runtime, embedding index, background indexing and ranked query UI |
 | Theme generators | Iris/Matugen/Wallust/Pywal/Caelestia/DMS/end-4 adapters and app templates; full 50-role Material editor |
-| Rendering and power | Shared Vulkan devices/video decoders, idle/occlusion playback policy, native scene/video pipeline |
+| Rendering and power | Vulkan/zero-copy video interop, idle/occlusion playback policy and native scene pipeline |
 | Desktop integration | KDE/KWin workspace and wallpaper/backdrop paths; Niri backdrop playback |
 | UI parity | Configurable keyboard mappings, localization/RTL, remaining upstream picker/presentation controls and transition catalogue differences |
 | Rich metadata | Weather annotations/filtering, broader source metadata editing and upstream-specific metadata fields |
 | Packs and editing | Custom-effect assets/full theme packs, additional upstream image filters, richer palette naming/profile management and mouse-based playlist reordering |
 
-These are explicit follow-up implementation areas, not hidden behind placeholder
-buttons. In particular, a process wrapper around mpvpaper does not deliver the
-shared native video/scene performance advertised by skwd-paper.
+Video frames are decoded once per source and uploaded once for all playing
+outputs. Paused displays retain their own frame; pausing every consumer stops
+decoding. Hardware frames currently pass through CPU YUV buffers before upload:
+this is not zero-copy interop. The isolated renderer uses llvmpipe; CUDA decoding
+was exercised, but native GPU rendering performance has not been established by
+these tests. HDR tone mapping and orientation metadata remain unsupported. Wallpaper Engine scenes remain a separate unimplemented renderer.

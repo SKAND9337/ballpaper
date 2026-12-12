@@ -2,7 +2,7 @@
   void openWallhaven(const std::string& page) {
     onlineProvider="Wallhaven";
     if(selectionMode)toggleSelection();
-    ++whGeneration;remote=true;bucketsPage=layerSettings=colors=about=false;
+    cancelLibrarySearch();remote=true;bucketsPage=layerSettings=colors=about=false;
     libraryReveal=viewMenu=editingPath=editingSearch=false;whEdit.clear();whDraft.clear();
     whPage=page;pageScroll=0;dropdown.reset();
     if(page=="search")query=whFilters.value("q","");
@@ -154,8 +154,6 @@
       for(int i=0;i<4;++i)iconButton(left+(i%2)*(half+8),240+(i/2)*54,half,"photo",names[i],[this,mode=modes[i]]{wallhavenDiscover(mode);});
       button(left,362,area,"Match my display…",[this]{const auto [width,height]=editorDisplay();whFilters.erase("resolutions");whFilters["atleast"]=std::to_string(static_cast<int>(width))+"x"+std::to_string(static_cast<int>(height));whCollection=Json::object();openWallhaven("search");});
       paragraph(left,420,"Browse collections, save searches and link them to buckets. Scheduled wallpapers keep working with your downloaded collection when offline.",area,14,4);
-      button(left,550,half,"Bing Daily",[this]{openDiscovery("Bing");});
-      button(left+half+8,550,half,"YouTube videos",[this]{openDiscovery("YouTube");});
       endScroll();
     } else if(whPage=="search") {
       beginScroll(182,h-68,930);

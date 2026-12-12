@@ -47,6 +47,6 @@ Keep the renderer outside Ballpaper's process. A suitable adapter needs:
    scripting and at least one deliberate unsupported/failure case on each
    target compositor.
 
-Ballpaper's current video path remains independent of this work: mpvpaper/libmpv and
-headless FFmpeg provide local playback without the scene renderer or its GTK/CEF
-package closure.
+Ballpaper's current video path remains independent of this work: native FFmpeg
+decoding and Ballpaper's GLES background surfaces provide local playback without
+the scene renderer or its GTK/CEF package closure.

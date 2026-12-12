@@ -38,6 +38,9 @@ int main() {
     std::ofstream(dir / "library/ignore.txt");
     fs::create_directory_symlink(dir / "library", dir / "library/sub/loop");
     check(scanLibrary(dir / "library").size() == 2, "Library filtering / recursive scan failed");
+    std::ofstream(dir / "library/motion.GIF"); std::ofstream(dir / "library/motion.apng");
+    check(scanLibrary(dir / "library").size() == 4 && isVideo("motion.GIF") && isVideo("motion.apng"),
+      "Animated image formats were not included in the library");
     check(validMode("cover") && !validMode("unknown"), "Mode validation failed");
     auto state = readState(dir / "state.json");
     state["outputs"]["DP-1"] = {{"path", "/a path/日本語.png"}, {"mode", "contain"}};

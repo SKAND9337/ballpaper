@@ -51,9 +51,10 @@ SearchResults parseYouTube(const Json& data,const fs::path& library) {
   const auto rows=data.contains("entries")?data["entries"]:Json::array({data});
   if(!rows.is_array())throw std::runtime_error("Invalid video search response");
   for(const auto& row:rows) {
-    if(!row.is_object())continue;const auto id=row.value("id","");if(!videoId(id))continue;
+    if(!row.is_object() || !row.value("id",Json()).is_string())continue;
+    const auto id=row["id"].get<std::string>();if(!videoId(id))continue;
     if(row.value("live_status",Json()).is_string() && row["live_status"]=="is_live")continue;
-    Item item{(library/"YouTube"/(id+".mkv")).string(),row.value("title",id),"https://i.ytimg.com/vi/"+id+"/hqdefault.jpg","https://www.youtube.com/watch?v="+id,"https://www.youtube.com/watch?v="+id,row.value("channel",Json()).is_string()?row["channel"].get<std::string>():""};
+    Item item{(library/"YouTube"/(id+".mkv")).string(),row.value("title",Json()).is_string()?row["title"].get<std::string>():id,"https://i.ytimg.com/vi/"+id+"/hqdefault.jpg","https://www.youtube.com/watch?v="+id,"https://www.youtube.com/watch?v="+id,row.value("channel",Json()).is_string()?row["channel"].get<std::string>():""};
     item.metadata={{"provider","YouTube"},{"id",id}};
     if(row.value("duration",Json()).is_number())item.metadata["duration"]=row["duration"];
     result.items.push_back(std::move(item));if(result.items.size()==24)break;
@@ -63,8 +64,9 @@ SearchResults parseYouTube(const Json& data,const fs::path& library) {
 SearchResults searchYouTube(const std::string& query,const fs::path& library,const std::atomic_bool* alive) {
   if(query.empty() || query.size()>512)throw std::runtime_error("Enter a video search or YouTube URL (up to 512 characters)");
   const bool link=query.starts_with("https://www.youtube.com/watch?") || query.starts_with("https://youtu.be/");
-  const auto result=runTool({"yt-dlp","--ignore-config","--no-playlist","--flat-playlist","--dump-single-json","--skip-download","--socket-timeout","15","--",link?query:"ytsearch24:"+query},std::chrono::seconds(90),alive);
-  if(result.code)throw std::runtime_error("YouTube search needs yt-dlp: "+result.error.substr(0,240));
+  const auto result=runTool({"yt-dlp","--ignore-config","--no-playlist","--flat-playlist","--dump-single-json","--skip-download","--socket-timeout","10","--retries","1","--extractor-retries","1","--",link?query:"ytsearch24:"+query},std::chrono::seconds(45),alive);
+  if(result.code==127)throw std::runtime_error("YouTube needs yt-dlp. Use the current Ballpaper package or development shell, which includes it.");
+  if(result.code)throw std::runtime_error("YouTube search failed: "+result.error.substr(0,600));
   return parseYouTube(Json::parse(result.output),library);
 }
 fs::path onlineThumbnail(const std::string& url,const std::atomic_bool* alive) {

@@ -1,7 +1,7 @@
 { lib, stdenv, meson, ninja, pkg-config, wayland-scanner, wayland, wayland-protocols,
   libglvnd, freetype, fontconfig, cairo, pango, harfbuzz, libxkbcommon, glib,
   nlohmann_json, tomlplusplus, libwebp, stb, fetchFromGitHub, autoAddDriverRunpath, makeWrapper,
-  mpvpaper, ffmpeg-headless, hellwal, curl, libsecret, wl-clipboard, xdg-utils, dbus }:
+  ffmpeg-headless, libpulseaudio, yt-dlp, hellwal, curl, libsecret, wl-clipboard, xdg-utils, dbus }:
 stdenv.mkDerivation {
   pname = "ballpaper";
   version = "0.1.0";
@@ -12,7 +12,7 @@ stdenv.mkDerivation {
   };
   nativeBuildInputs = [ meson ninja pkg-config wayland-scanner autoAddDriverRunpath makeWrapper ];
   buildInputs = [ wayland wayland-protocols libglvnd freetype fontconfig cairo pango
-    harfbuzz libxkbcommon glib nlohmann_json tomlplusplus libwebp curl libsecret
+    harfbuzz libxkbcommon glib nlohmann_json tomlplusplus libwebp curl libsecret ffmpeg-headless libpulseaudio
     (stb.overrideAttrs (_: {
       version = "unstable-2025-10-26";
       src = fetchFromGitHub {
@@ -25,9 +25,9 @@ stdenv.mkDerivation {
   nativeCheckInputs = [ dbus ];
   doCheck = true;
   postFixup = ''
-    wrapProgram $out/bin/ballpaper --prefix PATH : ${lib.makeBinPath [ mpvpaper ffmpeg-headless hellwal wl-clipboard xdg-utils ]}
-    wrapProgram $out/bin/ballpaperd --prefix PATH : ${lib.makeBinPath [ mpvpaper ffmpeg-headless hellwal ]}
-    wrapProgram $out/bin/ballpaperctl --prefix PATH : ${lib.makeBinPath [ ffmpeg-headless hellwal ]}
+    wrapProgram $out/bin/ballpaper --prefix PATH : ${lib.makeBinPath [ ffmpeg-headless yt-dlp hellwal wl-clipboard xdg-utils ]}
+    wrapProgram $out/bin/ballpaperd --prefix PATH : ${lib.makeBinPath [ ffmpeg-headless hellwal ]}
+    wrapProgram $out/bin/ballpaperctl --prefix PATH : ${lib.makeBinPath [ ffmpeg-headless yt-dlp hellwal ]}
   '';
   meta = { description = "Native Wayland wallpaper browser"; license = lib.licenses.mit;
     platforms = lib.platforms.linux; mainProgram = "ballpaper"; };

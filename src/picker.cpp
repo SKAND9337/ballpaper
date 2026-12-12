@@ -208,6 +208,7 @@ public:
   }
   ~Picker() {
     if(scanAlive)*scanAlive=false;
+    if(discoveryAlive)*discoveryAlive=false;
     themeColourTimer.stop();
     sampleA.changed=sampleB.changed={};sampleA.clear();sampleB.clear();
     selectionPreview.changed={};selectionPreviewNode=nullptr;
@@ -458,46 +459,79 @@ private:
   void localLibrary() {
     automationPage.clear();automationEdit.clear();
     libraryTools=false;libraryEdit.clear();
-    ++whGeneration;whEdit.clear();
+    cancelLibrarySearch();whEdit.clear();
     bucketsPage=false;
     layerSettings = editingBorder = false;
     remote = colors = about = false; query.clear(); editingSearch = false; rescan();
   }
   std::string onlineProvider="Wallhaven";
-  void searchDiscovery() {
-    if(busy)return;
-    const auto provider=onlineProvider,search=query;const auto library=directory;const auto generation=++whGeneration;
-    remote=true;whPage="results";bucketsPage=layerSettings=colors=about=false;++scanGeneration;scanning=false;
-    work([this,provider,search,library,generation]{
-      auto result=provider=="Bing"?searchBing(library,search.empty()?"en-GB":search,&alive):searchYouTube(search,library,&alive);
-      DeferredCall::callLater([this,result=std::move(result),generation]() mutable {if(!alive || generation!=whGeneration)return;items=std::move(result.items);remotePage=remoteLastPage=1;whTotal=result.total;selected=0;filter();invalidate();});
-      return std::string("Choose a wallpaper to download and apply. Source attribution is saved with the file.");
+  bool discovering=false, discoveryFailed=false;
+  std::shared_ptr<std::atomic_bool> discoveryAlive;
+  void cancelLibrarySearch() {
+    ++whGeneration;if(discoveryAlive)*discoveryAlive=false;discovering=false;
+  }
+  void runLibrarySearch(std::function<SearchResults(const std::atomic_bool*)> search) {
+    cancelLibrarySearch();const auto generation=whGeneration;
+    discoveryAlive=std::make_shared<std::atomic_bool>(true);const auto cancel=discoveryAlive;
+    remote=true;whPage="results";bucketsPage=layerSettings=colors=about=editingSearch=editingPath=false;
+    ++scanGeneration;if(scanAlive)*scanAlive=false;scanning=false;
+    discovering=true;discoveryFailed=false;whTotal=0;items.clear();filter();
+    status="Searching "+onlineProvider+"…";invalidate();
+    launch([this,search=std::move(search),generation,cancel]{
+      SearchResults result;std::string error;
+      try{result=search(cancel.get());}catch(const std::exception& e){error=e.what();}
+      if(!alive || !*cancel)return;
+      DeferredCall::callLater([this,result=std::move(result),error,generation]() mutable {
+        if(!alive || !remote || generation!=whGeneration)return;
+        discovering=false;discoveryFailed=!error.empty();
+        items=std::move(result.items);remotePage=result.page;remoteLastPage=result.lastPage;whTotal=result.total;
+        if(onlineProvider=="Wallhaven" && !result.seed.empty())whFilters["seed"]=result.seed;
+        status=error.empty()?(items.empty()?"No results. Try another search.":"Choose a wallpaper to download and set."):error;
+        selected=0;filter();invalidate();
+      });
     });
   }
+  void showLibrary() {
+    automationPage.clear();automationEdit.clear();libraryTools=false;libraryEdit.clear();
+    bucketsPage=layerSettings=colors=about=editingPath=editingSearch=false;
+    if(remote){whPage="results";invalidate();}else localLibrary();
+  }
+  void chooseLibrarySource(int index) {
+    if(busy){status="Wait for the current download or save to finish.";invalidate();return;}
+    cancelLibrarySearch();dropdown.reset();libraryReveal=viewMenu=false;
+    automationPage.clear();automationEdit.clear();libraryTools=false;libraryEdit.clear();
+    bucketsPage=layerSettings=colors=about=editingPath=editingSearch=false;
+    if(selectionMode){selectionMode=false;marked.clear();gallery.setView(selectionView);}
+    whEdit.clear();whBucketTarget.clear();whCollection=Json::object();items.clear();filtered.clear();selected=0;
+    if(index==0){localLibrary();return;}
+    if(index==1){onlineProvider="Wallhaven";query=whFilters.value("q","");remote=true;searchRemote();return;}
+    openDiscovery(index==2?"Bing":"YouTube");
+  }
+  void searchDiscovery() {
+    if(busy)return;
+    const auto provider=onlineProvider,search=query;const auto library=directory;
+    runLibrarySearch([provider,search,library](const auto* alive){return provider=="Bing"?searchBing(library,search.empty()?"en-GB":search,alive):searchYouTube(search,library,alive);});
+  }
   void openDiscovery(const std::string& provider) {
-    onlineProvider=provider;query=provider=="Bing"?"en-GB":"";whCollection=Json::object();remote=true;whPage="results";items.clear();filtered.clear();filter();
-    status=provider=="Bing"?"Enter a market such as en-GB or en-US.":"Search YouTube or paste a video URL. Downloads need yt-dlp and ffmpeg.";
+    cancelLibrarySearch();onlineProvider=provider;query=provider=="Bing"?"en-GB":"";
+    whEdit.clear();whCollection=Json::object();remote=true;whPage="results";
+    bucketsPage=layerSettings=colors=about=editingPath=false;discoveryFailed=false;
+    items.clear();filtered.clear();selected=0;whTotal=0;filter();
+    status=provider=="Bing"?"Choose a daily wallpaper. Change the market above to browse another region.":"Type a search or paste a YouTube video URL, then press Enter.";
+    editingSearch=provider=="YouTube";replaceInput=true;
     if(provider=="Bing")searchDiscovery();else invalidate();
   }
   void searchRemote(int number = 1) {
     if(onlineProvider!="Wallhaven"){searchDiscovery();return;}
     if(busy)return;
-    bucketsPage=layerSettings=editingBorder=colors=about=editingSearch=editingPath=false;
-    remote=true;whPage="results";whEdit.clear();++scanGeneration;scanning=false;
+    whEdit.clear();
     if(whCollection.empty())whFilters["q"]=query;
     if(number==1)whFilters["seed"]="";
-    const auto filters=whFilters,source=whCollection;const auto library=directory;const auto generation=++whGeneration;
+    const auto filters=whFilters,source=whCollection;const auto library=directory;
     try{whSettings["filters"]=filters;saveWallhavenSettings(whSettings);}catch(const std::exception& e){status=e.what();}
-    work([this,filters,source,library,number,generation]{
-      WallhavenClient client(wallhavenApiKey(&alive),&alive);
-      auto results=source.empty()?client.search(filters,number,library):client.collection(source,number,library);
-      DeferredCall::callLater([this,results=std::move(results),generation]() mutable {
-        if(!alive || !remote || generation!=whGeneration)return;
-        items=std::move(results.items);remotePage=results.page;remoteLastPage=results.lastPage;whTotal=results.total;
-        if(!results.seed.empty())whFilters["seed"]=results.seed;
-        selected=0;filter();invalidate();
-      });
-      return std::string("Choose a wallpaper, or open Details to explore tags and related images.");
+    runLibrarySearch([filters,source,library,number](const auto* alive){
+      WallhavenClient client(wallhavenApiKey(alive),alive);
+      return source.empty()?client.search(filters,number,library):client.collection(source,number,library);
     });
   }
   void select(std::size_t index) {
@@ -780,10 +814,10 @@ private:
       if(placementBounds.h>0 && inside(placementBounds,px,py)){
         draggingPlacement=true;updatePlacement();return;
       }
-      if (py < 58 && px > 188 && px < window.width() - 130) { window.beginMove(event.serial); return; }
       for (const auto& hit : hits) if (px >= hit.x && px < hit.x + hit.w && py >= hit.y && py < hit.y + hit.h) {
         auto action = hit.action; action(); return;
       }
+      if (py < 58 && px > 188 && px < window.width() - 130) { window.beginMove(event.serial); return; }
       if (viewMenu || libraryReveal) { viewMenu = libraryReveal = false; invalidate(); return; }
       if(galleryActive()) {
         auto hit=gallery.hit(px-216,py-224);
@@ -2747,18 +2781,23 @@ private:
     auto canvas=std::make_unique<GalleryNode>(gallery);galleryNode=canvas.get();
     canvas->setPosition(left,224);canvas->setSize(area,h-376);root->addChild(std::move(canvas));
     if(filtered.empty()) {
-      text(*root,left,h*.45F,scanning?"Reading your collection…":"Choose your next wallpaper",23,ink,area);
-      text(*root,left,h*.45F+40,remote?"Search Wallhaven above and press Enter.":"Choose a folder with images or videos to get started.",13,muted,area);
+      const auto heading=scanning?"Reading your collection…":discovering?"Searching "+onlineProvider+"…":remote?(discoveryFailed?"Search couldn't complete":onlineProvider=="YouTube"?"Find a video wallpaper":"Find your next wallpaper"):"Choose your next wallpaper";
+      text(*root,left,h*.45F,heading,23,ink,area);
+      paragraph(left,h*.45F+40,remote?status:"Choose a folder with images or videos to get started.",area,13,4);
     }
     text(*root,left,59,editingPath?"Open saves this folder as the default for the app and layer picker.":remote?(whCollection.empty()?onlineProvider+" · "+std::to_string(whTotal)+" results":whCollection.value("label","Collection")):selectionMode?"Selecting from All wallpapers":"Bucket: "+bucketConfig["buckets"][bucketConfig["active_bucket"].get<std::string>()]["name"].get<std::string>()+" · "+directory.string(),10,muted,area);
     const float searchWidth = area - (!editingPath ? 290 : 190);
     surface(*root,left,80,searchWidth,36,rgbHex(appColours.palette.container),10);
     text(*root,left+12,89,editingPath?pathDraft+"│":editingSearch?query+"│":query.empty()?(remote?(onlineProvider=="Bing"?"Bing market: en-GB":"Search "+onlineProvider+"…"):"Search wallpapers…"):query,13,editingSearch||editingPath?ink:muted,searchWidth-24,editingPath||editingSearch?TextEllipsize::Start:TextEllipsize::End);
     hit(left,80,searchWidth,36,[this]{if(!editingPath)editingSearch=true;invalidate();});
-    if(remote && !editingPath){button(w-312,80,88,"Browse",[this]{openWallhaven(onlineProvider=="Wallhaven"?"search":"discover");});button(w-216,80,92,"Details",[this]{if(onlineProvider=="Wallhaven")openWallhavenDetails();else if(!filtered.empty()){const auto& item=items[filtered[selected]];status=item.artist+" · "+item.source;invalidate();}});}
+    if(remote && !editingPath){
+      if(onlineProvider=="Wallhaven")button(w-312,80,88,"Filters…",[this]{openWallhaven("search");});
+      else button(w-312,80,88,"Clear",[this]{cancelLibrarySearch();query.clear();items.clear();filter();discoveryFailed=false;editingSearch=true;status=onlineProvider=="YouTube"?"Type a search or paste a YouTube video URL, then press Enter.":"Enter a Bing market such as en-GB.";invalidate();});
+      button(w-216,80,92,"Details",[this]{if(onlineProvider=="Wallhaven")openWallhavenDetails();else if(!filtered.empty()){const auto& item=items[filtered[selected]];status=item.artist+" · "+item.source;invalidate();}});
+    }
     if(!remote && !editingPath)button(w-312,80,92,"Filters / info",[this]{openLibraryTools();});
     if (!remote || editingPath) button(w-212,80,88,editingPath?"Cancel":"Folder…",[this]{if(editingPath){editingPath=false;invalidate();}else chooseFolder();});
-    button(w-116,80,86,editingPath?"Open":remote?"Search":"Refresh",[this]{if(editingPath)openFolder();else if(remote){whCollection=Json::object();searchRemote();}else rescan();});
+    button(w-116,80,86,editingPath?"Open":discovering?"Cancel":remote?"Search":"Refresh",[this]{if(discovering){cancelLibrarySearch();status="Search cancelled.";invalidate();}else if(editingPath)openFolder();else if(remote){whCollection=Json::object();searchRemote();}else rescan();});
     const float toolbarWidth=(area-8)/2;
     button(left,126,toolbarWidth,"View: "+std::string(galleryNames[static_cast<int>(gallery.view)])+" ▾",[this]{if(selectionMode)return;viewMenu=!viewMenu;libraryReveal=false;invalidate();});
     button(left+toolbarWidth+8,126,toolbarWidth,"Effect: "+effectName(libraryTransition.effect)+" ▾",[this]{libraryReveal=!libraryReveal;viewMenu=false;invalidate();},libraryReveal);
@@ -2769,7 +2808,7 @@ private:
       const auto& item=items[filtered[selected]];
       const bool video=isVideo(item.path);
       text(*root,left,h-142,item.name,18,ink,area);
-      if(video){
+      if(video && !remote){
         button(left,h-110,90,paused?"Resume":"Pause",[this]{paused=!paused;playback("pause",paused);},false,28);
         button(left+98,h-110,90,mutedAudio?"Unmute":"Mute",[this]{mutedAudio=!mutedAudio;playback("mute",mutedAudio);},false,28);
         button(left+196,h-110,100,"Vol "+std::to_string(volume),[this]{volume=volume>=100?0:volume+10;playback("volume",volume);},false,28);
@@ -2791,6 +2830,7 @@ private:
       button(left,h-64,36,"←",[this]{if(remote){if(remotePage>1)searchRemote(remotePage-1);}else navigateGallery(-1);});
       button(left+44,h-64,36,"→",[this]{if(remote){if(remotePage<remoteLastPage)searchRemote(remotePage+1);}else navigateGallery(1);});
       button(left+88,h-64,104,gallery.preview?"Back to view":"Preview",[this]{gallery.preview=!gallery.preview;invalidate();});
+      if(!filtered.empty() && !isVideo(items[filtered[selected]].path))button(left+200,h-64,112,"Edit image",[this]{openImageAdjustments();});
 
       button(w-174,h-64,144,busy?"Working…":remote?"Download + set":"Set wallpaper",[this]{apply();},true);
     }
@@ -2811,7 +2851,7 @@ private:
     else if (pointerInside && px >= 14 && px < 174 && py >= y && py < y + 34)
       surface(*root, 14, y, 160, 34, rgbHex(appColours.palette.container), 8);
     if (active) rect(*root, 14, y + 10, 3, 18, accent, 1);
-    const std::map<std::string,std::string> symbols{{"Library","photo"},{"Wallhaven","world"},{"Buckets","folders"},{"Workspaces","layout-grid"},{"Schedule","clock"},{"Colours","palette"},{"Layer picker","stack-2"},{"Effects","sparkles"},{"Appearance","adjustments"},{"About","info-circle"}};
+    const std::map<std::string,std::string> symbols{{"Library","photo"},{"Displays","device-desktop"},{"Buckets","folders"},{"Workspaces","layout-grid"},{"Schedule","clock"},{"Colours","palette"},{"Layer picker","stack-2"},{"Effects","sparkles"},{"Appearance","adjustments"},{"About","info-circle"}};
     icon(27,y+7,symbols.at(label),20,active?ink:muted);
     text(*root, 56, y + 8, label, 13, active ? ink : muted, 110);
     hit(14, y, 160, 34, [this, action=std::move(action)] {
@@ -2850,8 +2890,8 @@ private:
     sidebarLogo(savedAppearance.sidebarLogo, 40 - logoSize / 2.0F, 42 - logoSize / 2.0F, logoSize);
     text(*root, 68, 30, "Ballpaper", 23, ink);
     text(*root, 26, 88, "WALLPAPERS", 10, muted, 150);
-    navigation(108,"Library",[this]{localLibrary();},galleryActive()&&!remote);
-    navigation(144,"Wallhaven",[this]{if(selectionMode)toggleSelection();whBucketTarget.clear();openWallhaven("discover");},remote&&!bucketsPage&&!layerSettings&&!colors&&!about);
+    navigation(108,"Library",[this]{showLibrary();},automationPage.empty()&&!bucketsPage&&!layerSettings&&!colors&&!about);
+    navigation(144,"Displays",[this]{openAutomation("displays");},automationPage=="displays");
     navigation(180,"Buckets",[this]{openBuckets();},bucketsPage&&!workspacePage&&!schedulePage);
     navigation(216,"Workspaces",[this]{openBuckets();refreshWorkspaces();},bucketsPage&&workspacePage);
     navigation(252,"Schedule",[this]{openBuckets();schedulePage=true;invalidate();},bucketsPage&&schedulePage);
@@ -2861,8 +2901,14 @@ private:
     navigation(394,"Effects",[this]{openEffects();},layerSettings&&effectsTab);
     navigation(430,"Appearance",[this]{openLayerSettings();appearanceTab=true;invalidate();},layerSettings&&appearanceTab);
     navigation(h-54,"About",[this]{about=true;colors=layerSettings=editingBorder=false;editingRole.clear();invalidate();},about);
-    const std::string title = !automationPage.empty()?"Displays and automation":libraryTools?"Library filters and details":bucketsPage?(workspacePage?"Workspaces":schedulePage?"Schedule":"Buckets"):galleryActive() ? (remote ? onlineProvider : "Library") : colors ? (imageAdjustmentsPage ? "Image adjustments" : "Colours") : remote&&!layerSettings&&!colors&&!about ? "Wallhaven" : about ? "About Ballpaper" : appearanceTab ? "Appearance" : effectsTab ? "Effects library" : editingBorder?"Border colour":"Layer picker";
+    const std::string title = !automationPage.empty()?"Displays and automation":libraryTools?"Library":bucketsPage?(workspacePage?"Workspaces":schedulePage?"Schedule":"Buckets"):galleryActive() ? "Library" : colors ? (imageAdjustmentsPage ? "Image adjustments" : "Colours") : remote&&!layerSettings&&!colors&&!about ? "Library" : about ? "About Ballpaper" : appearanceTab ? "Appearance" : effectsTab ? "Effects library" : editingBorder?"Border colour":"Layer picker";
     text(*root,left,27,title,23,ink,area-110);
+    if(automationPage.empty() && !bucketsPage && !layerSettings && !colors && !about) {
+      const int source=!remote?0:onlineProvider=="Wallhaven"?1:onlineProvider=="Bing"?2:3;
+      dropdownButton(left+110,22,std::min(220.F,area-230),{"Source: Local files","Source: Wallhaven","Source: Bing Daily","Source: YouTube"},source,[this](int index){chooseLibrarySource(index);});
+      if(libraryTools)text(*root,left,59,"Filters and wallpaper information",11,muted,area);
+      else if(remote && whPage!="results")text(*root,left,59,"Wallhaven · "+whPage,11,muted,area);
+    }
     button(w-116,22,38,window.fullscreen()?"↙":"↗",[this]{window.toggleFullscreen();});
     button(w-68,22,38,"×",[this]{running=false;});
     if(!automationPage.empty()){renderAutomation(left,area,h);finishScene();return;}

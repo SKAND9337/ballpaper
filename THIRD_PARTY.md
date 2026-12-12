@@ -110,10 +110,13 @@ C colour-generation/template helper. It is packaged as a separate executable;
 its source is not copied or linked into Ballpaper. It replaces Matugen in the
 default runtime dependencies.
 
-Video playback uses **[mpvpaper by GhostNaN](https://github.com/GhostNaN/mpvpaper)**
-(GPL-3.0), distributed as a separate executable and controlled over mpv's JSON
-IPC. FFmpeg supplies video thumbnails. Neither helper's source is copied or
-linked into Ballpaper. Nix pins their package versions through `flake.lock`.
+Video playback links **[FFmpeg](https://ffmpeg.org/)** libraries (avformat,
+avcodec, avutil, swscale and swresample) and **[PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/)**.
+FFmpeg's applicable licence depends on its build configuration; see the linked
+package's licence and [FFmpeg's licensing documentation](https://ffmpeg.org/legal.html).
+PulseAudio's client library is LGPL-2.1-or-later. FFmpeg tools also supply video
+thumbnails. **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** is a separate executable
+for YouTube discovery and downloads. Nix pins package versions through `flake.lock`.
 Wallhaven API results and downloaded artwork have their own authors and rights;
 source URLs are retained beside downloads. libcurl supplies HTTPS transport.
 

@@ -592,8 +592,9 @@ preview, and image/video handoffs retain their existing cut behaviour.
   browsing, asynchronous thumbnails, name search, hover and keyboard navigation.
 - PNG, JPEG and WebP images, per-display assignments, cover/contain/stretch/centre
   fitting, a unified, role-tagged effect library, reconnect handling and restart restoration.
-- Local MP4, MKV, WebM, MOV and M4V video through supervised **mpvpaper/libmpv**;
-  looping, thumbnails, per-display pause/resume, mute and volume. Videos start
+- Local MP4, MKV, WebM, MOV and M4V video, plus GIF/APNG animation, decoded directly by **FFmpeg in ballpaperd**;
+  shared decoding and YUV textures across displays, looping, thumbnails, per-display
+  pause/resume, mute and volume. Videos start
   muted. Image/video handoffs do not yet crossfade.
 - Wallhaven discovery, filters, saved searches, public/private collections and
   keyring-backed accounts. Collections and searches can supply linked buckets,
@@ -781,11 +782,13 @@ meson compile -C build
 ./build/ballpaper
 ```
 
-The Nix package includes runtime paths for mpvpaper, FFmpeg and Hellwal. Other
-packaging must put these helpers on `PATH`. Image browsing/rendering works
-without them; videos need mpvpaper and FFmpeg, and colour generation needs
-Hellwal 1.0.9 or newer. Clipboard paste uses `wl-paste` from wl-clipboard; source links use
-`xdg-open`. The Nix package uses headless FFmpeg to avoid SDL player dependencies.
+Video playback links FFmpeg and PulseAudio directly; there is no external wallpaper
+player. PulseAudio-compatible PipeWire servers are supported. The Nix package
+includes FFmpeg tools for metadata/thumbnails, yt-dlp for YouTube discovery/downloads,
+and Hellwal 1.0.9 or newer for colour generation. Other packages need those tools
+on `PATH` for the corresponding features. Clipboard paste uses `wl-paste` from
+wl-clipboard; source links use `xdg-open`. Nix uses headless FFmpeg to avoid SDL
+player dependencies.
 `ballpaper-helper` is an internal launcher and must be installed beside
 the executables. It ensures supervised helpers die if their owning process dies.
 

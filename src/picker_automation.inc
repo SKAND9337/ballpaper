@@ -4,7 +4,7 @@
   int ruleIndex=-1;
   void openAutomation(const std::string& page) {
     automationPage=page;libraryTools=false;libraryEdit.clear();automationEdit.clear();pageScroll=0;
-    bucketsPage=colors=layerSettings=remote=about=false;editingSearch=editingPath=false;
+    bucketsPage=colors=layerSettings=about=false;editingSearch=editingPath=false;
     try{bucketConfig=loadBuckets();scheduleSettings=loadSchedules();automationPlayback=loadPlaybackPolicy();}catch(const std::exception& e){status=e.what();}
     if(page=="displays")displayCommand(Json::object());
     invalidate();

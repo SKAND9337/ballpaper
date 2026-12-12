@@ -75,6 +75,7 @@ def main():
     env = dict(os.environ, XDG_RUNTIME_DIR=str(RUNTIME), XDG_STATE_HOME=str(ARTIFACTS / 'state'), XDG_CONFIG_HOME=str(ARTIFACTS / 'config'), XDG_CACHE_HOME=str(ARTIFACTS / 'cache'),
                WLR_BACKENDS='headless', WLR_HEADLESS_OUTPUTS='2', WLR_RENDERER='pixman',
                LIBGL_ALWAYS_SOFTWARE='1', BALLPAPER_SOCKET=str(RUNTIME / 'ballpaper.sock'))
+    env['PULSE_SERVER'] = 'unix:' + str(RUNTIME / 'no-user-audio')
     env.pop('WAYLAND_DISPLAY', None)
     env.pop('UMBRIEL_SOCKET', None)
     env.pop('DISPLAY', None)
@@ -161,7 +162,7 @@ def main():
     daemon = start([str(BIN / 'ballpaperd')], env, 'daemon-restored')
     wait_for(lambda: settled('HEADLESS-1', red) and settled('HEADLESS-2', blue), 'Assignments did not survive daemon restart')
 
-    # Local video uses a separately supervised C/libmpv helper, then returns to images.
+    # Local video is decoded in-process, then returns to images.
     video = LIBRARY / '09 Motion study.mkv'
     subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x100:rate=8',
                     '-t', '3', '-c:v', 'ffv1', '-threads', '1', str(video)], env=env, check=True)
@@ -183,14 +184,9 @@ def main():
     assert settled('HEADLESS-1', video), 'Broken video replaced valid assignment'
     ctl('pause', 'HEADLESS-1')
     children = [int(pid) for pid in Path(f'/proc/{daemon.pid}/task/{daemon.pid}/children').read_text().split()]
-    assert children, 'No supervised video child found'
+    assert not children, 'Native video unexpectedly spawned a playback process'
+    assert status()['HEADLESS-1']['video']['backend'] == 'ffmpeg'
     os.kill(daemon.pid, signal.SIGKILL); daemon.wait()
-    def child_exited(pid):
-        try:
-            return Path(f'/proc/{pid}/stat').read_text().split()[2] == 'Z'
-        except FileNotFoundError:
-            return True
-    wait_for(lambda: all(child_exited(pid) for pid in children), 'Video helper survived its owner')
     daemon = start([str(BIN / 'ballpaperd')], env, 'daemon-video-restored')
     wait_for(lambda: settled('HEADLESS-1', video), 'Video assignment did not restore', timeout=25)
     assert status()['HEADLESS-1']['current']['paused'] and status()['HEADLESS-1']['current']['volume'] == 30
@@ -200,7 +196,7 @@ def main():
     wait_for(lambda: screen('HEADLESS-1') != paused, 'Restored video did not resume')
     ctl('apply', red, '--output', 'HEADLESS-1')
     wait_for(lambda: settled('HEADLESS-1', red), 'Image did not replace video')
-    wait_for(lambda: screen('HEADLESS-1') == (230, 40, 50), 'Video helper obscures replacement image')
+    wait_for(lambda: screen('HEADLESS-1') == (230, 40, 50), 'Video surface obscures replacement image')
 
     # Hellwal generation, exact edited exports and light/dark isolation in private config.
     configdir = ARTIFACTS / 'config/hellwal/templates'; configdir.mkdir(parents=True)
@@ -301,7 +297,7 @@ def main():
         'grid and search', 'picker/service lifetime', 'stop', 'fixed-image retry',
         'video frames', 'pause/resume/mute/volume', 'failed-video rollback', 'video-to-image replacement',
         'Hellwal 16 colours', 'edited template output', 'light/dark isolation', 'clipboard paste', 'compact colour editor',
-        'helper parent-death cleanup', 'video settings restore']}
+        'native playback lifetime', 'video settings restore']}
     (ARTIFACTS / 'result.json').write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))
 

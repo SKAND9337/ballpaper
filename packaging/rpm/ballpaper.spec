@@ -32,15 +32,22 @@ BuildRequires:  pkgconfig(libwebp)
 BuildRequires:  pkgconfig(libcurl)
 BuildRequires:  pkgconfig(libsecret-1)
 BuildRequires:  stb-devel
+BuildRequires:  pkgconfig(libavformat)
+BuildRequires:  pkgconfig(libavcodec)
+BuildRequires:  pkgconfig(libavutil)
+BuildRequires:  pkgconfig(libswscale)
+BuildRequires:  pkgconfig(libswresample)
+BuildRequires:  pkgconfig(libpulse)
 Recommends:     wl-clipboard
 Recommends:     xdg-utils
 Recommends:     dejavu-sans-fonts
-Suggests:       mpvpaper
+Recommends:     ffmpeg
+Recommends:     yt-dlp
 Suggests:       hellwal
 
 %description
 Browse wallpapers and apply images and transitions in your existing Wayland
-session. Video wallpapers require mpvpaper and FFmpeg; generating palettes
+session. Video wallpapers use native FFmpeg decoding; generating palettes
 requires Hellwal. Noctalia palette following is optional.
 
 %prep

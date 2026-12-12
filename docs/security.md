@@ -10,8 +10,8 @@ wallpaper files. The [repository security policy](../SECURITY.md) defines suppor
 ## Local application boundaries
 
 Ballpaper runs as your desktop user. It is not a sandbox for hostile media.
-Images are decoded by native libraries; videos run through mpvpaper/libmpv and
-FFmpeg. Helpers inherit your user's access. Keep Ballpaper and those dependencies
+Images and videos are decoded in-process by native libraries, including FFmpeg.
+Download, thumbnail and theme helpers inherit your user's access. Keep Ballpaper and those dependencies
 updated, and use media you trust.
 
 The control interface uses a Unix socket restricted to the current user, with
