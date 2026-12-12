@@ -1,4 +1,5 @@
 #include "model.h"
+#include "history.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -75,6 +76,7 @@ std::vector<Item> scanLibrary(const fs::path& directory, const std::atomic_bool*
   while (it != end) {
     if (alive && !*alive) break;
     const auto entry = *it;
+    if(entry.is_directory(ec) && entry.path().filename().string().starts_with(".ballpaper-"))it.disable_recursion_pending();
     if (entry.is_regular_file(ec)) {
       const auto ext = lower(entry.path().extension().string());
       if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || isVideo(entry.path()))
@@ -88,7 +90,7 @@ std::vector<Item> scanLibrary(const fs::path& directory, const std::atomic_bool*
 }
 Json readState(const fs::path& path) {
   if (!fs::exists(path)) return {{"version", 1}, {"outputs", Json::object()}};
-  if (fs::file_size(path) > 1024 * 1024) throw std::runtime_error("State file is too large");
+  if (fs::file_size(path) > 16 * 1024 * 1024) throw std::runtime_error("State file is too large");
   std::ifstream stream(path);
   auto state = Json::parse(stream);
   if (state.value("version", 0) != 1 || !state.contains("outputs") || !state["outputs"].is_object())
@@ -116,7 +118,8 @@ Json readState(const fs::path& path) {
           || !assignment["mode"].is_string() || !validMode(assignment["mode"].get<std::string>()))throw std::runtime_error("Invalid saved workspace wallpaper");
     }
   }
-  for(const auto* field:{"stopped","rotation_paused"})if(state.contains(field)) {
+  validateHistory(state);
+  for(const auto* field:{"stopped","rotation_paused","locked"})if(state.contains(field)) {
     if(!state[field].is_object())throw std::runtime_error("Invalid rotation pause state");
     for(const auto& value:state[field])if(!value.is_boolean())throw std::runtime_error("Invalid rotation pause state");
   }

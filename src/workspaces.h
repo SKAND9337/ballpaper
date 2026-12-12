@@ -2,9 +2,12 @@
 #include "model.h"
 #include <chrono>
 #include <poll.h>
+#include <future>
 
 namespace ballpaper {
-// Nonblocking Umbriel event subscription. No helper process or periodic queries.
+Json niriWorkspaceEvent(Json rows,const Json& event,const std::string& session);
+Json hyprlandWorkspaceSnapshot(const Json& workspaces,const Json& monitors,const std::string& session);
+// Event subscriptions; Hyprland snapshots are fetched off the main thread.
 class Workspaces {
 public:
   Workspaces();
@@ -16,11 +19,16 @@ public:
   Json rows=Json::array();
   bool connected=false;
   std::string error;
+  std::string provider="Umbriel";
 private:
   void disconnect(const std::string& message);
   std::string path, input, output, session;
   std::size_t sent=0;
   int fd=-1;
   std::chrono::steady_clock::time_point retry{},deadline{};
+  bool refreshNeeded=false;
+  std::atomic_bool alive=true;
+  std::future<Json> snapshot;
+  std::uint64_t generation=0;
 };
 }

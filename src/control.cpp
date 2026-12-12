@@ -1,4 +1,12 @@
 #include "ipc.h"
+#include "library.h"
+#include "schedule.h"
+#include "providers.h"
+#include "palette_library.h"
+#include "playback_policy.h"
+#include "look_pack.h"
+#include "decoder.h"
+#include "settings.h"
 #include "buckets.h"
 #include "theme.h"
 #include "theme_targets.h"
@@ -11,16 +19,25 @@ int main(int argc, char** argv) {
   using namespace ballpaper;
   const std::string help = "Usage: ballpaperctl status | outputs | stop [OUTPUT]\n"
     "       ballpaperctl apply FILE [--output NAME] [--mode cover|contain|stretch|center]\n"
+    "       ballpaperctl look-pack export|check|import FILE.toml\n"
+    "       ballpaperctl playback-policy show | set deduplicate_audio|pause_on_battery|mute_on_battery on|off | set pause_below_percent 0..100\n"
+    "       ballpaperctl image effects FILE SETTINGS.toml | export FILE DESTINATION.png\n"
+    "       ballpaperctl palettes list | save|load|remove NAME | bind FILE\n"
+    "       ballpaperctl online bing [MARKET] | youtube QUERY | download ITEM.json | weather\n"
+    "       ballpaperctl schedule list|check|enable|disable | import FILE.toml | location LAT LONG|none\n"
+    "       ballpaperctl lock|unlock [OUTPUT] | history [list|previous|next|clear] [OUTPUT]\n"
     "       ballpaperctl pause|resume|mute|unmute [OUTPUT]\n       ballpaperctl volume 0..100 [OUTPUT]\n"
     "       ballpaperctl colors generate FILE [comfort|classic|neon|monochrome] | show | mode dark|light | set ROLE '#RRGGBB' | apply [noctalia|hellwal]\n"
     "       ballpaperctl colors targets [noctalia hellwal|none] | follow on|off | style comfort|classic|neon|monochrome\n"
     "       ballpaperctl colors noctalia-saved on|off\n"
     "       ballpaperctl appearance source builtin|noctalia | connect-noctalia\n"
     "       ballpaperctl buckets list | directory PATH | create NAME | rename BUCKET NAME | delete BUCKET | activate BUCKET\n"
-    "       ballpaperctl buckets add|remove BUCKET FILE... | rotation BUCKET SECONDS [shuffle|name|name-desc|newest|oldest]\n"
+    "       ballpaperctl buckets add|remove BUCKET FILE... | rotation BUCKET SECONDS [shuffle|name|name-desc|newest|oldest|manual]\n"
     "       ballpaperctl buckets add-folder|remove-folder BUCKET FOLDER... (includes subfolders)\n"
     "       ballpaperctl buckets same-wallpaper on|off\n"
     "       ballpaperctl buckets picker BUCKET default|slices|depth|wall|hex|sandy|hand|collection|fan\n"
+    "       ballpaperctl library list [DIRECTORY] [FILTER.toml] | info FILE | favorite|hide FILE on|off | tags FILE TAG... | notes FILE TEXT\n"
+    "       ballpaperctl buckets filter BUCKET FILTER.toml|none | reorder BUCKET FILE... | assign-output BUCKET OUTPUT | unassign-output OUTPUT\n"
     "       ballpaperctl workspaces transition MILLISECONDS (0–5000)\n"
     "       ballpaperctl workspaces enable|disable\n"
     "       ballpaperctl workspaces [assign-bucket WORKSPACE BUCKET | assign-image WORKSPACE FILE | clear WORKSPACE] [--output NAME]\n"
@@ -29,11 +46,16 @@ int main(int argc, char** argv) {
     if (argc < 2 || std::string(argv[1]) == "--help") { std::cout << help; return argc < 2 ? 1 : 0; }
     Json message{{"command", argv[1]}};
     const std::string command = argv[1];
+    #include "control_library.inc"
     if(command=="buckets") {
       if(argc<3)throw std::runtime_error(help);
       const std::string action=argv[2];Json op{{"action",action}};
       if(action=="list" && argc==3){std::cout<<loadBuckets().dump(2)<<'\n';return 0;}
-      if(action=="directory" && argc==4)op["directory"]=argv[3];
+      if(action=="filter" && argc==5){op["bucket"]=argv[3];op["filter"]=std::string(argv[4])=="none"?Json::object():readSettings(fs::absolute(argv[4]));}
+      else if(action=="assign-output" && argc==5){op["bucket"]=argv[3];op["output"]=argv[4];}
+      else if(action=="unassign-output" && argc==4)op["output"]=argv[3];
+      else if(action=="reorder" && argc>=4){op["bucket"]=argv[3];op["paths"]=Json::array();for(int i=4;i<argc;++i)op["paths"].push_back(fs::absolute(argv[i]).lexically_normal().string());}
+      else if(action=="directory" && argc==4)op["directory"]=argv[3];
       else if(action=="same-wallpaper" && argc==4 && (std::string(argv[3])=="on" || std::string(argv[3])=="off"))op["enabled"]=std::string(argv[3])=="on";
       else if(action=="create" && argc==4)op["name"]=argv[3];
       else if((action=="activate" || action=="delete") && argc==4)op["bucket"]=argv[3];
@@ -66,11 +88,67 @@ int main(int argc, char** argv) {
         const auto snapshot=request({{"command","workspaces"}});
         for(const auto& row:snapshot.value("workspaces",Json::array()))
           if(row.contains("output") && row["output"]==argv[expected+1] && row.value("index",0)==index)key=workspaceKey(row);
-        if(key.empty())throw std::runtime_error("Workspace not found; start Ballpaper under current Umbriel first");
+        if(key.empty())throw std::runtime_error("Workspace not found; start Ballpaper under Umbriel, Niri or Hyprland first");
       }else key=Json::array({"name",argv[3]}).dump();
       Json op{{"action",action=="clear"?"unassign":"assign"},{"workspace",key}};
       if(action!="clear")op[action=="assign-bucket"?"bucket":"path"]=argv[4];
       std::cout<<changeBuckets(op).dump(2)<<'\n';return 0;
+    }
+    if(command=="look-pack") {
+      if(argc!=4)throw std::runtime_error(help);
+      const std::string action=argv[2];const auto path=fs::absolute(argv[3]);
+      if(action=="export"){if(fs::exists(path))throw std::runtime_error("Destination already exists");writeSettings(path,makeLookPack());std::cout<<Json{{"path",path.string()}}.dump()<<'\n';return 0;}
+      const auto pack=readSettings(path);
+      if(action=="check"){validateLookPack(pack);std::cout<<Json{{"ok",true},{"sections",pack.at("settings").size()}}.dump()<<'\n';return 0;}
+      if(action=="import"){const auto backup=importLookPack(pack);std::cout<<Json{{"ok",true},{"backup",backup.string()}}.dump()<<'\n';return 0;}
+      throw std::runtime_error(help);
+    }
+    if(command=="playback-policy") {
+      auto config=loadPlaybackPolicy();
+      if(argc==5 && std::string(argv[2])=="set") {const std::string key=argv[3],value=argv[4];if(key=="pause_below_percent"){std::size_t n=0;const int number=std::stoi(value,&n);if(n!=value.size())throw std::runtime_error("Use a whole percentage");config[key]=number;}else {if(value!="on" && value!="off")throw std::runtime_error("Use on or off");config[key]=value=="on";}savePlaybackPolicy(config);}
+      else if(argc!=2 && !(argc==3 && std::string(argv[2])=="show"))throw std::runtime_error(help);
+      std::cout<<config.dump(2)<<'\n';return 0;
+    }
+    if(command=="image") {
+      if(argc==5 && std::string(argv[2])=="export"){exportAdjustedImage(fs::absolute(argv[3]),fs::absolute(argv[4]),loadImageAdjustments(argv[3]));std::cout<<Json{{"path",fs::absolute(argv[4]).string()}}.dump(2)<<'\n';return 0;}
+      if(argc==5 && std::string(argv[2])=="effects"){const auto settings=parseImageAdjustments(readSettings(fs::absolute(argv[4])));saveImageAdjustments(argv[3],settings);std::cout<<imageAdjustmentsJson(settings).dump(2)<<'\n';return 0;}
+      throw std::runtime_error(help);
+    }
+    if(command=="palettes") {
+      if(argc==3 && std::string(argv[2])=="list"){std::cout<<listNamedPalettes().dump(2)<<'\n';return 0;}
+      if(argc!=4)throw std::runtime_error(help);
+      const std::string action=argv[2];
+      if(action=="load"){auto palette=loadNamedPalette(argv[3]);writeState(palettePath(),palette);std::cout<<palette.dump(2)<<'\n';return 0;}
+      if(action=="remove"){removeNamedPalette(argv[3]);std::cout<<Json{{"ok",true}}.dump()<<'\n';return 0;}
+      std::ifstream input(palettePath());if(!input)throw std::runtime_error("Save a palette first");const auto palette=Json::parse(input);
+      if(action=="save")saveNamedPalette(argv[3],palette);else if(action=="bind")saveWallpaperPalette(fs::absolute(argv[3]),palette);else throw std::runtime_error(help);
+      std::cout<<Json{{"ok",true}}.dump()<<'\n';return 0;
+    }
+    if(command=="online") {
+      if(argc<3)throw std::runtime_error(help);
+      const std::string provider=argv[2];
+      const auto library=fs::path(loadBuckets().value("directory",defaultLibrary().string()));SearchResults results;
+      if(provider=="bing" && argc<=4)results=searchBing(library,argc==4?argv[3]:"en-GB");
+      else if(provider=="youtube" && argc==4)results=searchYouTube(argv[3],library);
+      else if(provider=="download" && argc==4){const auto data=Json::parse(std::ifstream(argv[3]));Item item{data.at("path"),data.value("name",""),data.value("preview",""),data.at("url"),data.value("source",""),data.value("artist",""),data.value("metadata",Json::object())};std::cout<<Json{{"path",downloadOnlineItem(item).string()}}.dump(2)<<'\n';return 0;}
+      else if(provider=="weather" && argc==3){const auto config=loadSchedules();if(!config.contains("location"))throw std::runtime_error("Set schedule location first");std::cout<<refreshWeather(config["location"]).dump(2)<<'\n';return 0;}
+      else throw std::runtime_error(help);
+      Json rows=Json::array();for(const auto& item:results.items)rows.push_back({{"path",item.path},{"name",item.name},{"preview",item.preview},{"url",item.url},{"source",item.source},{"artist",item.artist},{"metadata",item.metadata}});std::cout<<rows.dump(2)<<'\n';return 0;
+    }
+    if(command=="schedule") {
+      const std::string action=argc>=3?argv[2]:"list";
+      if(action=="location" && (argc==4 || argc==5)){auto config=loadSchedules();if(argc==4 && std::string(argv[3])=="none")config.erase("location");else if(argc==5){std::size_t a=0,b=0;const auto lat=std::stod(argv[3],&a),lon=std::stod(argv[4],&b);if(a!=std::string(argv[3]).size() || b!=std::string(argv[4]).size())throw std::runtime_error("Use decimal coordinates");config["location"]={{"latitude",lat},{"longitude",lon}};}else throw std::runtime_error(help);saveSchedules(config);std::cout<<config.dump(2)<<'\n';return 0;}
+      if(action=="list" && argc<=3){std::cout<<loadSchedules().dump(2)<<'\n';return 0;}
+      if(action=="import" && argc==4){const auto config=readSettings(fs::absolute(argv[3]));saveSchedules(config);std::cout<<config.dump(2)<<'\n';return 0;}
+      if((action=="enable" || action=="disable") && argc==3){auto config=loadSchedules();config["enabled"]=action=="enable";saveSchedules(config);std::cout<<config.dump(2)<<'\n';return 0;}
+      if(action=="check" && argc==3){const auto config=loadSchedules();std::vector<std::string> outputs;try{for(const auto& row:request({{"command","outputs"}}).at("outputs"))outputs.push_back(row.at("name"));}catch(...){}const auto context=scheduleContext(config,outputs);Json result=Json::array();for(const auto& rule:config["rules"])result.push_back({{"id",rule.at("id")},{"matches",rule.value("enabled",true) && matchesSchedule(rule.at("when"),context)}});std::cout<<result.dump(2)<<'\n';return 0;}
+      throw std::runtime_error(help);
+    }
+    if(command=="history" || command=="lock" || command=="unlock") {
+      if(argc>(command=="history"?4:3))throw std::runtime_error(help);
+      Json op{{"command",command},{"output",argc==(command=="history"?4:3)?argv[argc-1]:"*"}};
+      if(command=="history")op["action"]=argc>=3?argv[2]:"list";
+      const auto result=request(op);std::cout<<result.dump(2)<<'\n';return result.value("ok",false)?0:1;
     }
     if(command=="rotation") {
       if(argc<3 || argc>4)throw std::runtime_error(help);

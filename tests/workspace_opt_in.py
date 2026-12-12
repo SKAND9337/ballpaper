@@ -12,7 +12,7 @@ from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, png, start, stop, wait
 env = dict(os.environ, XDG_RUNTIME_DIR=str(RUNTIME), XDG_CONFIG_HOME=str(ARTIFACTS/'config'),
            XDG_STATE_HOME=str(ARTIFACTS/'state'), XDG_CACHE_HOME=str(ARTIFACTS/'cache'),
            BALLPAPER_SOCKET=str(RUNTIME/'ballpaper.sock'), UMBRIEL_SOCKET=str(RUNTIME/'umbriel.sock'),
-           WLR_BACKENDS='headless', WLR_HEADLESS_OUTPUTS='1', WLR_RENDERER='gles2',
+           WLR_BACKENDS='headless', WLR_HEADLESS_OUTPUTS='1', WLR_RENDERER='pixman',
            LIBGL_ALWAYS_SOFTWARE='1', DBUS_SYSTEM_BUS_ADDRESS='unix:path=/nonexistent')
 for key in ('WAYLAND_DISPLAY', 'DISPLAY', 'SWAYSOCK', 'NIRI_SOCKET', 'HYPRLAND_INSTANCE_SIGNATURE', 'DBUS_SESSION_BUS_ADDRESS'):
     env.pop(key, None)

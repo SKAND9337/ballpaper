@@ -48,16 +48,15 @@ void validateLayerConfig(const LayerConfig& c) {
   if (std::ranges::find(galleryIds, c.view) == galleryIds.end()) throw std::runtime_error("Unknown layer layout: " + c.view);
 }
 LayerConfig loadLayerConfig() {
-  LayerConfig c;
-  // Older profiles borrowed the app effect's duration. Preserve that pacing
-  // until a departure duration is explicitly saved for this picker.
   int legacyGlobalDuration=300;
   try {legacyGlobalDuration=loadTransitionConfig().duration;}catch(const std::exception&){}
+  const auto path=layerConfigPath();
+  if(fs::exists(path) && fs::file_size(path)>65536)throw std::runtime_error("Layer settings file is too large");
+  return parseLayerConfig(readSettings(path),legacyGlobalDuration);
+}
+LayerConfig parseLayerConfig(const Json& json,int legacyGlobalDuration) {
+  LayerConfig c;
   for(auto& style:c.layouts)style.expansionDuration=style.departureDuration=std::max(style.departureDuration,legacyGlobalDuration);
-  const auto path = layerConfigPath();
-  if (!fs::exists(path)) return c;
-  if (fs::file_size(path) > 65536) throw std::runtime_error("Layer settings file is too large");
-  const auto json = readSettings(path);
   if (json.value("version", 1) != 1) throw std::runtime_error("Unsupported layer settings version");
   c.height = json.value("height_percent", c.height); c.position = json.value("position_percent", c.position);
   c.gap = json.value("gap", c.gap); c.angle = json.value("angle", c.angle);

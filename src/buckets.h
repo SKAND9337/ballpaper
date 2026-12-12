@@ -14,13 +14,13 @@ std::string bucketId(const Json& config, const std::string& idOrName);
 Json changeBuckets(const Json& operation);
 std::string bucketPickerView(const Json& config, const std::string& id, const std::string& fallback);
 std::vector<Item> bucketItems(const Json& config, const std::string& id, const fs::path& directory,
-                             const std::atomic_bool* alive = nullptr);
+                             const std::atomic_bool* alive = nullptr, bool showHidden = false);
 std::string workspaceKey(const Json& workspace);
 std::string workspaceIdentity(const Json& workspace);
 std::string workspaceBindingKey(const Json& config, const Json& workspace);
 bool workspaceWallpapersEnabled(const Json& config);
 bool sameWallpaperOnOutputs(const Json& config);
-std::string effectiveBucket(const Json& config, const Json& workspace);
+std::string effectiveBucket(const Json& config, const Json& workspace, const std::string& output = {});
 std::string layerBucket(const Json& config, const std::string& output);
 bool rotationEnabled(const Json& bucket);
 // Draw once per cycle, retaining the draw in persisted context state.

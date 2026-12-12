@@ -3,15 +3,21 @@
 #include <span>
 
 namespace ballpaper {
+struct ImageEffect {
+  std::string kind;
+  int amount = 100;
+  bool operator==(const ImageEffect&) const = default;
+};
 struct ImageAdjustments {
   int hue = 0, saturation = 100, brightness = 100, contrast = 100;
+  std::vector<ImageEffect> effects;
   bool operator==(const ImageAdjustments&) const = default;
 };
 Json imageAdjustmentsJson(const ImageAdjustments& settings);
 ImageAdjustments parseImageAdjustments(const Json& data);
 ImageAdjustments loadImageAdjustments(const fs::path& source);
 void saveImageAdjustments(const fs::path& source, const ImageAdjustments& settings);
-void adjustImagePixels(std::span<std::uint8_t> rgba, const ImageAdjustments& settings);
+void adjustImagePixels(std::span<std::uint8_t> rgba, const ImageAdjustments& settings, int width = 0, int height = 0);
 ImageAdjustments matchImageColour(std::span<const std::uint8_t> rgba, const std::string& colour);
 // Private texture identity for a draft. Does not write any settings or alter the source.
 std::string imageAdjustmentPreview(const fs::path& source, const ImageAdjustments& settings);

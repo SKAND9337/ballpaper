@@ -1,5 +1,6 @@
 // Picker members: Wallhaven uses the same controls, scrolling and bucket chooser as local pages.
   void openWallhaven(const std::string& page) {
+    onlineProvider="Wallhaven";
     if(selectionMode)toggleSelection();
     ++whGeneration;remote=true;bucketsPage=layerSettings=colors=about=false;
     libraryReveal=viewMenu=editingPath=editingSearch=false;whEdit.clear();whDraft.clear();
@@ -147,12 +148,14 @@
     for(int i=0;i<5;++i)button(left+(i%3)*(tab+8),80+(i/3)*46,tab,labels[i],[this,page=pages[i]]{openWallhaven(page);},whPage==pages[i]);
     const float half=(area-8)/2;
     if(whPage=="discover") {
-      beginScroll(182,h-68,540);
+      beginScroll(182,h-68,650);
       text(*root,left,194,"Find your next wallpaper",20,ink,area);
       const std::array<std::string,4> modes{"date_added","toplist","random","favorites"},names{"Latest wallpapers","Toplist","Random discovery","Most favourited"};
       for(int i=0;i<4;++i)iconButton(left+(i%2)*(half+8),240+(i/2)*54,half,"photo",names[i],[this,mode=modes[i]]{wallhavenDiscover(mode);});
       button(left,362,area,"Match my display…",[this]{const auto [width,height]=editorDisplay();whFilters.erase("resolutions");whFilters["atleast"]=std::to_string(static_cast<int>(width))+"x"+std::to_string(static_cast<int>(height));whCollection=Json::object();openWallhaven("search");});
       paragraph(left,420,"Browse collections, save searches and link them to buckets. Scheduled wallpapers keep working with your downloaded collection when offline.",area,14,4);
+      button(left,550,half,"Bing Daily",[this]{openDiscovery("Bing");});
+      button(left+half+8,550,half,"YouTube videos",[this]{openDiscovery("YouTube");});
       endScroll();
     } else if(whPage=="search") {
       beginScroll(182,h-68,930);

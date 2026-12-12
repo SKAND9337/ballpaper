@@ -10,6 +10,7 @@ struct LayerConfig {
 };
 fs::path layerConfigPath();
 LayerConfig loadLayerConfig();
+LayerConfig parseLayerConfig(const Json& json,int legacyGlobalDuration=300);
 void saveLayerConfig(const LayerConfig& config);
 void validateLayerConfig(const LayerConfig& config);
 // Coordinates use the centre of the band; positive angles lean right at the bottom.

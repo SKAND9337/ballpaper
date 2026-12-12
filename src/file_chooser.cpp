@@ -24,7 +24,7 @@ void response(GDBusConnection*, const gchar*, const gchar*, const gchar*, const 
 }
 }
 std::vector<std::filesystem::path> chooseFiles(const std::string& title,bool folder,bool multiple,
-    const std::filesystem::path& initial,const std::atomic_bool& alive) {
+    const std::filesystem::path& initial,const std::atomic_bool& alive,FileKind kind) {
   auto* context=g_main_context_new();g_main_context_push_thread_default(context);
   struct Context { GMainContext* p; ~Context(){g_main_context_pop_thread_default(p);g_main_context_unref(p);} } guard{context};
   GError* error=nullptr;
@@ -49,8 +49,9 @@ std::vector<std::filesystem::path> chooseFiles(const std::string& title,bool fol
   if(!folder) {
     GVariantBuilder filters,types;
     g_variant_builder_init(&filters,G_VARIANT_TYPE("a(sa(us))"));g_variant_builder_init(&types,G_VARIANT_TYPE("a(us)"));
-    g_variant_builder_add(&types,"(us)",1,"image/*");g_variant_builder_add(&types,"(us)",1,"video/*");
-    g_variant_builder_add(&filters,"(sa(us))","Images and videos",&types);
+    if(kind==FileKind::LookPack)g_variant_builder_add(&types,"(us)",0,"*.toml");
+    else {g_variant_builder_add(&types,"(us)",1,"image/*");g_variant_builder_add(&types,"(us)",1,"video/*");}
+    g_variant_builder_add(&filters,"(sa(us))",kind==FileKind::LookPack?"Ballpaper look packs":"Images and videos",&types);
     g_variant_builder_add(&options,"{sv}","filters",g_variant_builder_end(&filters));
   }
   auto* result=g_dbus_connection_call_sync(bus.get(),"org.freedesktop.portal.Desktop","/org/freedesktop/portal/desktop",

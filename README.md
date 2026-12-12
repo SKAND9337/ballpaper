@@ -7,6 +7,12 @@ there is no compositor fork, Noctalia service or replacement session to launch.
 
 This is a working development preview.
 
+The `feat/skwd-wall-parity` branch adds library metadata and smart filters,
+conditional schedules, display history/locks, Bing and YouTube discovery, image
+effect stacks, saved palettes, playback policies, workspace providers and look
+packs. See the [feature ledger and review guide](docs/skwd-parity.md) for usage,
+validation and the remaining upstream gaps.
+
 ## Run
 
 Repository: [weegulus/ballpaper](https://github.com/weegulus/ballpaper).

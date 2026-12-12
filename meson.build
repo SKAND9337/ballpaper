@@ -29,7 +29,7 @@ blur_c = custom_target('background-effect-code', input: blur_xml, output: 'ext-b
   command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
 common_deps = [dependency('nlohmann_json'), dependency('tomlplusplus'), dependency('threads'), dependency('libcurl'), dependency('libsecret-1')]
-common = static_library('ballpaper-common', 'src/model.cpp', 'src/ipc.cpp', 'src/process.cpp', 'src/theme.cpp', 'src/theme_targets.cpp', 'src/noctalia_favorites.cpp', 'src/image_adjustments.cpp', 'src/app_palette.cpp', 'src/colour_picker.cpp', 'src/layer_config.cpp', 'src/appearance.cpp', 'src/buckets.cpp', 'src/workspaces.cpp', 'src/transition_config.cpp', 'src/effect_library.cpp', 'src/online.cpp', 'src/settings.cpp', 'src/wallhaven_api.cpp', 'src/wallhaven_sync.cpp', 'src/wallhaven_keyring.cpp',
+common = static_library('ballpaper-common', 'src/model.cpp', 'src/library.cpp', 'src/history.cpp', 'src/event_hooks.cpp', 'src/schedule.cpp', 'src/providers.cpp', 'src/palette_library.cpp', 'src/playback_policy.cpp', 'src/bucket_loader.cpp', 'src/look_pack.cpp', 'src/ipc.cpp', 'src/process.cpp', 'src/theme.cpp', 'src/theme_targets.cpp', 'src/noctalia_favorites.cpp', 'src/image_adjustments.cpp', 'src/app_palette.cpp', 'src/colour_picker.cpp', 'src/layer_config.cpp', 'src/appearance.cpp', 'src/buckets.cpp', 'src/workspaces.cpp', 'src/transition_config.cpp', 'src/effect_library.cpp', 'src/online.cpp', 'src/settings.cpp', 'src/wallhaven_api.cpp', 'src/wallhaven_sync.cpp', 'src/wallhaven_keyring.cpp',
   dependencies: common_deps, include_directories: include_directories('src'))
 common_dep = declare_dependency(link_with: common, dependencies: common_deps,
   include_directories: include_directories('src'))
@@ -66,7 +66,7 @@ native_dep = declare_dependency(link_with: native,
 executable('ballpaper', ['src/picker.cpp', 'src/file_chooser.cpp', 'src/layout_editor.cpp', 'src/gallery.cpp', 'src/gallery_layout.cpp', 'src/glass.cpp', 'src/compositor_blur.cpp', blur_h, blur_c, 'src/slices.cpp', 'src/slice_node.cpp', 'src/background.cpp', layer_h, layer_c], dependencies: native_dep, install: true)
 executable('ballpaperd', ['src/daemon.cpp', 'src/background.cpp', 'src/video.cpp', layer_h, layer_c],
   dependencies: native_dep, install: true)
-executable('ballpaperctl', 'src/control.cpp', dependencies: common_dep, install: true)
+executable('ballpaperctl', 'src/control.cpp', dependencies: native_dep, install: true)
 executable('ballpaper-helper', 'src/helper.cpp', install: true)
 test('model-and-ipc', executable('model-test', 'tests/model_test.cpp', dependencies: common_dep))
 test('settings-migration', executable('settings-test', 'tests/settings_test.cpp', dependencies: common_dep))
@@ -110,3 +110,8 @@ test('layout-editor', executable('layout-editor-test', 'tests/layout_editor_test
 test('buckets', executable('buckets-test', 'tests/buckets_test.cpp', dependencies: common_dep))
 test('native-file-chooser', executable('file-chooser-test', 'tests/file_chooser_test.cpp', 'src/file_chooser.cpp',
   include_directories: include_directories('src'), dependencies: [dependency('gio-2.0'), dependency('threads')]))
+
+test('library-history', executable('library-history-test', 'tests/library_history_test.cpp', dependencies: common_dep))
+test('conditional-schedules', executable('schedule-test', 'tests/schedule_test.cpp', dependencies: common_dep))
+test('parity-media', executable('parity-media-test', 'tests/parity_media_test.cpp', dependencies: common_dep))
+test('workspace-providers', executable('workspace-providers-test', 'tests/workspace_providers_test.cpp', dependencies: common_dep))

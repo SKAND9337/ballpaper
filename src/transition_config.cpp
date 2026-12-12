@@ -38,7 +38,9 @@ TransitionConfig loadTransitionConfig(TransitionUse use) {
   const auto path = transitionConfigPath(use);
   if (!fs::exists(path)) return {};
   if (fs::file_size(path) > 65536) throw std::runtime_error("Transition settings file is too large");
-  const auto data = readSettings(path);
+  return parseTransitionConfig(readSettings(path),use);
+}
+TransitionConfig parseTransitionConfig(const Json& data,TransitionUse use) {
   if (data.value("version", 1) != 1) throw std::runtime_error("Unsupported transition settings version");
   TransitionConfig c{data.value("effect", "crossfade"), data.value("direction", std::string(defaultTransitionDirection(data.value("effect", "crossfade")))),
     data.value("duration_ms", 300), data.value("preview_interval_ms", 3000),

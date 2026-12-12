@@ -137,3 +137,12 @@ The vendored UI's Meson file accepts this additional include directory.
 wayland-protocols 1.50, used only when the installed protocol package lacks it.
 Its notice is retained in `data/ext-background-effect-LICENSE`. This supplies
 build-time protocol definitions; runtime blur still depends on the compositor.
+
+## Optional online providers
+
+Bing Daily and YouTube results retain source attribution in download sidecars.
+No provider wallpapers or videos are bundled. YouTube discovery/download uses
+the separately installed [yt-dlp](https://github.com/yt-dlp/yt-dlp) executable;
+no yt-dlp source is copied into Ballpaper. Weather conditions use the
+[Open-Meteo forecast API](https://open-meteo.com/), attributed in the native
+location controls. Network providers are optional.

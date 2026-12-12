@@ -56,8 +56,8 @@ try:
     assert saved()['hue']==120,'Reset saved without approval'
     click(250,960);wait_for(lambda:pixel(600,350)==edited,'Revert did not restore saved edits')
     # Automatic match, followed by a manual edit, remains an unsaved draft.
-    keys('-k','Page_Down');click(360,790) # Primary match, content scrolled 160px.
-    wait_for(lambda:pixel(600,300)[0]>200 and pixel(600,300)[1]>160 and pixel(600,300)[2]>100,'Automatic match did not approach the theme accent')
+    keys('-k','Page_Down');click(360,675) # Primary match, content scrolled 272px with the effect stack below.
+    wait_for(lambda:pixel(600,200)[0]>200 and pixel(600,200)[1]>160 and pixel(600,200)[2]>100,'Automatic match did not approach the theme accent')
     shot('image-adjustments-matched')
     assert saved()['hue']==120,'Automatic match saved the draft'
     keys('-k','Page_Up');click(250,960)

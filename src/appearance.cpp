@@ -20,7 +20,9 @@ Appearance loadAppearance() {
   const auto path = appearancePath();
   if (!fs::exists(path)) return {};
   if (fs::file_size(path) > 65536) throw std::runtime_error("Appearance settings file is too large");
-  const auto data = readSettings(path);
+  return parseAppearance(readSettings(path));
+}
+Appearance parseAppearance(const Json& data) {
   if (data.value("version", 1) != 1) throw std::runtime_error("Unsupported appearance settings version");
   Appearance a{data.value("background_opacity", 75.0F), data.value("glass_buttons", true),
     data.value("frosting", 50.0F), data.value("colour_source",std::string("builtin")),

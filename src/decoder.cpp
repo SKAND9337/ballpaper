@@ -1,4 +1,5 @@
 #include "decoder.h"
+#include "providers.h"
 #include "process.h"
 #include "online.h"
 #include "image_adjustments.h"
@@ -16,6 +17,8 @@
 #define STBI_ONLY_JPEG
 #define STBI_MAX_DIMENSIONS 32768
 #include <stb/stb_image.h>
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include <stb/stb_image_write.h>
 #include <webp/decode.h>
 
 namespace ballpaper {
@@ -107,14 +110,14 @@ RasterDecoder::loadFile(const std::string& path, int targetSize, bool centerSqua
       adjustments = parseImageAdjustments(draft.at("adjustments"));
       if (!source.is_absolute() || isVideo(source)) throw std::runtime_error("Image preview requires a local still image");
     } else {
-      source = path.starts_with("https://") ? wallhavenThumbnail(path, &active) : mediaPoster(path, &active);
+      source = path.starts_with("https://") ? onlineThumbnail(path, &active) : mediaPoster(path, &active);
       if (!path.starts_with("https://") && !isVideo(path)) adjustments = loadImageAdjustments(path);
     }
   }
   catch (const std::exception& e) { return std::unexpected(e.what()); }
   fs::path thumbnail;
   try {thumbnail=thumbnailPath(source,targetSize,centerSquareCrop);if(auto image=readThumbnail(thumbnail,targetSize)){
-    adjustImagePixels(image->rgba,adjustments);return std::move(*image);
+    adjustImagePixels(image->rgba,adjustments,image->width,image->height);return std::move(*image);
   }}
   catch(const fs::filesystem_error&) {thumbnail.clear();}
   std::ifstream file(source, std::ios::binary | std::ios::ate);
@@ -145,7 +148,25 @@ RasterDecoder::loadFile(const std::string& path, int targetSize, bool centerSqua
     image.width = extent.width; image.height = extent.height;
   }
   try {writeThumbnail(thumbnail,image);}catch(const fs::filesystem_error&) {}
-  adjustImagePixels(image.rgba,adjustments);
+  adjustImagePixels(image.rgba,adjustments,image.width,image.height);
   return image;
 }
+void exportAdjustedImage(const fs::path& source,const fs::path& destination,const ImageAdjustments& settings) {
+  if(lower(destination.extension().string())!=".png")throw std::runtime_error("Export destination must end in .png");
+  if(fs::exists(destination))throw std::runtime_error("Export destination already exists");
+  RasterDecoder decoder;const auto image=decoder.loadFile(imageAdjustmentPreview(fs::absolute(source),settings),0,false);
+  if(!image)throw std::runtime_error(image.error());
+  const auto parent=fs::absolute(destination).parent_path();fs::create_directories(parent);
+  std::string temporary=(parent/".ballpaper-export-XXXXXX").string();const int fd=mkstemp(temporary.data());
+  if(fd<0)throw std::runtime_error("Cannot create exported image");
+  struct File {int fd;std::string path;bool okay=true;~File(){close(fd);unlink(path.c_str());}} file{fd,temporary};
+  const auto callback=+[](void* context,void* bytes,int size){
+    auto& file=*static_cast<File*>(context);const auto* data=static_cast<const char*>(bytes);int offset=0;
+    while(offset<size){const auto count=write(file.fd,data+offset,size-offset);if(count<0 && errno==EINTR)continue;if(count<=0){file.okay=false;return;}offset+=count;}
+  };
+  if(!stbi_write_png_to_func(callback,&file,image->width,image->height,4,image->rgba.data(),image->width*4) || !file.okay || fsync(fd)!=0)throw std::runtime_error("Cannot write exported PNG");
+  // link() is an atomic no-replace publication in the destination directory.
+  if(link(temporary.c_str(),fs::absolute(destination).c_str())!=0)throw std::runtime_error("Could not publish PNG; destination may already exist");
+}
+
 }

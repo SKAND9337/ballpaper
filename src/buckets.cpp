@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "library.h"
 #include "buckets.h"
 #include "ipc.h"
 #include "layout_style.h"
@@ -40,6 +41,10 @@ void validateBuckets(const Json& c) {
   const auto duration=c.value("workspace_transition_ms",Json(300));
   if(!duration.is_number_integer() || duration.get<long long>()<0 || duration.get<long long>()>5000)
     throw std::runtime_error("Workspace fade must be 0–5000 milliseconds");
+  if(c.contains("outputs")) {
+    if(!c["outputs"].is_object() || c["outputs"].size()>64)throw std::runtime_error("Invalid output assignments");
+    for(const auto& [output,id]:c["outputs"].items()){label(output);if(!id.is_string() || !c["buckets"].contains(id.get<std::string>()))throw std::runtime_error("Output bucket does not exist");}
+  }
   std::set<std::string> names;
   for(const auto& [id,b]:c["buckets"].items()) {
     label(id);const auto name=b.at("name").get<std::string>();label(name);
@@ -55,8 +60,9 @@ void validateBuckets(const Json& c) {
     const auto view=b.value("picker_view",std::string("default"));
     if(view!="default" && std::ranges::find(galleryIds,view)==galleryIds.end())throw std::runtime_error("Unknown layer picker style");
     const auto order=b.at("order").get<std::string>();
-    if(order!="shuffle" && order!="name" && order!="name-desc" && order!="newest" && order!="oldest")
-      throw std::runtime_error("Order must be shuffle, name, name-desc, newest or oldest");
+    if(order!="manual" && order!="shuffle" && order!="name" && order!="name-desc" && order!="newest" && order!="oldest")
+      throw std::runtime_error("Order must be manual, shuffle, name, name-desc, newest or oldest");
+    if(b.contains("filter"))validateLibraryFilter(b["filter"]);
     if(!b.at("members").is_array() || b["members"].size()>20000)throw std::runtime_error("Too many bucket members");
     std::set<std::string> members;
     for(const auto& member:b["members"]) {
@@ -122,6 +128,12 @@ Json changeBuckets(const Json& op) {
     if(action=="workspace-enabled"){c["workspace_wallpapers_enabled"]=op.at("enabled");return;}
     if(action=="same-wallpaper"){c["same_wallpaper_on_outputs"]=op.at("enabled");return;}
     if(action=="workspace-transition"){c["workspace_transition_ms"]=op.at("milliseconds");return;}
+    if(action=="assign-output" || action=="unassign-output") {
+      if(!c.contains("outputs"))c["outputs"]=Json::object();
+      const auto output=op.at("output").get<std::string>();label(output);
+      if(action=="unassign-output")c["outputs"].erase(output);else c["outputs"][output]=bucketId(c,op.at("bucket"));
+      return;
+    }
     if(action=="assign" || action=="unassign") {
       const auto key=op.at("workspace").get<std::string>();
       if(action=="unassign")c["workspaces"].erase(key);
@@ -141,6 +153,13 @@ Json changeBuckets(const Json& op) {
     }
     const auto id=bucketId(c,op.at("bucket"));auto& b=c["buckets"][id];
     if(action=="activate")c["active_bucket"]=id;
+    else if(action=="filter") {if(op.at("filter").empty())b.erase("filter");else {validateLibraryFilter(op.at("filter"));b["filter"]=op.at("filter");}}
+    else if(action=="reorder") {
+      const auto paths=op.at("paths");auto old=b["members"].get<std::vector<std::string>>(),next=paths.get<std::vector<std::string>>();
+      std::sort(old.begin(),old.end());std::sort(next.begin(),next.end());
+      if(old!=next)throw std::runtime_error("Reorder must contain every existing member exactly once");
+      b["members"]=paths;b["order"]="manual";
+    }
     else if(action=="picker")b["picker_view"]=op.at("view");
     else if(action=="rename") {if(id=="all")throw std::runtime_error("All wallpapers cannot be renamed");b["name"]=cleanName(op.at("name").get<std::string>());}
     else if(action=="delete") {
@@ -148,6 +167,7 @@ Json changeBuckets(const Json& op) {
       c["buckets"].erase(id);if(c["active_bucket"]==id)c["active_bucket"]="all";
       std::vector<std::string> keys;for(const auto& [key,v]:c["workspaces"].items())if(v.value("bucket","")==id)keys.push_back(key);
       for(const auto& key:keys)c["workspaces"].erase(key);
+      if(c.contains("outputs")){keys.clear();for(const auto& [output,bucket]:c["outputs"].items())if(bucket==id)keys.push_back(output);for(const auto& output:keys)c["outputs"].erase(output); }
     } else if(action=="rotation") {
       if(op.contains("seconds")) {
         b["interval_seconds"]=op.at("seconds");
@@ -217,7 +237,7 @@ std::string durationLabel(int seconds) {
   }
   return result;
 }
-std::vector<Item> bucketItems(const Json& c,const std::string& id,const fs::path& directory,const std::atomic_bool* alive) {
+std::vector<Item> bucketItems(const Json& c,const std::string& id,const fs::path& directory,const std::atomic_bool* alive,bool showHidden) {
   const auto& b=c.at("buckets").at(id);std::vector<Item> items;
   if(id=="all")items=scanLibrary(directory,alive);
   else for(const auto& value:b.at("members")) {
@@ -235,7 +255,14 @@ std::vector<Item> bucketItems(const Json& c,const std::string& id,const fs::path
     for(const auto& source:b.value("wallhaven",Json::array()))for(auto& item:wallhavenSourceItems(source))
       if(seen.insert(item.path).second)items.push_back(std::move(item));
   }
+  auto filter=b.value("filter",Json::object());
   const auto order=b.at("order").get<std::string>();
+  if(order=="manual")filter.erase("sort");
+  if(showHidden)filter["show_hidden"]=true;
+  // A smart bucket with no explicit sources searches the current library.
+  if(id!="all" && b.contains("filter") && b["members"].empty() && b.value("folders",Json::array()).empty() && b.value("wallhaven",Json::array()).empty())items=scanLibrary(directory,alive);
+  items=filterLibrary(std::move(items),filter,alive);
+  if(order=="manual")return items;
   std::map<std::string,fs::file_time_type> modified;
   if(order=="newest" || order=="oldest")for(const auto& item:items){std::error_code ec;modified[item.path]=fs::last_write_time(item.path,ec);}
   std::sort(items.begin(),items.end(),[&](const Item& a,const Item& b){
@@ -261,20 +288,23 @@ std::string workspaceBindingKey(const Json& c,const Json& w) {
 }
 bool workspaceWallpapersEnabled(const Json& c) {return c.value("workspace_wallpapers_enabled",false);}
 bool sameWallpaperOnOutputs(const Json& c) {return c.value("same_wallpaper_on_outputs",false);}
-std::string effectiveBucket(const Json& c,const Json& w) {
-  if(sameWallpaperOnOutputs(c) || !workspaceWallpapersEnabled(c))return c.at("active_bucket");
+std::string effectiveBucket(const Json& c,const Json& w,const std::string& output) {
+  if(sameWallpaperOnOutputs(c))return c.at("active_bucket");
+  const auto display=output.empty()?w.value("output",Json()).is_string()?w["output"].get<std::string>():std::string{}:output;
+  const auto fallback=c.value("outputs",Json::object()).value(display,c.at("active_bucket").get<std::string>());
+  if(!workspaceWallpapersEnabled(c))return fallback;
   const auto key=workspaceBindingKey(c,w);
   if(c["workspaces"].contains(key) && c["workspaces"][key].contains("bucket"))return c["workspaces"][key]["bucket"];
-  return c.at("active_bucket");
+  return fallback;
 }
 std::string layerBucket(const Json& c,const std::string& output) {
-  if(sameWallpaperOnOutputs(c) || !workspaceWallpapersEnabled(c))return c.at("active_bucket");
+  if(sameWallpaperOnOutputs(c) || !workspaceWallpapersEnabled(c))return effectiveBucket(c,Json::object(),output);
   try {
     const auto status=request({{"command","workspaces"}});
     for(const auto& w:status.value("workspaces",Json::array()))
-      if((output.empty()?w.value("focused",false):(w.contains("output") && w["output"]==output && w.value("active",false))))return effectiveBucket(c,w);
+      if((output.empty()?w.value("focused",false):(w.contains("output") && w["output"]==output && w.value("active",false))))return effectiveBucket(c,w,output);
   }catch(const std::exception&){}
-  return c.at("active_bucket");
+  return effectiveBucket(c,Json::object(),output);
 }
 std::string RotationSequence::next(const std::vector<Item>& items,const std::string& order,const std::string& current) {
   if(items.empty())return {};

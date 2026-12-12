@@ -43,6 +43,7 @@ fs::path transitionConfigPath(TransitionUse use = TransitionUse::Schedule);
 void validateTransitionConfig(const TransitionConfig& config);
 TransitionConfig resolveTransitionConfig(TransitionConfig);
 TransitionConfig loadTransitionConfig(TransitionUse use = TransitionUse::Schedule);
+TransitionConfig parseTransitionConfig(const Json& data,TransitionUse use = TransitionUse::Schedule);
 void saveTransitionConfig(const TransitionConfig& config, TransitionUse use = TransitionUse::Schedule);
 TransitionConfig chooseScheduledTransition(const TransitionConfig&, std::mt19937&);
 }

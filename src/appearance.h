@@ -13,5 +13,6 @@ struct Appearance {
 };
 fs::path appearancePath();
 Appearance loadAppearance();
+Appearance parseAppearance(const Json& data);
 void saveAppearance(const Appearance& appearance);
 }

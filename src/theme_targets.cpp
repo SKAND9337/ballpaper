@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "palette_library.h"
 #include "theme_targets.h"
 #include "noctalia_favorites.h"
 #include <algorithm>
@@ -233,13 +234,14 @@ void ThemeFollower::run() {
     if (job.settings.noctaliaSavedPalettes) std::erase(targets, "noctalia");
     try {
       if (job.settings.followWallpaper && !targets.empty() && current()) {
-        auto palette = generatePalette(job.wallpaper, job.settings.style, job.alive.get());
+        const auto profile=loadWallpaperPalette(job.wallpaper);
+        auto palette = profile?*profile:generatePalette(job.wallpaper, job.settings.style, job.alive.get());
         // Re-read before publication: disabling follow or changing targets invalidates in-flight work.
         if (*job.alive && loadThemeSettings() == job.settings) {
           // One shared palette for automatic exports, the editor and CLI Apply now.
           // Previously only the target file changed, so Apply now restored an old palette.
           std::ifstream saved(palettePath());
-          if (saved) {
+          if (saved && !profile) {
             try { selectPaletteMode(palette, Json::parse(saved).value("mode", "dark")); }
             catch (const std::exception&) { /* A damaged old palette must not block a fresh generation. */ }
           }
