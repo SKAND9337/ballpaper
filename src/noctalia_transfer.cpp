@@ -239,7 +239,9 @@ Json importNoctaliaThemes(const ThemeImportOptions &opts, const std::atomic_bool
   if (!bundle.is_null()) {
     if (bundle.value("version", 0) != 1)
       throw std::runtime_error("Unsupported theme bundle version");
-    for (const auto &[name, value] : bundle.value("named", Json::object()).items()) {
+    // Keep the JSON alive while its items proxy is iterated, including on GCC 14.
+    const auto named = bundle.value("named", Json::object());
+    for (const auto &[name, value] : named.items()) {
       check(alive);
       auto p = upgradeTheme(value);
       saveImported(p, name,

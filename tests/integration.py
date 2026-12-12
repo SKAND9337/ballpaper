@@ -55,6 +55,19 @@ def wait_for(test, message, timeout=15):
     raise RuntimeError(message)
 
 
+def start_keyboard(env):
+    # Keep keyboard seat capability present before clients connect. Creating the
+    # first keyboard for an individual key can lose that key before the client
+    # has bound wl_keyboard, especially while software rendering on CI.
+    keyboard = start(['wtype', '-s', '3600000'], env, 'keyboard')
+    def ready():
+        if keyboard.poll() is not None:
+            raise RuntimeError('Persistent virtual keyboard exited')
+        inputs = json.loads(subprocess.check_output(['swaymsg', '-t', 'get_inputs', '-r'], env=env))
+        return any(device.get('type') == 'keyboard' for device in inputs)
+    wait_for(ready, 'Compositor did not register the virtual keyboard')
+
+
 def stop(proc):
     try:
         os.killpg(proc.pid, signal.SIGTERM)
@@ -96,6 +109,7 @@ def main():
     wayland = wait_for(compositor_socket, 'Headless compositor did not start')
     env['WAYLAND_DISPLAY'] = wayland.name
     env['SWAYSOCK'] = str(next(RUNTIME.glob('sway-ipc.*.sock')))
+    start_keyboard(env)
 
     def ctl(*args):
         return json.loads(subprocess.check_output([str(BIN / 'ballpaperctl'), *map(str, args)], env=env, stderr=subprocess.DEVNULL))
@@ -231,6 +245,8 @@ def main():
         return find(tree)
     wait_for(lambda: picker_window() and not picker_window()['fullscreen_mode'],
              'Picker did not start in a normal window')
+    subprocess.run(['swaymsg', '[app_id="ballpaper"] focus'], env=env, check=True, stdout=subprocess.DEVNULL)
+    wait_for(lambda: picker_window().get('focused'), 'Picker did not receive keyboard focus')
     subprocess.run(['wtype', '-s', '200', '-k', 'F11', '-s', '200'], env=env, check=True)
     wait_for(lambda: picker_window()['fullscreen_mode'], 'F11 did not enter fullscreen')
     time.sleep(1)

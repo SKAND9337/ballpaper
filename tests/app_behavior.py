@@ -6,7 +6,7 @@ import os
 import shlex
 import subprocess as sp
 import time
-from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, png, start, stop, wait_for, processes, logs
+from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, png, start, start_keyboard, stop, wait_for, processes, logs
 
 env = dict(os.environ, XDG_RUNTIME_DIR=str(RUNTIME), XDG_CONFIG_HOME=str(ARTIFACTS/'config'),
            XDG_STATE_HOME=str(ARTIFACTS/'state'), XDG_CACHE_HOME=str(ARTIFACTS/'cache'),
@@ -69,6 +69,7 @@ try:
     start(['sway', '-c', str(conf)], env, 'sway')
     env['WAYLAND_DISPLAY'] = wait_for(lambda: next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()), None), 'No compositor')
     env['SWAYSOCK'] = str(next(RUNTIME.glob('sway-ipc.*.sock')))
+    start_keyboard(env)
     start([str(BIN/'ballpaperd')], env, 'daemon')
     wait_for(lambda: (RUNTIME/'ballpaper.sock').exists(), 'No daemon')
     ctl('apply', baseline)
