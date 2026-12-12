@@ -6,7 +6,7 @@
 namespace ballpaper {
 namespace {
 void validate(const Appearance& a) {
-  if(a.colourSource!="builtin" && a.colourSource!="noctalia")throw std::runtime_error("Unknown app colour source");
+  if(a.colourSource!="builtin" && a.colourSource!="noctalia" && a.colourSource!="ballpaper")throw std::runtime_error("Unknown app colour source");
   if (a.sidebarLogo < 0 || a.sidebarLogo > Appearance::logoCount)
     throw std::runtime_error("Unknown sidebar logo");
   if (!std::isfinite(a.frosting) || a.frosting < 0 || a.frosting > 100)

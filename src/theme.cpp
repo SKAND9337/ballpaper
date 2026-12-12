@@ -1,4 +1,5 @@
 #include "theme.h"
+#include "theme_model.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -14,7 +15,7 @@ void validatePalette(const Json& palette) {
     throw std::runtime_error("Palette has no colour roles");
   for (const auto& entry : palette["colors"].items()) for (const auto* mode : {"light", "dark"}) {
     const auto& value = entry.value().at(mode).at("color");
-    if (!value.is_string() || !validHex(value.get<std::string>())) throw std::runtime_error("Invalid palette colour");
+    if (!value.is_string() || !(validHex(value.get<std::string>()) || (value.get<std::string>().size()==9 && validHex(value.get<std::string>().substr(0,7)) && std::isxdigit(value.get<std::string>()[7]) && std::isxdigit(value.get<std::string>()[8])))) throw std::runtime_error("Invalid palette colour");
   }
 }
 void selectPaletteMode(Json& palette, const std::string& mode) {
@@ -25,8 +26,9 @@ void selectPaletteMode(Json& palette, const std::string& mode) {
     for (auto& entry : palette[collection].items()) if (entry.value().contains(mode)) entry.value()["default"] = entry.value()[mode];
 }
 void setPaletteRole(Json& palette, const std::string& role, const std::string& mode, const std::string& color) {
-  if (!validHex(color) || (mode != "dark" && mode != "light") || !palette["colors"].contains(role))
-    throw std::runtime_error("Enter a colour as #RRGGBB");
+  if (!(validHex(color) || (color.size()==9 && validHex(color.substr(0,7)) && std::isxdigit(color[7]) && std::isxdigit(color[8]))) || (mode != "dark" && mode != "light") || !palette["colors"].contains(role))
+    throw std::runtime_error("Enter a colour as #RRGGBB or #RRGGBBAA");
+  if(palette.contains("theme")){for(const auto& alias:themeRoleAliases(palette,role))palette["theme"]["overrides"][mode][alias]=color;resolveTheme(palette);return;}
   palette["colors"][role][mode]["color"] = lower(color);
   selectPaletteMode(palette, mode);
 }
@@ -49,7 +51,9 @@ fs::path userDirectory(const char* variable, const char* fallback) {
   return fs::path(home) / fallback;
 }
 }
+static bool noctaliaScheme(const std::string& value){const auto names=generationSchemes();return std::ranges::find(names,value)!=names.end();}
 Json generatePalette(const fs::path& image, const std::string& scheme, const std::atomic_bool* alive) {
+  if(noctaliaScheme(scheme))return generateNativePalette(image,scheme,alive);
   if (scheme != "comfort" && scheme != "classic" && scheme != "neon" && scheme != "monochrome")
     throw std::runtime_error("Hellwal style must be comfort, classic, neon or monochrome");
   PaletteTemporary temp;
@@ -83,8 +87,7 @@ Json generatePalette(const fs::path& image, const std::string& scheme, const std
 }
 void applyPalette(const Json& palette, const std::atomic_bool* alive) {
   validatePalette(palette);
-  if (palette.value("generator", "matugen") != "hellwal")
-    throw std::runtime_error("This is an older Matugen palette. Generate a Hellwal palette before applying.");
+
   const auto mode = palette.value("mode", "dark");
   if (mode != "dark" && mode != "light") throw std::runtime_error("Invalid colour mode");
   const auto templates = userDirectory("XDG_CONFIG_HOME", ".config") / "hellwal/templates";
@@ -97,7 +100,9 @@ void applyPalette(const Json& palette, const std::atomic_bool* alive) {
   std::ofstream file(theme);
   for (int i = 0; i < 16; ++i) {
     const auto role = "color" + std::to_string(i);
-    file << "%% " << role << " = " << palette.at("colors").at(role).at(mode).at("color").get<std::string>() << " %%\n";
+    const std::vector<std::string> names{"black","red","green","yellow","blue","magenta","cyan","white"};
+    const auto key=palette.at("colors").contains("primary")?std::string(i<8?"terminal_normal_":"terminal_bright_")+names[i%8]:role;
+    file << "%% " << role << " = " << palette.at("colors").at(key).at(mode).at("color").get<std::string>() << " %%\n";
   }
   file.close();
   if (!file) throw std::runtime_error("Cannot write edited Hellwal palette");

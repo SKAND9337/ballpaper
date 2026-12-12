@@ -9,6 +9,8 @@
 #include "settings.h"
 #include "buckets.h"
 #include "theme.h"
+#include "theme_model.h"
+#include "noctalia_transfer.h"
 #include "theme_targets.h"
 #include "appearance.h"
 #include "app_palette.h"
@@ -27,9 +29,13 @@ int main(int argc, char** argv) {
     "       ballpaperctl schedule list|check|enable|disable | import FILE.toml | location LAT LONG|none\n"
     "       ballpaperctl lock|unlock [OUTPUT] | history [list|previous|next|clear] [OUTPUT]\n"
     "       ballpaperctl pause|resume|mute|unmute [OUTPUT]\n       ballpaperctl volume 0..100 [OUTPUT]\n"
-    "       ballpaperctl colors generate FILE [comfort|classic|neon|monochrome] | show | mode dark|light | set ROLE '#RRGGBB' | apply [noctalia|hellwal]\n"
+    "       ballpaperctl colors generate FILE [SCHEME] | schemes | builtins | builtin NAME | show | mode dark|light|auto | set ROLE '#RRGGBB' | apply [ballpaper|noctalia|hellwal]\n"
     "       ballpaperctl colors targets [noctalia hellwal|none] | follow on|off | style comfort|classic|neon|monochrome\n"
     "       ballpaperctl colors noctalia-saved on|off\n"
+    "       ballpaperctl colors import-noctalia [SOURCE] [--state DIR] [--relocate OLD NEW]\n"
+    "       ballpaperctl colors export-noctalia DIR | associations | relocate OLD NEW\n"
+    "       ballpaperctl colors adjust MODE SCOPE hue|saturation|brightness|contrast VALUE\n"
+    "       ballpaperctl colors reset MODE ROLE|adjustments | contrast|improve-contrast MODE FG BG\n"
     "       ballpaperctl appearance source builtin|noctalia | connect-noctalia\n"
     "       ballpaperctl buckets list | directory PATH | create NAME | rename BUCKET NAME | delete BUCKET | activate BUCKET\n"
     "       ballpaperctl buckets add|remove BUCKET FILE... | rotation BUCKET SECONDS [shuffle|name|name-desc|newest|oldest|manual]\n"
@@ -181,23 +187,38 @@ int main(int argc, char** argv) {
         if (argc > 3) saveThemeSettings(settings);
         std::cout << themeSettingsJson(settings).dump(2) << '\n'; return 0;
       }
+      if(action=="schemes"){std::cout<<Json(generationSchemes()).dump(2)<<'\n';return 0;}
+      if(action=="builtins"){std::cout<<Json(builtinThemeNames()).dump(2)<<'\n';return 0;}
+      if(action=="associations"){std::cout<<importedThemeAssociations().dump(2)<<'\n';return 0;}
+      if(action=="import-noctalia"){
+        ThemeImportOptions opts;int i=3;if(i<argc && !std::string(argv[i]).starts_with("--"))opts.source=argv[i++];
+        while(i<argc){std::string option=argv[i++];if(option=="--state" && i<argc)opts.state=argv[i++];else if(option=="--relocate" && i+1<argc){auto from=argv[i++];opts.relocate.emplace_back(from,argv[i++]);}else throw std::runtime_error("Use --state DIR or --relocate OLD NEW");}
+        std::cout<<importNoctaliaThemes(opts).dump(2)<<'\n';return 0;
+      }
+      if(action=="export-noctalia" && argc==4){std::cout<<exportNoctaliaThemes(fs::absolute(argv[3])).dump(2)<<'\n';return 0;}
+      if(action=="relocate" && argc==5){std::cout<<relocateThemeAssociations(argv[3],argv[4]).dump(2)<<'\n';return 0;}
+      if(action=="builtin" && argc==4){writeState(palettePath(),builtinTheme(argv[3]));return 0;}
       Json palette;
       if (action == "generate") {
         if (argc < 4 || argc > 5) throw std::runtime_error(help);
-        palette = generatePalette(fs::absolute(argv[3]), argc == 5 ? argv[4] : "comfort");
+        palette = upgradeTheme(generatePalette(fs::absolute(argv[3]), argc == 5 ? argv[4] : loadThemeSettings().style));
+        if(fs::exists(palettePath())){auto previous=Json::parse(std::ifstream(palettePath()));if(previous.value("wallpaper","")==palette.value("wallpaper","") && previous.contains("theme")){regenerateTheme(previous,palette);palette=std::move(previous);}}
       } else {
         std::ifstream file(palettePath());
         if (!file) throw std::runtime_error("Generate or save a palette first");
-        palette = Json::parse(file); validatePalette(palette);
+        palette = upgradeTheme(Json::parse(file));
         if (action == "show" && argc == 3) { std::cout << palette.dump(2) << '\n'; return 0; }
-        if (action == "mode" && argc == 4) selectPaletteMode(palette, argv[3]);
+        if(action=="adjust" && argc==7){const std::string mode=argv[3],scope=argv[4];auto settings=palette["theme"]["adjustments"].value(mode,Json::object()).value(scope,Json::object());settings[argv[5]]=std::stod(argv[6]);setThemeAdjustment(palette,mode,scope,settings);}
+        else if(action=="reset" && argc==5){if(std::string(argv[4])=="adjustments")resetThemeAdjustments(palette,argv[3],"*");else resetThemeRole(palette,argv[3],argv[4]);}
+        else if((action=="contrast" || action=="improve-contrast") && argc==6){if(action=="contrast"){std::cout<<Json{{"ratio",colourContrast(palette["colors"].at(argv[4]).at(argv[3]).at("color"),palette["colors"].at(argv[5]).at(argv[3]).at("color"))}}.dump()<<'\n';return 0;}improveThemeContrast(palette,argv[3],argv[4],argv[5]);}
+        else if (action == "mode" && argc == 4) setThemePolicy(palette, argv[3]);
         else if (action == "set" && argc == 5) setPaletteRole(palette, argv[3], palette.value("mode", "dark"), argv[4]);
         else if (action == "apply" && (argc == 3 || argc == 4)) {
           auto targets = argc == 4 ? std::vector<std::string>{argv[3]} : loadThemeSettings().targets;
-          // Preserve the original command's Hellwal-template behavior until targets are configured.
-          if (targets.empty()) targets = {"hellwal"};
+          // With no external targets selected, apply the portable theme to Ballpaper.
+          if (targets.empty()) targets = {"ballpaper"};
           applyThemeTargets(palette, targets);
-          std::cout << Json{{"ok", true}, {"applied", true}}.dump(2) << '\n'; return 0;
+          std::cout << Json{{"ok", true}, {"applied", true},{"note",std::ranges::find(targets,"noctalia")!=targets.end()?"Noctalia derives some shell roles from fixed inputs; the portable theme preserves all roles.":""}}.dump(2) << '\n'; return 0;
         } else throw std::runtime_error(help);
       }
       writeState(palettePath(), palette);

@@ -77,7 +77,8 @@ The system-provided **toml++** library (MIT, Mark Gillard and contributors) pars
 native Noctalia's merged configuration export for wallpaper favourites. It is a
 system dependency, not vendored source. The Nix input supplies version 3.4.0;
 native packages use their distribution's `tomlplusplus` development package.
-No Noctalia configuration parser or theme assets are copied into Ballpaper.
+Ballpaper implements the configuration/include merge needed for explicit offline theme imports.
+Its generation library and built-in palettes are attributed below.
 
 ## Glass controls
 
@@ -107,8 +108,8 @@ xkbcommon, stb, libwebp and nlohmann/json retain their respective upstream
 licences. Neither Qt nor the GTK widget toolkit is a Ballpaper dependency.
 **[Hellwal by danihek](https://github.com/danihek/hellwal)** (MIT) is the external
 C colour-generation/template helper. It is packaged as a separate executable;
-its source is not copied or linked into Ballpaper. It replaces Matugen in the
-default runtime dependencies.
+its source is not copied or linked into Ballpaper. It remains an optional backend;
+the default native generator does not invoke it.
 
 Video playback links **[FFmpeg](https://ffmpeg.org/)** libraries (avformat,
 avcodec, avutil, swscale and swresample) and **[PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/)**.
@@ -149,3 +150,22 @@ the separately installed [yt-dlp](https://github.com/yt-dlp/yt-dlp) executable;
 no yt-dlp source is copied into Ballpaper. Weather conditions use the
 [Open-Meteo forecast API](https://open-meteo.com/), attributed in the native
 location controls. Network providers are optional.
+
+## Native colour generation
+
+`vendor/noctalia-theme/` extracts generation, fixed palettes and required image
+preprocessing from [Noctalia](https://github.com/noctalia-dev/noctalia/tree/e5c771ee5f3956628a093ed2b9e2f89224aded33/src/theme),
+revision `e5c771ee5f3956628a093ed2b9e2f89224aded33`, MIT, Noctalia Authors.
+The UI conversion, logging, shell, IPC and configuration services are excluded.
+The manifest records original source hashes and local adaptations.
+
+The required C++ subset of Google's **Material Color Utilities** is retained
+from that revision's `third_party/material_color_utilities`, Apache-2.0
+(`material-color-utilities/LICENSE`). Unused schemes and helpers are omitted.
+The dedicated raster decoder uses the pinned **Wuffs v0.4** source, dual MIT /
+Apache-2.0 (`wuffs/LICENSE-MIT`, `wuffs/LICENSE-APACHE`), and system libwebp.
+Straight RGBA decode, EXIF orientation and Noctalia's 112×112 triangle/box
+preprocessing are retained. Input limits are 128 MiB and 64 megapixels.
+
+All these notices are installed with the application. The generated synthetic
+image fixtures under `tests/fixtures/themes/` are part of Ballpaper's MIT tests.

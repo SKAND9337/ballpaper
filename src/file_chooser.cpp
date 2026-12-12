@@ -49,9 +49,10 @@ std::vector<std::filesystem::path> chooseFiles(const std::string& title,bool fol
   if(!folder) {
     GVariantBuilder filters,types;
     g_variant_builder_init(&filters,G_VARIANT_TYPE("a(sa(us))"));g_variant_builder_init(&types,G_VARIANT_TYPE("a(us)"));
-    if(kind==FileKind::LookPack)g_variant_builder_add(&types,"(us)",0,"*.toml");
+    if(kind==FileKind::ThemeBundle){g_variant_builder_add(&types,"(us)",0,"*.json");g_variant_builder_add(&types,"(us)",0,"*.toml");}
+    else if(kind==FileKind::LookPack)g_variant_builder_add(&types,"(us)",0,"*.toml");
     else {g_variant_builder_add(&types,"(us)",1,"image/*");g_variant_builder_add(&types,"(us)",1,"video/*");}
-    g_variant_builder_add(&filters,"(sa(us))",kind==FileKind::LookPack?"Ballpaper look packs":"Images and videos",&types);
+    g_variant_builder_add(&filters,"(sa(us))",kind==FileKind::ThemeBundle?"Theme bundles":kind==FileKind::LookPack?"Ballpaper look packs":"Images and videos",&types);
     g_variant_builder_add(&options,"{sv}","filters",g_variant_builder_end(&filters));
   }
   auto* result=g_dbus_connection_call_sync(bus.get(),"org.freedesktop.portal.Desktop","/org/freedesktop/portal/desktop",

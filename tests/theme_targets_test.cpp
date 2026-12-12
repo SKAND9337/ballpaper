@@ -27,7 +27,7 @@ int main() {
   unsetenv("NOCTALIA_CONFIG_HOME");
   int result = 0;
   try {
-    require(loadThemeSettings().targets.empty() && !loadThemeSettings().followWallpaper, "Automatic theming must be opt-in");
+    require(loadThemeSettings().targets == std::vector<std::string>{"ballpaper"} && !loadThemeSettings().followWallpaper, "Automatic theming must be opt-in");
     ThemeSettings settings{{"noctalia", "hellwal"}, true, "neon"};
     saveThemeSettings(settings);
     require(loadThemeSettings() == settings, "Theme settings did not persist");

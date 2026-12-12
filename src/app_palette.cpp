@@ -1,5 +1,6 @@
 #include "app_palette.h"
 #include "theme.h"
+#include "theme_model.h"
 #include "process.h"
 #include <fstream>
 
@@ -32,7 +33,8 @@ AppPalette loadNoctaliaAppPalette() {
 }
 bool AppPaletteFollower::refresh(const std::string& source) {
   const auto previous=palette;const auto previousStatus=status;
-  if(source!="noctalia") {palette={};hasNoctalia=false;status="Ballpaper's built-in colours.";}
+  if(source=="ballpaper") {try{const auto p=upgradeTheme(Json::parse(std::ifstream(palettePath())));palette.mode=themeMode(p["theme"].value("mode_policy","dark"));for(const auto& [role,member]:roles)if(p["colors"].contains(role))palette.*member=std::stoul(p["colors"][role][palette.mode]["color"].get<std::string>().substr(1,6),nullptr,16);status="Ballpaper theme · "+palette.mode;}catch(...){status="Save a Ballpaper palette to apply its colours.";}}
+  else if(source!="noctalia") {palette={};hasNoctalia=false;status="Ballpaper's built-in colours.";}
   else try {
     palette=loadNoctaliaAppPalette();hasNoctalia=true;
     status="Following Noctalia · "+palette.mode+" · updates automatically";

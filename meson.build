@@ -9,6 +9,7 @@ if not meson.get_compiler('c').has_header('stb/stb_image_resize2.h')
   noctalia_ui_stb_includes = [include_directories('vendor/compat')]
 endif
 subdir('vendor/noctalia-ui')
+subdir('vendor/noctalia-theme')
 scanner = find_program('wayland-scanner')
 layer_xml = files('data/wlr-layer-shell-unstable-v1.xml')
 layer_h = custom_target('layer-shell-header', input: layer_xml,
@@ -28,9 +29,9 @@ blur_h = custom_target('background-effect-header', input: blur_xml, output: 'ext
 blur_c = custom_target('background-effect-code', input: blur_xml, output: 'ext-background-effect-code.c', depends: blur_h,
   command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
-common_deps = [dependency('nlohmann_json'), dependency('tomlplusplus'), dependency('threads'), dependency('libcurl'), dependency('libsecret-1')]
-common = static_library('ballpaper-common', 'src/model.cpp', 'src/library.cpp', 'src/history.cpp', 'src/event_hooks.cpp', 'src/schedule.cpp', 'src/providers.cpp', 'src/palette_library.cpp', 'src/playback_policy.cpp', 'src/bucket_loader.cpp', 'src/look_pack.cpp', 'src/ipc.cpp', 'src/process.cpp', 'src/theme.cpp', 'src/theme_targets.cpp', 'src/noctalia_favorites.cpp', 'src/image_adjustments.cpp', 'src/app_palette.cpp', 'src/colour_picker.cpp', 'src/layer_config.cpp', 'src/appearance.cpp', 'src/buckets.cpp', 'src/workspaces.cpp', 'src/transition_config.cpp', 'src/effect_library.cpp', 'src/online.cpp', 'src/settings.cpp', 'src/wallhaven_api.cpp', 'src/wallhaven_sync.cpp', 'src/wallhaven_keyring.cpp',
-  dependencies: common_deps, include_directories: include_directories('src'))
+common_deps = [noctalia_theme_dep, dependency('nlohmann_json'), dependency('tomlplusplus'), dependency('threads'), dependency('libcurl'), dependency('libsecret-1')]
+common = static_library('ballpaper-common', 'src/model.cpp', 'src/library.cpp', 'src/history.cpp', 'src/event_hooks.cpp', 'src/schedule.cpp', 'src/providers.cpp', 'src/palette_library.cpp', 'src/playback_policy.cpp', 'src/bucket_loader.cpp', 'src/look_pack.cpp', 'src/ipc.cpp', 'src/process.cpp', 'src/theme.cpp', 'src/theme_model.cpp', 'src/native_theme.cpp', 'src/noctalia_transfer.cpp', 'src/theme_targets.cpp', 'src/noctalia_favorites.cpp', 'src/image_adjustments.cpp', 'src/app_palette.cpp', 'src/colour_picker.cpp', 'src/layer_config.cpp', 'src/appearance.cpp', 'src/buckets.cpp', 'src/workspaces.cpp', 'src/transition_config.cpp', 'src/effect_library.cpp', 'src/online.cpp', 'src/settings.cpp', 'src/wallhaven_api.cpp', 'src/wallhaven_sync.cpp', 'src/wallhaven_keyring.cpp',
+  dependencies: common_deps, include_directories: include_directories('src', 'vendor/noctalia-theme'))
 common_dep = declare_dependency(link_with: common, dependencies: common_deps,
   include_directories: include_directories('src'))
 studio_sources = files('data/transitions/studio/common.glsl', 'data/transitions/studio/environment.glsl',
@@ -92,7 +93,7 @@ executable('pointer-test-driver', ['tests/pointer_driver.cpp', pointer_h, pointe
 install_data('data/ballpaper.desktop', install_dir: get_option('datadir') / 'applications')
 install_data('data/ballpaper.svg', install_dir: get_option('datadir') / 'icons/hicolor/scalable/apps')
 install_subdir('vendor/noctalia-ui/assets', install_dir: get_option('datadir') / 'ballpaper')
-install_data('README.md', 'THIRD_PARTY.md', install_dir: get_option('datadir') / 'doc/ballpaper')
+install_data('README.md', 'THIRD_PARTY.md', 'PORTABLE_THEMES.md', install_dir: get_option('datadir') / 'doc/ballpaper')
 install_data('LICENSE', 'data/wlr-layer-shell-LICENSE', 'data/notaker-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
 install_data('vendor/noctalia-ui/LICENSE', rename: 'noctalia-ui-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
 install_data('vendor/compat/stb-LICENSE', 'data/ext-background-effect-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
@@ -116,3 +117,10 @@ test('library-history', executable('library-history-test', 'tests/library_histor
 test('conditional-schedules', executable('schedule-test', 'tests/schedule_test.cpp', dependencies: common_dep))
 test('parity-media', executable('parity-media-test', 'tests/parity_media_test.cpp', dependencies: common_dep))
 test('workspace-providers', executable('workspace-providers-test', 'tests/workspace_providers_test.cpp', dependencies: common_dep))
+
+test('portable-themes', executable('portable-theme-test', 'tests/portable_theme_test.cpp', dependencies: common_dep), args: [meson.current_source_dir() / 'tests/fixtures/themes'], timeout: 60)
+
+install_data('vendor/noctalia-theme/LICENSE', rename: 'noctalia-theme-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
+install_data('vendor/noctalia-theme/material-color-utilities/LICENSE', rename: 'material-color-utilities-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
+install_data('vendor/noctalia-theme/wuffs/LICENSE-MIT', rename: 'theme-wuffs-LICENSE-MIT', install_dir: get_option('datadir') / 'licenses/ballpaper')
+install_data('vendor/noctalia-theme/wuffs/LICENSE-APACHE', rename: 'theme-wuffs-LICENSE-APACHE', install_dir: get_option('datadir') / 'licenses/ballpaper')

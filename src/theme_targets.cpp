@@ -1,4 +1,6 @@
 #include "settings.h"
+#include "theme_model.h"
+#include "appearance.h"
 #include "palette_library.h"
 #include "theme_targets.h"
 #include "noctalia_favorites.h"
@@ -13,8 +15,9 @@ namespace ballpaper {
 namespace {
 void validateSettings(const ThemeSettings& settings) {
   for (const auto& target : settings.targets)
-    if (target != "noctalia" && target != "hellwal") throw std::runtime_error("Unknown theme target: " + target);
-  if (settings.style != "comfort" && settings.style != "classic" && settings.style != "neon" && settings.style != "monochrome")
+    if (target != "ballpaper" && target != "noctalia" && target != "hellwal") throw std::runtime_error("Unknown theme target: " + target);
+  const auto schemes=generationSchemes();
+  if (std::ranges::find(schemes,settings.style)==schemes.end() && settings.style != "comfort" && settings.style != "classic" && settings.style != "neon" && settings.style != "monochrome")
     throw std::runtime_error("Unknown Hellwal style");
 }
 double luminance(const std::string& hex) {
@@ -110,7 +113,7 @@ ThemeSettings loadThemeSettings() {
   if (value.value("version", 1) != 1) throw std::runtime_error("Unsupported theme settings version");
   settings.targets = value.value("targets", settings.targets);
   settings.followWallpaper = value.value("follow_wallpaper", false);
-  settings.style = value.value("style", "comfort");
+  settings.style = value.value("style", settings.style);
   settings.noctaliaSavedPalettes = value.value("noctalia_saved_palettes", false);
   validateSettings(settings);
   return settings;
@@ -129,6 +132,7 @@ fs::path noctaliaPalettePath() {
   return fs::path(home) / ".config/noctalia/palettes/ballpaper.json";
 }
 Json noctaliaPalette(const Json& palette) {
+  if(palette.contains("theme"))return exportNoctaliaPalette(palette);
   validatePalette(palette);
   if (palette.value("generator", "") != "hellwal") throw std::runtime_error("Generate a Hellwal palette first");
   Json result = Json::object();
@@ -175,12 +179,20 @@ void applyThemeTargets(const Json& palette, const std::vector<std::string>& targ
   for (const auto& target : targets) {
     if (alive && !*alive) return;
     try {
-      if (target == "hellwal") applyPalette(palette, alive);
+      if(target=="ballpaper"){writeState(palettePath(),upgradeTheme(palette));auto appearance=loadAppearance();appearance.colourSource="ballpaper";saveAppearance(appearance);}
+      else if (target == "hellwal") applyPalette(palette, alive);
       else if (target == "noctalia") {
-        writeState(noctaliaPalettePath(), noctaliaPalette(palette));
-        const auto reply = runTool({"noctalia", "msg", "color-scheme-set", "custom", "ballpaper"}, std::chrono::seconds(5), alive);
+        auto data=noctaliaPalette(palette);const auto name=palette.contains("theme")?"ballpaper-"+themeIdentity(data.dump()):"ballpaper";
+        auto path=noctaliaPalettePath().parent_path()/(name+".json");
+        if(fs::exists(path) && Json::parse(std::ifstream(path))!=data)throw std::runtime_error("Existing Noctalia palette differs: "+path.string());
+        writeState(path,data);
+        const auto reply = runTool({"noctalia", "msg", "color-scheme-set", "custom", name}, std::chrono::seconds(5), alive);
         if (reply.code || reply.output.starts_with("error:"))
           throw std::runtime_error("Palette saved; Noctalia refresh failed. Is Noctalia running? " + (reply.error + reply.output).substr(0, 160));
+        if(palette.contains("theme")){
+          const auto mode=runTool({"noctalia","msg","theme-mode-set",palette["theme"].value("mode_policy","dark")},std::chrono::seconds(5),alive);
+          if(mode.code || mode.output.starts_with("error:"))throw std::runtime_error("Palette activated; Noctalia mode policy failed: "+(mode.error+mode.output).substr(0,160));
+        }
       }
     } catch (const std::exception& e) { if (!errors.empty()) errors += "; "; errors += target + ": " + e.what(); }
   }
@@ -200,7 +212,7 @@ void ThemeFollower::applied(const fs::path& wallpaper, std::uint64_t requestId) 
   queued.reset(); error.clear();
   try {
     auto settings = loadThemeSettings();
-    if (!settings.noctaliaSavedPalettes && (!settings.followWallpaper || settings.targets.empty())) return;
+    if (!settings.noctaliaSavedPalettes && !settings.followWallpaper && !loadWallpaperPalette(wallpaper)) return;
     auto alive = std::make_shared<std::atomic_bool>(true);
     queued = Job{wallpaper, std::move(settings), alive}; active = alive;
     wake.notify_one();
@@ -213,8 +225,15 @@ Json ThemeFollower::status() const {
 void ThemeFollower::run() {
   for (;;) {
     std::unique_lock lock(mutex);
-    wake.wait(lock, [this] { return stopping || queued.has_value(); });
+    wake.wait_for(lock,std::chrono::seconds(30), [this] { return stopping || queued.has_value(); });
     if (stopping) return;
+    if(!queued){
+      auto token=active=std::make_shared<std::atomic_bool>(true);lock.unlock();
+      try{if(fs::exists(palettePath())){auto p=upgradeTheme(Json::parse(std::ifstream(palettePath())));const auto policy=p["theme"].value("mode_policy","dark");if(policy=="auto" && p.value("mode","")!=themeMode(policy)){
+        setThemePolicy(p,policy);if(*token){writeState(palettePath(),p);auto targets=loadThemeSettings().targets;if(!targets.empty())applyThemeTargets(p,targets,token.get());}
+      }}}catch(const std::exception& e){lock.lock();error=e.what();lock.unlock();}
+      continue;
+    }
     auto job = std::move(*queued); queued.reset(); busy = true;
     lock.unlock();
     std::string failure;
@@ -233,8 +252,8 @@ void ThemeFollower::run() {
     // Saved favourites own Noctalia completely, including when no preset matches.
     if (job.settings.noctaliaSavedPalettes) std::erase(targets, "noctalia");
     try {
-      if (job.settings.followWallpaper && !targets.empty() && current()) {
-        const auto profile=loadWallpaperPalette(job.wallpaper);
+      const auto profile=loadWallpaperPalette(job.wallpaper);
+      if ((job.settings.followWallpaper || profile) && current()) {
         auto palette = profile?*profile:generatePalette(job.wallpaper, job.settings.style, job.alive.get());
         // Re-read before publication: disabling follow or changing targets invalidates in-flight work.
         if (*job.alive && loadThemeSettings() == job.settings) {
@@ -246,8 +265,9 @@ void ThemeFollower::run() {
             catch (const std::exception&) { /* A damaged old palette must not block a fresh generation. */ }
           }
           if (*job.alive) {
+            palette=upgradeTheme(palette);setThemePolicy(palette,palette["theme"].value("mode_policy","dark"));
             writeState(palettePath(), palette);
-            applyThemeTargets(palette, targets, job.alive.get());
+            if(!targets.empty())applyThemeTargets(palette, targets, job.alive.get());
             published = *job.alive;
           }
         }

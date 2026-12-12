@@ -1,5 +1,6 @@
 #include "palette_library.h"
 #include "settings.h"
+#include "theme_model.h"
 #include <algorithm>
 namespace ballpaper {
 namespace {
@@ -12,18 +13,18 @@ fs::path named(const std::string& name) {
 }
 void saveWallpaperPalette(const fs::path& wallpaper,const Json& palette) {
   validatePalette(palette);const auto path=paletteSource(wallpaper);
-  writeSettings(settingsPath(fs::path("wallpaper-palettes")/(hash(path)+".toml")),{{"version",1},{"wallpaper",path},{"palette",palette}});
+  writeSettings(settingsPath(fs::path("wallpaper-palettes")/(hash(path)+".toml")),{{"version",2},{"wallpaper",path},{"palette",upgradeTheme(palette)}});
 }
 std::optional<Json> loadWallpaperPalette(const fs::path& wallpaper) {
   const auto source=paletteSource(wallpaper),path=settingsPath(fs::path("wallpaper-palettes")/(hash(source)+".toml")).string();
   if(!fs::exists(path))return {};
-  const auto value=readSettings(path);if(value.value("version",0)!=1 || value.at("wallpaper")!=source)throw std::runtime_error("Invalid wallpaper palette profile");
-  auto palette=value.at("palette");validatePalette(palette);palette["wallpaper"]=source;return palette;
+  const auto value=readSettings(path);if((value.value("version",0)!=1 && value.value("version",0)!=2) || value.at("wallpaper")!=source)throw std::runtime_error("Invalid wallpaper palette profile");
+  auto palette=upgradeTheme(value.at("palette"));palette["wallpaper"]=source;if(value.value("version",0)==1)saveWallpaperPalette(wallpaper,palette);return palette;
 }
-void saveNamedPalette(const std::string& name,const Json& palette){validatePalette(palette);writeSettings(named(name),{{"version",1},{"name",name},{"palette",palette}});}
+void saveNamedPalette(const std::string& name,const Json& palette){validatePalette(palette);writeSettings(named(name),{{"version",2},{"name",name},{"palette",upgradeTheme(palette)}});}
 Json loadNamedPalette(const std::string& name) {
-  const auto value=readSettings(named(name));if(value.value("version",0)!=1 || value.at("name")!=name)throw std::runtime_error("Palette not found: "+name);
-  auto palette=value.at("palette");validatePalette(palette);return palette;
+  const auto value=readSettings(named(name));if((value.value("version",0)!=1 && value.value("version",0)!=2) || value.at("name")!=name)throw std::runtime_error("Palette not found: "+name);
+  auto palette=upgradeTheme(value.at("palette"));if(value.value("version",0)==1)saveNamedPalette(name,palette);return palette;
 }
 Json listNamedPalettes() {
   const auto directory=configDirectory()/"palettes";Json names=Json::array();if(!fs::is_directory(directory))return names;

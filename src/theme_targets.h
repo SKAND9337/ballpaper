@@ -7,9 +7,9 @@
 
 namespace ballpaper {
 struct ThemeSettings {
-  std::vector<std::string> targets;
+  std::vector<std::string> targets{"ballpaper"};
   bool followWallpaper = false;
-  std::string style = "comfort";
+  std::string style = "m3-tonal-spot";
   bool noctaliaSavedPalettes = false;
   bool operator==(const ThemeSettings&) const = default;
 };

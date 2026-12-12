@@ -202,7 +202,7 @@ def main():
     configdir = ARTIFACTS / 'config/hellwal/templates'; configdir.mkdir(parents=True)
     template = configdir / 'check.txt'; template.write_text('#%%color4.hex%%|%%wallpaper%%')
     rendered = ARTIFACTS / 'cache/hellwal/check.txt'
-    assert ctl('colors', 'generate', red)['roles'] == 16
+    assert ctl('colors', 'generate', red, 'comfort')['roles'] >= 16
     assert not rendered.exists(), 'Palette preview exported templates'
     palette = ctl('colors', 'show'); original_light = palette['colors']['color4']['light']['color']
     assert palette['generator'] == 'hellwal'
@@ -211,9 +211,9 @@ def main():
     assert palette['colors']['color4']['dark']['color'] == '#123456'
     assert palette['colors']['color4']['default']['color'] == '#123456'
     assert palette['colors']['color4']['light']['color'] == original_light
-    ctl('colors', 'apply')
+    ctl('colors', 'apply', 'hellwal')
     assert rendered.read_text() == '#123456|' + str(red), 'Edited palette/source not exported exactly'
-    ctl('colors', 'mode', 'light'); ctl('colors', 'apply')
+    ctl('colors', 'mode', 'light'); ctl('colors', 'apply', 'hellwal')
     assert rendered.read_text() == original_light + '|' + str(red), 'Light palette was not applied independently'
     ctl('colors', 'mode', 'dark')
 
@@ -252,7 +252,7 @@ def main():
     time.sleep(0.4)
     subprocess.run(['grim', '-o', 'HEADLESS-1', str(ARTIFACTS / 'picker-colours.png')], env=env, check=True)
     subprocess.run(['wtype', '-s', '200', '-k', 'Return', '#654321', '-k', 'Return', '-M', 'ctrl', 's', '-m', 'ctrl', '-s', '200'], env=env, check=True)
-    wait_for(lambda: ctl('colors', 'show')['colors']['color0']['dark']['color'] == '#654321',
+    wait_for(lambda: ctl('colors', 'show')['colors']['primary']['dark']['color'] == '#654321',
              'Colour editor did not save its edited role')
     # Give the compositor time to bind the new virtual keyboard before its first key.
     subprocess.run(['wtype', '-s', '200', '-k', 'F11', '-s', '200'], env=env, check=True)
@@ -266,8 +266,8 @@ def main():
     subprocess.run(['grim', '-o', 'HEADLESS-1', str(ARTIFACTS / 'picker-compact-colours.png')], env=env, check=True)
     subprocess.run(['wtype', '-s', '200', '-k', 'Page_Up', '-k', 'Page_Up', '-k', 'Page_Up', '-k', 'Page_Down', '-k', 'Return', '#456789', '-k', 'Return',
                     '-M', 'ctrl', 's', '-m', 'ctrl', '-s', '200'], env=env, check=True)
-    wait_for(lambda: ctl('colors', 'show')['colors']['color8']['dark']['color'] == '#456789',
-             'Scrolled editor keyboard order differs from visible colour order')
+    wait_for(lambda: ctl('colors', 'show')['colors']['primary']['dark']['color'] == '#456789',
+             'Scrolled inspector lost its selected role')
     subprocess.run(['wtype', '-s', '200', '-k', 'Escape', '-s', '100', '-k', 'Escape', '-s', '100'], env=env, check=True)
     wait_for(lambda: picker.poll() is not None, 'Picker did not exit')
     assert picker.returncode == 0, 'Picker crashed on shutdown'

@@ -51,7 +51,7 @@ or **Page Up/Down**. Headers and footer actions remain visible at 720×540.
 Layer picker opens a library of eight illustrated layouts. Choose one to drag its
 position, band height, card size or angle on a miniature screen. Explanations
 accompany the remaining controls; **Fine controls** exposes exact numeric values.
-Colours has **Palette** and **Theme targets** tabs; Effects has **My effects** and **Edit effect** tabs.
+Colours has **Palette**, **Theme targets** and **Image** tabs; Effects has **My effects** and **Edit effect** tabs.
 Library and Wallhaven share an **Effect** selector beside the view selector, with their own effect, timing and window-reveal settings. These are independent of Schedule. **My effects** is a searchable library with hover
 previews; **Add effects** restores removed cards, and **Import effect…** adds
 custom JSON/GLSL transitions. See [custom effects](docs/custom-effects.md).
@@ -604,11 +604,11 @@ preview, and image/video handoffs retain their existing cut behaviour.
   library's `Wallhaven/` directory. Each download has a
   `.source.json` companion containing its source links. Wallpaper artwork retains
   its original rights; it is not covered by Ballpaper's MIT licence.
-- Hellwal generation with comfort, classic, neon and monochrome styles, 16
-  editable colour slots, separate light/dark edits, a live sample and saved
-  palettes. **Apply theme** opens target settings for Noctalia and Hellwal templates,
-  with optional automatic updates after a wallpaper is applied.
-  Preview generation does not render templates or change terminal colours.
+- Ten bundled native colour schemes, an interactive desktop/terminal theme editor,
+  independent dark/light variants, reversible adjustments and a comparison divider.
+  Portable named themes and wallpaper associations work without Noctalia or Hellwal.
+  One-time Noctalia import/export and optional Noctalia/Hellwal application targets
+  are described in [Portable themes](PORTABLE_THEMES.md).
 - JSON command-line control, bounded image decoding, failed-load recovery,
   atomic private state files and cancellation of helper work on shutdown.
 
@@ -617,8 +617,9 @@ Keyboard: **Ctrl+L** edits the folder, **Ctrl+F** searches, **arrows** select,
 **F11** toggles fullscreen, **C** opens Colours, **W** opens
 Wallhaven and **Ctrl+A/Ctrl+V** replaces or pastes text in editable fields. **Escape** dismisses the current editor/view or closes the picker.
 Wallhaven searches run on Enter. In Colours, **Page Up/Down** scrolls the palette,
-**Enter** edits the first visible role, **L** toggles light/dark, **G**
-generates a new palette and **Ctrl+S** saves. Click any swatch to edit that role.
+**Enter** edits the selected role, **L** switches the editing variant, **G**
+generates a new palette and **Ctrl+S** saves. **Ctrl+Z/Y** undo/redo edits. Click
+preview components to inspect their roles; Page Up/Down reaches the controls.
 
 ## Command line
 
@@ -637,8 +638,8 @@ ballpaperctl volume 30 DP-1
 ballpaperctl status
 ballpaperctl stop DP-1
 
-ballpaperctl colors generate /absolute/path/image.jpg neon
-ballpaperctl colors set color4 '#b5c7ff'
+ballpaperctl colors generate /absolute/path/image.jpg m3-tonal-spot
+ballpaperctl colors set primary '#b5c7ff'
 ballpaperctl colors mode light
 ballpaperctl colors show
 ballpaperctl colors apply
@@ -652,85 +653,40 @@ Hellwal templates belong in `$XDG_CONFIG_HOME/hellwal/templates/` (normally
 `accent=#%%color4.hex%%` exports the edited colour to the same filename under
 `$XDG_CACHE_HOME/hellwal/`. `%%wallpaper%%` retains the original wallpaper path.
 Background aliases `color0`; foreground, cursor and border alias `color15`.
-The editor/export currently covers the 16 slots and these aliases, not Hellwal's
-additional comfort-mode special variables. Applications must be configured to
-consume the exported files; Ballpaper does not run reload scripts or change terminal
-colours. Existing Matugen palettes remain readable but must be regenerated with
-Hellwal before export; Matugen template syntax is not compatible.
+Hellwal remains optional. Native themes export their terminal ANSI slots using
+this syntax; legacy ANSI edits stay linked to the corresponding terminal roles.
+Additional Hellwal comfort-mode variables and Matugen template syntax are not
+supported. Applications must be configured to consume the exported files.
 
-### Noctalia and automatic theme updates
+### Portable themes, Noctalia and automatic updates
 
-To restore a palette saved on a Noctalia wallpaper favourite, enable **Colours →
-Theme targets → Saved Noctalia palettes**. Selecting that wallpaper in Ballpaper
-then selects its saved built-in, community (for example Jiva), or custom palette,
-including its saved dark/light/auto mode if present. A wallpaper without a saved
-palette keeps the current theme. This option works independently of generated
-theme targets and takes precedence over automatic Noctalia exports; Hellwal can
-still follow wallpaper changes separately. Explicit **Apply now** still exports
-the Ballpaper palette.
+See [Portable themes](PORTABLE_THEMES.md) for the complete editor, model,
+import/export, migration and verification guide.
 
 ```sh
-ballpaperctl colors noctalia-saved on
-# Disable saved-palette following:
-ballpaperctl colors noctalia-saved off
-```
-
-This requires native Noctalia with `config export merged --credentials omit` and
-colour-scheme IPC support. Noctalia merges its configuration fragments and saved
-state; Ballpaper never edits the favourites. Paths match by full path or the same
-file, including symlinks. Portable paths use Ballpaper's environment to expand
-`~`, `$NAME` and `${NAME}`. Wallpaper-generated Noctalia schemes are left untouched
-and reported in `ballpaperctl status`, since they depend on Noctalia owning the
-palette's wallpaper input. Browsing and restarting Ballpaper do not select a theme.
-
-In **Colours → Apply theme**, enable **Noctalia**, then use **Apply now** to export
-the current palette, including edits. Ballpaper writes both dark and light variants
-and terminal colours to `~/.config/noctalia/palettes/ballpaper.json`, then selects
-`custom ballpaper` through Noctalia IPC. This also refreshes an already-selected
-palette. Noctalia must be installed and running; its own dark/light/auto setting
-remains in control. The destination honours `NOCTALIA_CONFIG_HOME`, then
-`XDG_CONFIG_HOME`; both are base directories, with `noctalia/palettes/ballpaper.json`
-appended.
-
-Shell surfaces use a restrained tint from the primary wallpaper accent, with
-separate background, raised-panel and hover tones bounded for dark/light mode.
-Shell accents retain their hue and saturation; only their lightness is adjusted
-when needed to reach 4.5:1 text contrast across those surfaces. Body text receives
-the same contrast check. Readable accents stay unchanged. This adaptation applies
-only to Noctalia's shell roles: terminal ANSI colours and Hellwal template exports
-retain the original palette values, including manual edits.
-
-Enable **Follow wallpaper changes** to regenerate colours after each successfully
-applied wallpaper. Scrolling, highlighting, generating a preview, cancelling the
-picker, failed wallpaper loads, and restoring displays do not change the theme.
-Generation runs in the background and newer successful selections supersede older
-work. A single apply to several displays generates one palette; separate applies
-use the most recently requested wallpaper that succeeds. Videos use a still frame.
-
-Targets and follow preferences persist in `~/.config/ballpaper/theme.toml` and are
-off by default. The automatic style is saved separately from the palette editor.
-Automatic updates publish the new colours to the shared saved palette, so **Apply
-now** uses the latest wallpaper's colours even if the editor was already open.
-An explicit Generate preview or unsaved colour edit remains a draft until you save
-or apply it; the next automatic wallpaper update replaces the saved palette.
-Turning follow off keeps the last exported theme. You can enable multiple targets;
-Hellwal still needs user templates and does not reload consuming applications.
-
-```sh
-ballpaperctl colors targets noctalia
-ballpaperctl colors apply
+ballpaperctl colors import-noctalia
+ballpaperctl colors export-noctalia /path/to/bundle
+ballpaperctl palettes bind /path/to/wallpaper.png
+ballpaperctl colors targets ballpaper
 ballpaperctl colors follow on
-ballpaperctl colors style comfort
-# Disable automatic changes later:
-ballpaperctl colors follow off
+ballpaperctl colors style m3-content
 ```
 
-`colors apply noctalia` performs a one-time export without changing target/follow
-settings. `colors targets` shows preferences; `colors targets none` disables all
-automatic generated targets; saved Noctalia following has its own switch. For compatibility, bare `colors apply` uses Hellwal templates
-when no targets are configured. `ballpaperctl status` includes a separate `theme`
-status with background-job activity and errors; theme failures do not undo a
-successful wallpaper change.
+Generation, editing and offline import/export work without either external theme
+application. Ballpaper is the default application target; automatic generation is
+off initially. Applying a wallpaper always restores its saved Ballpaper association,
+including when the editor is closed. Previewing does not apply a theme. Obsolete
+generation jobs are cancelled when another wallpaper succeeds.
+
+Noctalia is an optional target: `colors apply noctalia` writes a uniquely named
+custom palette and activates it through IPC. Noctalia's custom format derives some
+shell roles from 15 fixed inputs; the portable bundle retains all roles exactly
+and export reports edited-role limitations. The legacy `colors noctalia-saved on`
+live-favourite option is retained separately and still requires running Noctalia.
+
+`colors targets none` disables external application; bare `colors apply` then
+applies to Ballpaper. `ballpaperctl status` reports theme job activity and failures.
+Theme errors do not undo successful wallpaper changes.
 
 ### Adjusting an image to your theme
 

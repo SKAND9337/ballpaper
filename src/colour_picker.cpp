@@ -31,7 +31,7 @@ BorderTheme loadTheme() {
     static AppPaletteFollower incoming;
     const auto source=loadAppearance().colourSource;
     incoming.refresh(source);
-    if(source=="noctalia") {
+    if(source=="noctalia" || source=="ballpaper") {
       const auto& p=incoming.palette;
       const std::array values{p.primary,p.secondary,p.tertiary,p.outline,p.onSurface,p.surface};
       for(std::size_t i=0;i<values.size();++i) {
@@ -43,7 +43,7 @@ BorderTheme loadTheme() {
     std::ifstream input(path);const auto palette=Json::parse(input);validatePalette(palette);
     const auto mode=palette.value("mode","dark");
     const auto values=noctaliaPalette(palette).at(mode);
-    const std::array keys{"mPrimary","mSecondary","mTertiary","mOutline","mOnSurface","mSurface"};
+    const auto keys=palette.contains("theme")?std::array{"primary","secondary","tertiary","outline_variant","on_surface","surface"}:std::array{"mPrimary","mSecondary","mTertiary","mOutline","mOnSurface","mSurface"};
     for(std::size_t i=0;i<keys.size();++i)result.colours[i].hex=values.at(keys[i]);
     result.source="Saved Ballpaper theme · "+mode+" · follows palette changes";
   }catch(const std::exception&){}

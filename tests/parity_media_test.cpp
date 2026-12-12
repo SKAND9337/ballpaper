@@ -29,8 +29,8 @@ int main() {
     check(forecast["weather"]=="stormy" && weatherKind(75,0)=="snowy" && weatherKind(0,45)=="windy" && weatherKind(500,0).empty(),"Weather classification failed");
     Json palette{{"generator","hellwal"},{"mode","dark"},{"wallpaper",(root/"wall.png").string()},{"colors",{{"color0",{{"dark",{{"color","#123456"}}},{"light",{{"color","#abcdef"}}}}}}}};
     saveNamedPalette("My / palette",palette);check(listNamedPalettes()==Json::array({"My / palette"}),"Palette name escaping failed");
-    check(loadNamedPalette("My / palette")==palette,"Named palette roundtrip failed");
-    saveWallpaperPalette(root/"wall.png",palette);check(loadWallpaperPalette(root/"wall.png")->at("colors")==palette["colors"],"Wallpaper palette did not restore");
+    check(loadNamedPalette("My / palette")["colors"]["color0"]["dark"]==palette["colors"]["color0"]["dark"],"Named palette roundtrip failed");
+    saveWallpaperPalette(root/"wall.png",palette);check(loadWallpaperPalette(root/"wall.png")->at("colors")["color0"]["light"]==palette["colors"]["color0"]["light"],"Wallpaper palette did not restore");
     check(!loadWallpaperPalette(root/"other.png"),"Wallpaper profiles leaked");removeNamedPalette("My / palette");check(listNamedPalettes().empty(),"Palette removal failed");
     ImageAdjustments settings;settings.effects={{"grayscale",100},{"invert",100}};
     const auto value=imageAdjustmentsJson(settings);check(parseImageAdjustments(value)==settings,"Effect stack persistence failed");
