@@ -133,7 +133,7 @@ int main(int, char **argv) {
     asset["dark"]["primary"] = "#aBcDeF";
     asset["metadata"] = {{"author", "Fixture"}, {"unfamiliar", 42}};
     writeState(config / "palettes/Custom.json", asset);
-    writeState(state / "community-palettes/Community.json", asset);
+    writeState(state / "community-palettes/Community%20%2F%20blue.json", asset);
     const auto builtinName = builtinThemeNames().front();
     Json favorites = Json::array({{{"path", (root / "builtin.png").string()},
                                    {"palette_source", "builtin"},
@@ -145,7 +145,7 @@ int main(int, char **argv) {
                                    {"theme_mode", "light"}},
                                   {{"path", (root / "community.png").string()},
                                    {"palette_source", "community"},
-                                   {"community_palette", "Community"}},
+                                   {"community_palette", "Community / blue"}},
                                   {{"path", (root / "generated.png").string()},
                                    {"palette_source", "wallpaper"},
                                    {"wallpaper_scheme", "soft"}},
@@ -172,6 +172,9 @@ int main(int, char **argv) {
           "Unfamiliar metadata lost");
     check(loadWallpaperPalette(root / "community.png")->at("theme")["mode_policy"] == "auto",
           "State precedence ignored");
+    const auto importedNames = listNamedPalettes();
+    check(std::ranges::find(importedNames, Json("Custom (import 2)")) == importedNames.end(),
+          "Asset and its favourite imported twice");
     auto repeated = importNoctaliaThemes({.source = installation});
     check(repeated["repeated"] == 6, "Repeated imports are not idempotent");
     auto originalNames = listNamedPalettes();

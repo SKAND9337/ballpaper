@@ -163,6 +163,18 @@ std::string encoded(const std::string &name) {
     }
   return s;
 }
+std::string decodedName(const std::string &name) {
+  std::string result;
+  for (std::size_t i = 0; i < name.size(); ++i) {
+    if (name[i] == '%' && i + 2 < name.size() && std::isxdigit(static_cast<unsigned char>(name[i + 1])) &&
+        std::isxdigit(static_cast<unsigned char>(name[i + 2]))) {
+      result += char(std::stoi(name.substr(i + 1, 2), nullptr, 16));
+      i += 2;
+    } else
+      result += name[i];
+  }
+  return result;
+}
 fs::path relocate(fs::path path, const ThemeImportOptions &opts) {
   for (const auto &[a, b] : opts.relocate) {
     auto relative = path.lexically_relative(fs::absolute(a));
@@ -249,7 +261,16 @@ Json importNoctaliaThemes(const ThemeImportOptions &opts, const std::atomic_bool
         auto p = upgradeTheme(row["theme"]);
         p["wallpaper"] = path.string();
         const auto identity = themeIdentity(p["theme"]["original"].dump() + p["theme"]["source"].dump());
-        row["palette_name"] = saveImported(p, row.value("palette_name", "Imported theme"), identity);
+        const auto requestedName = row.value("palette_name", "Imported theme");
+        bool reused = false;
+        try {
+          auto named = loadNamedPalette(requestedName);
+          reused = named["theme"]["original"] == p["theme"]["original"] &&
+                   named["theme"]["adjustments"] == p["theme"]["adjustments"] &&
+                   named["theme"]["overrides"] == p["theme"]["overrides"];
+        } catch (const std::exception &) {
+        }
+        row["palette_name"] = reused ? requestedName : saveImported(p, requestedName, identity);
         row.erase("theme");
         if (!loadWallpaperPalette(path))
           saveWallpaperPalette(path, p);
@@ -341,10 +362,10 @@ Json importNoctaliaThemes(const ThemeImportOptions &opts, const std::atomic_bool
         if (entry.is_regular_file() && entry.path().extension() == ".json") {
           check(alive);
           try {
-            auto p = importNoctaliaPalette(entry.path(),
-                                           {{"kind", kind}, {"identity", entry.path().stem().string()}});
-            saveImported(p, entry.path().stem().string(),
-                         themeIdentity(kind + p["theme"]["original"].dump()));
+            const auto name = kind == "community" ? decodedName(entry.path().stem().string())
+                                                  : entry.path().stem().string();
+            auto p = importNoctaliaPalette(entry.path(), {{"kind", kind}, {"identity", name}});
+            saveImported(p, name, themeIdentity(kind + name + p["theme"]["original"].dump()));
           } catch (const std::exception &e) {
             report["issues"].push_back(entry.path().string() + ": " + e.what());
           }
@@ -396,7 +417,7 @@ Json importNoctaliaThemes(const ThemeImportOptions &opts, const std::atomic_bool
         else if (kind == "wallpaper")
           p = generatePalette(path, name, alive);
         else if (kind == "custom" || kind == "community") {
-          if (name.empty() || fs::path(name).filename() != name)
+          if (name.empty() || (kind == "custom" && fs::path(name).filename() != name))
             throw std::runtime_error("Invalid palette asset name");
           auto asset = (kind == "custom" ? config / "palettes" : state / "community-palettes") /
                        ((kind == "community" ? encoded(name) : name) + ".json");
@@ -496,7 +517,7 @@ Json exportNoctaliaThemes(const fs::path &destination, const std::atomic_bool *a
         entry["palette_source"] = "builtin";
         entry["builtin_palette"] = identity;
       } else if (!edited && !transformed && (kind == "custom" || kind == "community") && !identity.empty() &&
-                 fs::path(identity).filename() == identity) {
+                 (kind == "community" || fs::path(identity).filename() == identity)) {
         auto asset = destination / (kind == "custom" ? "config/palettes" : "state/community-palettes") /
                      ((kind == "community" ? encoded(identity) : identity) + ".json");
         auto data = exportNoctaliaPalette(*p);
@@ -578,7 +599,9 @@ Json exportNoctaliaThemes(const fs::path &destination, const std::atomic_bool *a
   }
   writeState(destination / "ballpaper-themes.json", bundle);
   report["favorites"] = favorites.size();
-  if(report["palettes"].get<int>()>0)report["issues"].push_back("Noctalia custom palettes derive shell roles from 15 fixed inputs; the portable bundle preserves every resolved role exactly.");
+  if (report["palettes"].get<int>() > 0)
+    report["issues"].push_back("Noctalia custom palettes derive shell roles from 15 fixed inputs; the "
+                               "portable bundle preserves every resolved role exactly.");
   return report;
 }
 Json relocateThemeAssociations(const fs::path &from, const fs::path &to) {
