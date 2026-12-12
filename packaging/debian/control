@@ -15,5 +15,5 @@ Suggests: hellwal
 Description: Native Wayland wallpaper browser and engine
  Browse eight wallpaper layouts, apply images and transitions, and follow
  Noctalia colours. Video wallpapers use native FFmpeg decoding;
- palette generation requires Hellwal. An existing Wayland session with
+ the colour generator is bundled, with Hellwal available as an optional backend. An existing Wayland session with
  layer-shell support is required.

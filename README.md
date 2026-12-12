@@ -741,7 +741,8 @@ meson compile -C build
 Video playback links FFmpeg and PulseAudio directly; there is no external wallpaper
 player. PulseAudio-compatible PipeWire servers are supported. The Nix package
 includes FFmpeg tools for metadata/thumbnails, yt-dlp for YouTube discovery/downloads,
-and Hellwal 1.0.9 or newer for colour generation. Other packages need those tools
+and optional Hellwal 1.0.9 or newer for its generation styles. The default colour
+generator is bundled. Other packages need the external tools
 on `PATH` for the corresponding features. Clipboard paste uses `wl-paste` from
 wl-clipboard; source links use `xdg-open`. Nix uses headless FFmpeg to avoid SDL
 player dependencies.

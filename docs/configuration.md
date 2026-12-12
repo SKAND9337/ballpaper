@@ -18,7 +18,7 @@ Prefer the app's settings pages to editing files while it is running.
 | `~/.config/ballpaper/noctalia-ui.json` | Incoming resolved Noctalia application colours |
 | `~/.config/ballpaper/transitions.toml` | Scheduled image transitions and layer-picker fade timing |
 | `~/.config/ballpaper/library-transitions.toml` | Library/Wallhaven effect, duration, direction and window-reveal timing |
-| `~/.config/ballpaper/theme.toml` | Enabled theme targets, automatic updates and Hellwal style |
+| `~/.config/ballpaper/theme.toml` | Enabled theme targets, automatic updates and generation style |
 | `~/.config/noctalia/palettes/ballpaper.json` | Generated Noctalia dark/light and terminal palette |
 | `~/.local/state/ballpaper/state.json` | Wallpaper assignments, workspace history and rotation pause state |
 | `~/.local/state/ballpaper/palette.json` | Light and dark colour palettes |
@@ -114,22 +114,22 @@ palette renders them under `~/.cache/hellwal/`. Applications need to be configur
 to read those exported files. The Hellwal target does not run application reload commands.
 See the [colour commands and template example](../README.md#command-line).
 
-**Colours → Apply theme** lets you enable Noctalia and/or Hellwal templates.
-**Apply now** exports the edited palette. The Noctalia target writes `ballpaper.json`
-and runs `noctalia msg color-scheme-set custom ballpaper` to activate and refresh it.
+**Colours → Theme targets** lets you enable Ballpaper, Noctalia and/or Hellwal templates.
+**Apply now** applies the edited palette. The Noctalia target exports a uniquely named
+custom palette and activates it through Noctalia IPC.
 Its path uses `NOCTALIA_CONFIG_HOME/noctalia` before `XDG_CONFIG_HOME/noctalia`.
 
-**Follow wallpaper changes** is off by default. Once enabled, successful
-wallpaper applies, including automatic rotation and workspace changes, trigger generation; picker browsing and startup/display
-restoration do not. Automatic updates also refresh the shared saved palette;
+**Follow wallpaper** is off by default. Once enabled, successful
+wallpaper applies, including automatic rotation and workspace changes, restore a saved Ballpaper association, or generate colours when none exists; picker
+browsing does not apply a theme. Automatic updates also refresh the shared saved palette;
 Apply now reloads it unless you have an explicit preview or unsaved colour edit.
-The automatic style is independent of the preview style. See [automatic theme updates](../README.md#noctalia-and-automatic-theme-updates)
+The automatic style is independent of the preview style. See [automatic theme updates](../README.md#portable-themes-noctalia-and-automatic-updates)
 for commands, multi-display behavior and error reporting.
 
-**Saved Noctalia palettes** on the same page restores the named palette and optional
+**Use existing Noctalia favourite palettes** on the same page restores the named palette and optional
 theme mode saved on a wallpaper favourite in Noctalia. Without a saved palette the
 active colours remain unchanged. It is off by default and takes precedence over
-automatic Noctalia palette generation, independently of **Follow wallpaper changes**.
+automatic Noctalia palette generation, independently of **Follow wallpaper**.
 Use `ballpaperctl colors noctalia-saved on|off` to configure it from the CLI.
 Native Noctalia's merged config export and colour-scheme IPC are required;
 wallpaper-generated Noctalia schemes are left unchanged and reported in theme status.

@@ -29,9 +29,9 @@ Keep `source.json` with your package to record its exact commit. If verification
 fails while a new snapshot is being published, download the package and checksums
 again. The matching `ballpaper-source.tar.gz` includes the packaging recipes.
 
-Images, transitions and native FFmpeg video playback are included. Optional tools
+Images, transitions, native FFmpeg video playback and the default colour generator are included. Optional tools
 are resolved from `PATH`: metadata and video thumbnails use **FFmpeg** tools,
-YouTube discovery/downloads use **yt-dlp**, palette generation needs **Hellwal**,
+YouTube discovery/downloads use **yt-dlp**, optional Hellwal generation styles use **Hellwal**,
 clipboard support uses **wl-clipboard**,
 and opening links uses **xdg-utils**. Install those separately where your distro
 provides them; Noctalia colour following needs native Noctalia running. The native

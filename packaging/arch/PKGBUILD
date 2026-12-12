@@ -11,7 +11,7 @@ depends=('glibc' 'gcc-libs' 'wayland' 'libglvnd' 'freetype2' 'fontconfig'
 makedepends=('meson' 'ninja' 'pkgconf' 'python' 'wayland-protocols' 'nlohmann-json' 'stb')
 checkdepends=('dbus')
 optdepends=('yt-dlp: YouTube search and downloads'
-            'hellwal: palette generation' 'wl-clipboard: clipboard support'
+            'hellwal: optional palette generation styles' 'wl-clipboard: clipboard support'
             'xdg-utils: open links' 'ttf-dejavu: fallback UI font')
 source=('ballpaper-source.tar.gz')
 sha256sums=('CHECKOUT_SHA256')

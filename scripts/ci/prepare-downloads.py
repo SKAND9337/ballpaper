@@ -43,7 +43,7 @@ def prepare(artifacts,output,commit,repository,run_id):
            'Unsigned x86_64 development snapshots. Choose your exact distribution. '
            'These direct downloads require no GitHub login. Verify SHA256SUMS and keep source.json to record the revision.\n\n')
     for target in targets:notes+=f"### {target['name']}\n\nDownload `{target['asset']}`, then:\n\n```sh\n{target['install']}\n```\n\n"
-    notes+='Requires a Wayland session with layer-shell support. Video playback is native; YouTube downloads need yt-dlp and FFmpeg tools, and palette generation needs Hellwal.\n'
+    notes+='Requires a Wayland session with layer-shell support. Video playback is native; YouTube downloads need yt-dlp and FFmpeg tools, palette generation is bundled, with Hellwal available as an optional backend.\n'
     (output/'release-notes.md').write_text(notes)
 
 if __name__=='__main__':

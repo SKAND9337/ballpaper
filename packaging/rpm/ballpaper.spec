@@ -47,8 +47,8 @@ Suggests:       hellwal
 
 %description
 Browse wallpapers and apply images and transitions in your existing Wayland
-session. Video wallpapers use native FFmpeg decoding; generating palettes
-requires Hellwal. Noctalia palette following is optional.
+session. Video wallpapers use native FFmpeg decoding; the default colour generator
+is bundled and Hellwal is an optional backend. Noctalia palette following is optional.
 
 %prep
 %autosetup -n ballpaper-checkout
