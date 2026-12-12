@@ -163,40 +163,46 @@ void MediaStream::decode(bool allowHardware) {
     AVPixelFormat hardwareFormat = AV_PIX_FMT_NONE;
     HardwareDevice device;
     std::string hardware = "software";
-    for (int index = 0; const auto *config = avcodec_get_hw_config(codec, index); ++index) {
-      if (!allowHardware)
+    // Prefer VAAPI before CUDA: hybrid laptops can decode on the integrated
+    // device without waking a discrete NVIDIA GPU just to display a wallpaper.
+    for (const auto preferred : {AV_HWDEVICE_TYPE_VAAPI, AV_HWDEVICE_TYPE_CUDA}) {
+      if (!allowHardware || usedHardware)
         break;
-      if (!(config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX))
-        continue;
-      if (config->device_type != AV_HWDEVICE_TYPE_VAAPI && config->device_type != AV_HWDEVICE_TYPE_CUDA)
-        continue;
-      if (config->device_type == AV_HWDEVICE_TYPE_VAAPI && !fs::exists("/dev/dri"))
-        continue;
-      if (config->device_type == AV_HWDEVICE_TYPE_CUDA && !fs::exists("/dev/nvidiactl"))
-        continue;
-      device = sharedDevice(config->device_type);
-      if (!device)
-        continue;
-      c.video->hw_device_ctx = av_buffer_ref(device.get());
-      if (!c.video->hw_device_ctx)
-        throw std::runtime_error("Cannot reference video hardware device");
-      hardwareFormat = config->pix_fmt;
-      hardware = av_hwdevice_get_type_name(config->device_type);
-      usedHardware = true;
-      c.video->opaque = &hardwareFormat;
-      c.video->get_format = [](AVCodecContext *ctx, const AVPixelFormat *candidates) {
-        const auto desired = *static_cast<AVPixelFormat *>(ctx->opaque);
-        for (auto at = candidates; *at != AV_PIX_FMT_NONE; ++at)
-          if (*at == desired)
-            return *at;
-        for (auto at = candidates; *at != AV_PIX_FMT_NONE; ++at) {
-          const auto *desc = av_pix_fmt_desc_get(*at);
-          if (desc && !(desc->flags & AV_PIX_FMT_FLAG_HWACCEL))
-            return *at;
-        }
-        return AV_PIX_FMT_NONE;
-      };
-      break;
+      for (int index = 0; const auto *config = avcodec_get_hw_config(codec, index); ++index) {
+        if (!allowHardware)
+          break;
+        if (!(config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX))
+          continue;
+        if (config->device_type != preferred)
+          continue;
+        if (config->device_type == AV_HWDEVICE_TYPE_VAAPI && !fs::exists("/dev/dri"))
+          continue;
+        if (config->device_type == AV_HWDEVICE_TYPE_CUDA && !fs::exists("/dev/nvidiactl"))
+          continue;
+        device = sharedDevice(config->device_type);
+        if (!device)
+          continue;
+        c.video->hw_device_ctx = av_buffer_ref(device.get());
+        if (!c.video->hw_device_ctx)
+          throw std::runtime_error("Cannot reference video hardware device");
+        hardwareFormat = config->pix_fmt;
+        hardware = av_hwdevice_get_type_name(config->device_type);
+        usedHardware = true;
+        c.video->opaque = &hardwareFormat;
+        c.video->get_format = [](AVCodecContext *ctx, const AVPixelFormat *candidates) {
+          const auto desired = *static_cast<AVPixelFormat *>(ctx->opaque);
+          for (auto at = candidates; *at != AV_PIX_FMT_NONE; ++at)
+            if (*at == desired)
+              return *at;
+          for (auto at = candidates; *at != AV_PIX_FMT_NONE; ++at) {
+            const auto *desc = av_pix_fmt_desc_get(*at);
+            if (desc && !(desc->flags & AV_PIX_FMT_FLAG_HWACCEL))
+              return *at;
+          }
+          return AV_PIX_FMT_NONE;
+        };
+        break;
+      }
     }
     requireAv(avcodec_open2(c.video, codec, nullptr), "Cannot start video decoder");
     {

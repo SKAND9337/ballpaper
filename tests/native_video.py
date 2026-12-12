@@ -5,6 +5,7 @@ import json
 import math
 import select
 import os
+import re
 from pathlib import Path
 import subprocess as sp
 import time
@@ -19,6 +20,7 @@ env = dict(os.environ, XDG_RUNTIME_DIR=str(RUNTIME), XDG_CONFIG_HOME=str(ARTIFAC
 for key in ('WAYLAND_DISPLAY','DISPLAY','SWAYSOCK','DBUS_SESSION_BUS_ADDRESS','NIRI_SOCKET','HYPRLAND_INSTANCE_SIGNATURE','UMBRIEL_SOCKET'):
     env.pop(key,None)
 if '--gpu' in sys.argv:
+    env['WLR_RENDERER']='gles2'
     for key in ('LIBGL_ALWAYS_SOFTWARE','__EGL_VENDOR_LIBRARY_FILENAMES','LIBGL_DRIVERS_PATH'):env.pop(key,None)
 def ctl(*args):
     return json.loads(sp.check_output([str(BIN/'ballpaperctl'),*map(str,args)],env=env))
@@ -60,7 +62,7 @@ try:
     still=LIBRARY/'still.png';png(still,96,64,lambda x,y:(0,0,255))
     motion=LIBRARY/'motion.mkv'
     sp.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=size=1920x1080:rate=30',
-            '-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','1.5','-c:v','mpeg4','-q:v','5',
+            '-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','1.5','-c:v','libx264','-preset','ultrafast','-crf','20',
             '-c:a','pcm_s16le','-threads','1',str(motion)],env=env,check=True)
     daemon=start([str(BIN/'ballpaperd')],env,'daemon');wait_for(lambda:(RUNTIME/'ballpaper.sock').exists(),'No daemon')
     apply(still,'HEADLESS-2');apply(motion,'HEADLESS-1')
@@ -100,6 +102,8 @@ try:
     apply(still,'HEADLESS-1');apply(still,'HEADLESS-2')
     wait_for(lambda:not sp.check_output(['pactl','list','short','sink-inputs'],env=env).strip(),'Audio stream outlived wallpaper')
     result=dict(result='passed',artifacts=str(ARTIFACTS),one_display=one,two_displays=two,all_paused=paused,decoder=first['decoder'],audio_rms=dict(loud=loud,quiet=quiet,muted=silent))
+    match=re.search(r'renderer="([^"]+)"',(ARTIFACTS/'daemon.log').read_text())
+    result['renderer']=match.group(1) if match else 'unknown'
     (ARTIFACTS/'result.json').write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result,indent=2),flush=True)
 finally:

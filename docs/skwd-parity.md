@@ -227,6 +227,11 @@ Umbriel workspace integration remains covered separately.
 Video frames are decoded once per source and uploaded once for all playing
 outputs. Paused displays retain their own frame; pausing every consumer stops
 decoding. Hardware frames currently pass through CPU YUV buffers before upload:
-this is not zero-copy interop. The isolated renderer uses llvmpipe; CUDA decoding
-was exercised, but native GPU rendering performance has not been established by
-these tests. HDR tone mapping and orientation metadata remain unsupported. Wallpaper Engine scenes remain a separate unimplemented renderer.
+this is not zero-copy interop. Tests passed on both llvmpipe and a private Sway
+session using Intel ARL GLES. In two-second 1080p/30fps samples, daemon CPU was
+7.5% of one core for MPEG-4 software decoding on one or two outputs; H.264 VAAPI
+used 22.5%/23.5%, with roughly 183 MiB RSS. Both-paused CPU was 0%. These are
+short workload-specific samples, not a benchmark against mpvpaper. Hardware
+readback remains an optimization target. VAAPI is tried before CUDA to favour
+integrated decoding on hybrid systems. CUDA playback was also exercised before
+that preference change. HDR tone mapping and orientation metadata remain unsupported. Wallpaper Engine scenes remain a separate unimplemented renderer.
