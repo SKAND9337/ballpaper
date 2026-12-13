@@ -9,6 +9,7 @@
 #include "settings.h"
 #include "buckets.h"
 #include "wallhaven_storage.h"
+#include "wallpaper_actions.h"
 #include "theme.h"
 #include "theme_model.h"
 #include "noctalia_transfer.h"
@@ -22,6 +23,7 @@ int main(int argc, char** argv) {
   using namespace ballpaper;
   const std::string help = "Usage: ballpaperctl status | outputs | stop [OUTPUT]\n"
     "       ballpaperctl apply FILE [--output NAME] [--mode cover|contain|stretch|center]\n"
+    "       ballpaperctl current [show|download|favorite] [OUTPUT] (use '*' explicitly for all displays)\n"
     "       ballpaperctl look-pack export|check|import FILE.toml\n"
     "       ballpaperctl playback-policy show | set deduplicate_audio|pause_on_battery|mute_on_battery on|off | set pause_below_percent 0..100\n"
     "       ballpaperctl image effects FILE SETTINGS.toml | export FILE DESTINATION.png\n"
@@ -53,6 +55,22 @@ int main(int argc, char** argv) {
     if (argc < 2 || std::string(argv[1]) == "--help") { std::cout << help; return argc < 2 ? 1 : 0; }
     Json message{{"command", argv[1]}};
     const std::string command = argv[1];
+    if(command=="current") {
+      const std::string action=argc>=3?argv[2]:"show",output=argc>=4?argv[3]:"";
+      if(argc>4 || (action!="show" && action!="download" && action!="favorite"))throw std::runtime_error(help);
+      const auto items=selectCurrentWallpapers(request({{"command","status"}}),output,action!="show");
+      const auto config=loadBuckets();const auto library=fs::path(config.value("directory",defaultLibrary().string()));
+      Json rows=Json::array();
+      for(const auto& item:items) {
+        auto row=currentWallpaperJson(item);
+        if(action!="show") {
+          row["path"]=keepWallpaper(item.item,item.bucket,action=="favorite",library).string();
+          row["action"]=action;
+        }
+        rows.push_back(std::move(row));
+      }
+      std::cout<<Json{{"ok",true},{"wallpapers",rows}}.dump(2)<<'\n';return 0;
+    }
     #include "control_library.inc"
     if(command=="buckets") {
       if(argc<3)throw std::runtime_error(help);

@@ -108,7 +108,12 @@ compact sizes, with network access disabled. Run it against a build containing
 `pointer-test-driver`; installed-app tests can stage that test helper alongside
 the app. `tests/wallhaven_storage_ui.py` rotates a cached source offline, verifies
 that rotation creates no permanent downloads, and saves images through Favourite,
-Download and the native global/bucket folder choosers. The optional
+Download and the native global/bucket folder choosers.
+`tests/current_wallpaper_ui.py` checks two displays with independent destination
+folders, current-image CLI actions, ambiguous-output rejection, compact previews,
+actions against a captured image after a wallpaper change, and right-click menu
+selection and dismissal. `current-wallpaper-actions` covers assignment selection,
+pending/stopped outputs and keeping cached versus local files. The optional
 `tests/integration.py --online` verifies real public search
 and download; private collection access requires a real account and keyring.
 `tests/wallhaven_ui.py --public-collections` checks real public collection

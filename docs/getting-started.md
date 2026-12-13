@@ -22,6 +22,18 @@ promptly when you stop scrolling. **Space** previews the
 whole image; **Escape** returns to the picker. Click or press **Enter** to apply.
 Choose an output in the picker when you want to change only one display.
 
+Right-click a wallpaper for **Details**, **Download** and **Favourite & keep**
+(Wallhaven), or the local favourite action. **Menu** or **Shift+F10** opens the
+same menu for the selected image. Moving the pointer while this menu is open
+keeps its target fixed; clicking outside closes it without applying a wallpaper.
+
+To keep an image that arrived through a schedule, choose **Library → Source →
+Current wallpapers**. This opens a compact preview and actions for each display,
+even when the image is outside the active Library bucket. **Refresh** reads the
+latest assignments. Actions always use the pictured image and its bucket's save
+folder, so a schedule changing underneath the open view cannot switch the target.
+The normal gallery keeps its full space when you leave this view.
+
 The library starts in Wall view. Open the **View** menu to choose another layout.
 The eight layouts are Slices, Depth, Wall, Hex, Sandy, Hand, Collection and Fan.
 Press **1–8** to select a layout or **G/Tab** to cycle. Your selected wallpaper,

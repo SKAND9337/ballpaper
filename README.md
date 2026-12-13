@@ -64,6 +64,13 @@ Library and Wallhaven share an **Effect** selector beside the view selector, wit
 previews; **Add effects** restores removed cards, and **Import effect…** adds
 custom JSON/GLSL transitions. See [custom effects](docs/custom-effects.md).
 
+Right-click a gallery image for its details and favourite/download actions;
+the menu keeps that image selected while you move the pointer. **Library →
+Source → Current wallpapers** opens small previews and save actions for each
+display, including cached images supplied by schedules. It uses the displayed
+image's bucket folder, independently of the Library's active bucket. Refresh
+the view to see subsequent wallpaper changes.
+
 The library starts with **Wall** unless you have saved another view. It has eight
 interchangeable views:
 
@@ -647,6 +654,9 @@ ballpaperctl resume DP-1
 ballpaperctl unmute DP-1
 ballpaperctl volume 30 DP-1
 ballpaperctl status
+ballpaperctl current
+ballpaperctl current favorite DP-1
+ballpaperctl current download DP-1
 ballpaperctl stop DP-1
 
 ballpaperctl colors generate /absolute/path/image.jpg m3-tonal-spot
@@ -656,7 +666,12 @@ ballpaperctl colors show
 ballpaperctl colors apply
 ```
 
-Omitting an output targets all current displays. Colour commands do not require
+Playback commands target all current displays when the output is omitted.
+For `current favorite` and `current download`, omit the output only when one
+display has a wallpaper; specify an output or a quoted `'*'` when several do.
+These commands keep cached Wallhaven images in the assigned bucket's download
+folder without changing the wallpaper. Local favourites stay in place.
+Colour commands do not require
 the wallpaper service. They read/write the same palette as the picker.
 
 Hellwal templates belong in `$XDG_CONFIG_HOME/hellwal/templates/` (normally

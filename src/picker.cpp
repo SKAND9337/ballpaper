@@ -23,6 +23,7 @@
 #include "wallhaven_keyring.h"
 #include "wallhaven_sync.h"
 #include "wallhaven_storage.h"
+#include "wallpaper_actions.h"
 #include "slices.h"
 #include "slice_node.h"
 #include "selection_timing.h"
@@ -283,7 +284,7 @@ private:
   float scrollGrab = 0;
   std::string scrollPage;
   std::function<void(float)> sliderDrag;
-  struct Dropdown { Hit anchor; std::vector<std::string> options; std::function<void(int)> choose; int selected=0, first=0; };
+  struct Dropdown { Hit anchor; std::vector<std::string> options; std::function<void(int)> choose; int selected=0, first=0; bool actions=false; };
   std::optional<Dropdown> dropdown;
   Hit dropdownBounds;
 
@@ -410,6 +411,7 @@ private:
   #include "picker_automation.inc"
   #include "picker_library.inc"
   #include "picker_wallhaven.inc"
+  #include "picker_current.inc"
 
   void invalidate() { dirty = true; window.requestUpdate(); }
   void refreshAppColours() {
@@ -485,6 +487,7 @@ private:
     gallery.setItems(std::move(visible));gallery.select(selected,false);
   }
   void localLibrary() {
+    currentWallpapersPage=false;
     automationPage.clear();automationEdit.clear();
     libraryTools=false;libraryEdit.clear();
     cancelLibrarySearch();whEdit.clear();
@@ -522,16 +525,19 @@ private:
   void showLibrary() {
     automationPage.clear();automationEdit.clear();libraryTools=false;libraryEdit.clear();
     bucketsPage=layerSettings=colors=about=editingPath=editingSearch=false;
+    if(currentWallpapersPage){openCurrentWallpapers();return;}
     if(remote){whPage="results";invalidate();}else localLibrary();
   }
   void chooseLibrarySource(int index) {
     if(busy){status="Wait for the current download or save to finish.";invalidate();return;}
+    currentWallpapersPage=false;
     cancelLibrarySearch();dropdown.reset();libraryReveal=viewMenu=false;
     automationPage.clear();automationEdit.clear();libraryTools=false;libraryEdit.clear();
     bucketsPage=layerSettings=colors=about=editingPath=editingSearch=false;
     if(selectionMode){selectionMode=false;marked.clear();gallery.setView(selectionView);}
     whEdit.clear();whBucketTarget.clear();whReturnSchedule=whActivateSchedule=false;whReplacingSource=Json::object();whCollection=Json::object();items.clear();filtered.clear();selected=0;
     if(index==0){localLibrary();return;}
+    if(index==4){openCurrentWallpapers();return;}
     if(index==1){onlineProvider="Wallhaven";query=whFilters.value("q","");remote=true;searchRemote();return;}
     openDiscovery(index==2?"Bing":"YouTube");
   }
@@ -805,6 +811,10 @@ private:
   }
   void pointer(const PointerEvent& event) {
     if (event.surface != window.wlSurface()) return;
+    if(event.type==PointerEvent::Type::Button && event.button==BTN_RIGHT && event.pressed && galleryActive() && !viewMenu && !libraryReveal && !selectionMode) {
+      if(auto index=gallery.hit(px-216,py-224))wallpaperMenu(*index,px,py);
+      return;
+    }
     if (event.type == PointerEvent::Type::Leave) { sliderDrag={};themeGesture=false;draggingColour=0;gallery.setHover({});if(galleryNode)galleryNode->markPaintDirty();window.requestRedraw(); pointerInside = pointerDown = draggingScroll = draggingPlacement = false; hoveredEffect.clear(); updateControls(); invalidate(); }
     if (event.type == PointerEvent::Type::Enter || event.type == PointerEvent::Type::Motion) pointerInside = true;
     if (event.type == PointerEvent::Type::Button && event.button == BTN_LEFT) {
@@ -816,7 +826,7 @@ private:
       const bool wasInSidebar = px < 188;
       px = event.sx; py = event.sy; updateControls();
       if (px < 188 || wasInSidebar) invalidate();
-      if(galleryActive() && !viewMenu && !libraryReveal) {
+      if(galleryActive() && !viewMenu && !libraryReveal && !dropdown) {
         auto hit=gallery.hit(px-216,py-224);
         if(gallery.view==GalleryView::Fan && event.type==PointerEvent::Type::Enter)hit.reset();
         gallery.setHover(hit);
@@ -908,6 +918,10 @@ private:
       galleryRepeating=false;galleryHeldKey=0;return;
     }
     if (event.preedit) return;
+    if(galleryActive() && !editingPath && !editingSearch && !dropdown && !filtered.empty() &&
+       (event.sym==XKB_KEY_Menu || (event.sym==XKB_KEY_F10 && (event.modifiers&KeyMod::Shift)))) {
+      wallpaperMenu(selected,216,window.height()-180);return;
+    }
     if(dropdown) {
       if(event.sym==XKB_KEY_Escape)dropdown.reset();
       else if(event.sym==XKB_KEY_Return || event.sym==XKB_KEY_space){auto menu=*dropdown;dropdown.reset();menu.choose(menu.selected);}
@@ -919,6 +933,13 @@ private:
     }
     if(!automationPage.empty()){automationKeyboard(event);return;}
     if(libraryTools){libraryKeyboard(event);return;}
+    if(currentWallpapersPage && !bucketsPage && !layerSettings && !colors && !about && automationPage.empty()) {
+      if(event.sym==XKB_KEY_Escape)localLibrary();
+      else if(event.sym==XKB_KEY_r)refreshCurrentWallpapers();
+      else if(event.sym==XKB_KEY_Page_Down || event.sym==XKB_KEY_Down)scrollBy(180);
+      else if(event.sym==XKB_KEY_Page_Up || event.sym==XKB_KEY_Up)scrollBy(-180);
+      return;
+    }
     if(!whEdit.empty()){wallhavenKeyboard(event);return;}
     if(bucketsPage && !bucketEdit.empty()) {
       auto& draft=bucketInput();
@@ -1185,6 +1206,7 @@ private:
   }
 
   std::string pageId() const {
+    if(currentWallpapersPage && !libraryTools)return "current-wallpapers";
     if(!automationPage.empty())return "automation-"+automationPage;
     if(libraryTools)return "library-tools";
     if(bucketsPage)return workspacePage?"workspaces":schedulePage?"schedule":"buckets";
@@ -1315,8 +1337,9 @@ private:
       for(int row=0;row<6 && menu.first+row<static_cast<int>(menu.options.size());++row) {
         const int at=menu.first+row;const float yy=y+6+row*40;
         if(at==menu.selected || (pointerInside && inside({x,yy,width,40,{}},px,py)))surface(*root,x+4,yy,width-8,38,rgbHex(appColours.palette.hover),6);
-        if(at==menu.selected)icon(x+12,yy+10,"check",18,accent);
-        text(*root,x+40,yy+11,menu.options[at],13,ink,width-52);
+        if(at==menu.selected && !menu.actions)icon(x+12,yy+10,"check",18,accent);
+        const float inset=menu.actions?16:40;
+        text(*root,x+inset,yy+11,menu.options[at],13,ink,width-inset-12);
         hit(x,yy,width,40,[this,at]{auto choose=dropdown->choose;dropdown.reset();choose(at);invalidate();});
       }
       std::rotate(hits.begin(),hits.begin()+firstHit,hits.end());
@@ -2767,7 +2790,7 @@ private:
   }
 #include "theme_editor.inc"
 
-  bool galleryActive() const { return automationPage.empty() && !libraryTools && !bucketsPage && !layerSettings && !colors && !about && (!remote || whPage=="results"); }
+  bool galleryActive() const { return automationPage.empty() && !currentWallpapersPage && !libraryTools && !bucketsPage && !layerSettings && !colors && !about && (!remote || whPage=="results"); }
   LayoutStyle galleryStyle(GalleryView view) const {
     auto style=layerConfig.layouts[static_cast<int>(view)];
     if(view==GalleryView::Slices){style.borderColor=layerConfig.borderColor;style.borderThemeRole=layerConfig.borderThemeRole;style.borderWidth=layerConfig.borderWidth;}
@@ -2924,6 +2947,7 @@ private:
     icon(27,y+7,symbols.at(label),20,active?ink:muted);
     text(*root, 56, y + 8, label, 13, active ? ink : muted, 110);
     hit(14, y, 160, 34, [this, action=std::move(action)] {
+      currentWallpapersPage=false;
       whReturnSchedule=whActivateSchedule=false;whReplacingSource=Json::object();whBucketTarget.clear();
       automationPage.clear();automationEdit.clear();libraryTools=false;libraryEdit.clear();
       bucketsPage=false;bucketEdit.clear();dropdown.reset();
@@ -2977,11 +3001,11 @@ private:
     navigation(394,"Effects",[this]{openEffects();},layerSettings&&effectsTab);
     navigation(430,"Appearance",[this]{openLayerSettings();appearanceTab=true;invalidate();},layerSettings&&appearanceTab);
     navigation(h-54,"About",[this]{about=true;colors=layerSettings=editingBorder=false;editingRole.clear();invalidate();},about);
-    const std::string title = !automationPage.empty()?"Displays and automation":libraryTools?"Library":bucketsPage?(workspacePage?"Workspaces":schedulePage?"Schedule":"Buckets"):galleryActive() ? "Library" : colors ? (imageAdjustmentsPage ? "Image adjustments" : "Colours") : remote&&!layerSettings&&!colors&&!about ? "Library" : about ? "About Ballpaper" : appearanceTab ? "Appearance" : effectsTab ? "Effects library" : editingBorder?"Border colour":"Layer picker";
+    const std::string title = !automationPage.empty()?"Displays and automation":(libraryTools || currentWallpapersPage)?"Library":bucketsPage?(workspacePage?"Workspaces":schedulePage?"Schedule":"Buckets"):galleryActive() ? "Library" : colors ? (imageAdjustmentsPage ? "Image adjustments" : "Colours") : remote&&!layerSettings&&!colors&&!about ? "Library" : about ? "About Ballpaper" : appearanceTab ? "Appearance" : effectsTab ? "Effects library" : editingBorder?"Border colour":"Layer picker";
     text(*root,left,27,title,23,ink,area-110);
     if(automationPage.empty() && !bucketsPage && !layerSettings && !colors && !about) {
-      const int source=!remote?0:onlineProvider=="Wallhaven"?1:onlineProvider=="Bing"?2:3;
-      dropdownButton(left+110,22,std::min(220.F,area-230),{"Source: Local files","Source: Wallhaven","Source: Bing Daily","Source: YouTube"},source,[this](int index){chooseLibrarySource(index);});
+      const int source=currentWallpapersPage?4:!remote?0:onlineProvider=="Wallhaven"?1:onlineProvider=="Bing"?2:3;
+      dropdownButton(left+110,22,std::min(220.F,area-230),{"Source: Local files","Source: Wallhaven","Source: Bing Daily","Source: YouTube","Current wallpapers"},source,[this](int index){chooseLibrarySource(index);});
       if(libraryTools)text(*root,left,59,"Filters and wallpaper information",11,muted,area);
       else if(remote && whPage!="results")text(*root,left,59,"Wallhaven · "+whPage,11,muted,area);
     }
@@ -2990,6 +3014,7 @@ private:
     if(!automationPage.empty()){renderAutomation(left,area,h);finishScene();return;}
     if(libraryTools){renderLibraryTools(left,area,h);finishScene();return;}
     if(bucketsPage){renderBuckets(left,area,w,h);finishScene();return;}
+    if(currentWallpapersPage){renderCurrentWallpapers(left,area,h);finishScene();return;}
     if(remote && !layerSettings && !colors && !about && whPage!="results"){renderWallhaven(left,area,h);finishScene();return;}
     if(galleryActive()){renderGallery(w,h);finishScene();return;}
     if (layerSettings) {

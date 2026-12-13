@@ -2,8 +2,8 @@
   Json libraryFilters=Json::object();
   std::optional<Item> libraryItem;
   std::string libraryEdit,libraryDraft;
-  void openLibraryTools() {
-    libraryItem=filtered.empty()?std::optional<Item>{}:items[filtered[selected]];
+  void openLibraryTools(std::optional<Item> item={}) {
+    libraryItem=item?item:filtered.empty()?std::optional<Item>{}:items[filtered[selected]];
     libraryTools=true;editingSearch=editingPath=false;libraryEdit.clear();pageScroll=0;invalidate();
     if(libraryItem) {
       const auto path=libraryItem->path;

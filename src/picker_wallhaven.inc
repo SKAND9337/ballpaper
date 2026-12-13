@@ -9,11 +9,8 @@
     const auto library=directory;
     work([this,item=std::move(item),favorite,bucket,library]{
       auto config=loadBuckets();const auto id=bucket.empty()?config.at("active_bucket").get<std::string>():bucket;
-      const auto folder=wallhavenDownloadDirectory(config,id,loadWallhavenSettings(),library);
-      const auto path=saveWallhavenItem(item,folder,&alive);
-      if(favorite)editLibraryAnnotation(path,{{"favorite",true}});
-      if(id!="all" && config["buckets"].contains(id))
-        config=changeBuckets({{"action","add"},{"bucket",id},{"paths",Json::array({path.string()})}});
+      const auto path=keepWallpaper(item,id,favorite,library,&alive);
+      config=loadBuckets();
       DeferredCall::callLater([this,config,path,item,favorite]{
         if(!alive)return;
         bucketConfig=config;
@@ -25,6 +22,7 @@
     });
   }
   void openWallhaven(const std::string& page) {
+    currentWallpapersPage=false;
     onlineProvider="Wallhaven";
     if(selectionMode)toggleSelection();
     cancelLibrarySearch();remote=true;bucketsPage=layerSettings=colors=about=false;
@@ -156,15 +154,21 @@
       return std::string("Connected. The API key is stored in your desktop keyring.");
     });
   }
-  void openWallhavenDetails() {
-    if(filtered.empty() || busy)return;
-    const auto item=items[filtered[selected]];whDetailItem=item;whDetails=item.metadata;openWallhaven("details");
+  int whDetailsReturn=0;
+  std::string whDetailBucket;
+  void openWallhavenDetails(Item item,bool fromCurrent=false,const std::string& bucket={}) {
+    if(busy)return;
+    whDetailsReturn=fromCurrent?2:remote?0:1;whDetailBucket=bucket;
+    whDetailItem=item;whDetails=item.metadata;openWallhaven("details");
     const auto generation=whGeneration;
     work([this,item,generation]{
       auto details=WallhavenClient(wallhavenApiKey(&alive),&alive).details(item.metadata.at("id"));
       DeferredCall::callLater([this,details,generation]{if(!alive || generation!=whGeneration)return;whDetails=details;invalidate();});
       return std::string("Explore the tags, uploader and related wallpapers.");
     });
+  }
+  void openWallhavenDetails() {
+    if(!filtered.empty())openWallhavenDetails(items[filtered[selected]]);
   }
   void wallhavenDiscover(const std::string& sorting,const std::string& q="") {
     whCollection=Json::object();whFilters["sorting"]=sorting;query=q;whFilters["q"]=q;searchRemote();
@@ -280,15 +284,16 @@
     const auto tags=whDetails.value("tags",Json::array());beginScroll(182,h-68,700+tags.size()*44);
     const auto id=whDetails.value("id",whDetailItem->metadata.value("id",""));
     const auto poster=cachePath()/"wallhaven"/(id+".jpg");
-    if(fs::exists(poster))thumbnail(poster.string(),left+area-148,190,148,96,8,256,true);
+    if(fs::is_regular_file(whDetailItem->path))thumbnail(whDetailItem->path,left+area-148,190,148,96,8,256,true);
+    else if(fs::exists(poster))thumbnail(poster.string(),left+area-148,190,148,96,8,256,true);
     text(*root,left,196,"Wallhaven · "+id,20,ink,area-160);
     text(*root,left,232,whDetails.value("resolution","")+" · "+whDetails.value("category","")+" · "+whDetails.value("purity",""),13,muted,area-160);
     text(*root,left,260,std::to_string(whDetails.value("favorites",0))+" favourites · "+std::to_string(whDetails.value("views",0))+" views · "+std::to_string(whDetails.value("file_size",0)/1024)+" KiB",12,muted,area-160);
     const float half=(area-8)/2;
-    button(left,304,half,"← Back to results",[this]{openWallhaven("results");});
+    button(left,304,half,whDetailsReturn==2?"← Current wallpapers":"← Back to library",[this]{if(whDetailsReturn==2)openCurrentWallpapers();else if(whDetailsReturn==1)localLibrary();else openWallhaven("results");});
     button(left+half+8,304,half,"Add to bucket…",[this]{chooseWallhavenBucket(Json::object(),whDetailItem);});
-    button(left,354,half,"Download",[this]{keepWallhaven(*whDetailItem);});
-    button(left+half+8,354,half,"Favourite & keep",[this]{keepWallhaven(*whDetailItem,true);});
+    button(left,354,half,"Download",[this]{keepWallhaven(*whDetailItem,false,whDetailBucket);});
+    button(left+half+8,354,half,"Favourite & keep",[this]{keepWallhaven(*whDetailItem,true,whDetailBucket);});
     button(left,404,half,"More like this",[this,id]{wallhavenDiscover("relevance","like:"+id);});
     button(left+half+8,404,half,"Open on Wallhaven",[this,id]{openWallhavenLink("https://wallhaven.cc/w/"+id);});
     const auto uploader=whDetails.value("uploader",Json::object()).value("username","");

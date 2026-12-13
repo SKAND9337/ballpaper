@@ -3,6 +3,7 @@
   Json automationPlayback=defaultPlaybackPolicy();
   int ruleIndex=-1;
   void openAutomation(const std::string& page) {
+    currentWallpapersPage=false;
     automationPage=page;libraryTools=false;libraryEdit.clear();automationEdit.clear();pageScroll=0;
     bucketsPage=colors=layerSettings=about=false;editingSearch=editingPath=false;
     try{bucketConfig=loadBuckets();scheduleSettings=loadSchedules();automationPlayback=loadPlaybackPolicy();}catch(const std::exception& e){status=e.what();}
@@ -97,7 +98,7 @@
         }
         if(current.is_object() && isCachedWallhaven(current.value("path",""))) {
           Item item;item.path=current.at("path");item.name=fs::path(item.path).stem().string();
-          const auto bucket=row.value("bucket",bucketConfig.at("active_bucket").get<std::string>());
+          const auto bucket=current.value("bucket",row.value("bucket",bucketConfig.at("active_bucket").get<std::string>()));
           button(left,y+184,(area-8)/2,"Download current wallpaper",[this,item,bucket]{keepWallhaven(item,false,bucket);});
           button(left+(area+8)/2,y+184,(area-8)/2,"Favourite & keep",[this,item,bucket]{keepWallhaven(item,true,bucket);});
         }

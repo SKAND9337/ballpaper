@@ -52,6 +52,20 @@ Ballpaper does not edit these files for you.
 The `--directory`, `--output` and `--view` options choose values for a particular
 invocation. Run `ballpaper --help` for accepted options.
 
+To bind an action for the currently displayed wallpaper, use:
+
+```sh
+ballpaperctl current                         # list current images and their displays
+ballpaperctl current favorite DP-1           # favourite; keep cached Wallhaven image
+ballpaperctl current download DP-1           # keep the current Wallhaven image
+```
+
+Replace `DP-1` with a name from `ballpaperctl current`. The output argument can
+be omitted when only one display has a wallpaper. With several displays, choose
+one explicitly, or pass a quoted `'*'` to act on all of them. Saving uses the
+displayed wallpaper's bucket folder and does not change playback or rotation.
+Local files are favourited in place. A stopped display has no current image to save.
+
 ## Picker animation
 
 Each layout in `layer.toml` has independent `departure_effect` and

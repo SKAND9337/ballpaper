@@ -52,10 +52,11 @@ int main(int argc, char** argv) {
       zwlr_virtual_pointer_v1_motion_absolute(pointer, time++, x, y, w, h);
     } else if (command == "down" || command == "up") {
       zwlr_virtual_pointer_v1_button(pointer, time++, 0x110, command == "down" ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
-    } else if (command == "click") {
-      zwlr_virtual_pointer_v1_button(pointer, time++, 0x110, WL_POINTER_BUTTON_STATE_PRESSED);
+    } else if (command == "click" || command == "right-click") {
+      const auto button=command=="right-click"?0x111:0x110;
+      zwlr_virtual_pointer_v1_button(pointer, time++, button, WL_POINTER_BUTTON_STATE_PRESSED);
       zwlr_virtual_pointer_v1_frame(pointer);
-      zwlr_virtual_pointer_v1_button(pointer, time++, 0x110, WL_POINTER_BUTTON_STATE_RELEASED);
+      zwlr_virtual_pointer_v1_button(pointer, time++, button, WL_POINTER_BUTTON_STATE_RELEASED);
     } else if(command=="wheel") {
       int steps; if(!(input>>steps))return 2;
       zwlr_virtual_pointer_v1_axis_source(pointer,WL_POINTER_AXIS_SOURCE_WHEEL);
