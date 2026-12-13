@@ -312,9 +312,9 @@ void MediaStream::decode(bool allowHardware) {
       next->kb = frame->colorspace == AVCOL_SPC_BT709        ? .0722F
                  : frame->colorspace == AVCOL_SPC_BT2020_NCL ? .0593F
                                                              : .114F;
-      next->planes[0].resize(width * height);
-      next->planes[1].resize((width / 2) * (height / 2));
-      next->planes[2].resize((width / 2) * (height / 2));
+      next->planes[0].resize(static_cast<std::size_t>(width) * height);
+      next->planes[1].resize(static_cast<std::size_t>(width / 2) * (height / 2));
+      next->planes[2].resize(static_cast<std::size_t>(width / 2) * (height / 2));
       const auto format = static_cast<AVPixelFormat>(frame->format);
       if ((format == AV_PIX_FMT_YUV420P || format == AV_PIX_FMT_YUVJ420P) && width == frame->width &&
           height == frame->height) {
