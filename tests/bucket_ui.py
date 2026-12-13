@@ -37,7 +37,7 @@ try:
     wait_for(lambda:bucket('Nature').get('picker_view')=='fan','Bucket style dropdown failed')
     shot('buckets-wide')
     keys('n');keys('Shared','-k','Return');click(1000,316)
-    time.sleep(.3);click(270,752);keys('b');click(1000,316)
+    time.sleep(.8);click(270,752);click(800,752) # Add directly to the retained Shared destination.
     wait_for(lambda:len(bucket('Shared')['members'])==3,'Overlapping bucket membership failed')
     click(1100,264);keys('-k','Home','-k','Down','-k','Down','-k','Down','-k','Return')
     wait_for(lambda:bucket('Shared').get('picker_view')=='wall','Second bucket style failed')
@@ -46,13 +46,13 @@ try:
     click(75,269);shot('schedule-wide')
     # All, Nature, Shared: scroll to the third card and edit its inline fields.
     keys('-k','Page_Down','-k','Page_Down')
-    click(412,646);keys('1','-k','Tab','0','-k','Tab','0','-k','Return')
+    click(412,598);keys('1','-k','Tab','0','-k','Tab','0','-k','Return')
     wait_for(lambda:bucket('Shared')['interval_seconds']==3600,'Inline timer fields failed')
-    click(600,690);keys('-k','Down','-k','Return')
+    click(600,642);keys('-k','Down','-k','Return')
     wait_for(lambda:bucket('Shared')['order']=='name','Order dropdown failed')
     shot('schedule-edited')
     click(75,233);time.sleep(.3);shot('workspaces-empty')
-    click(75,197);click(1190,486)
+    click(75,197);click(1190,582)
     wait_for(lambda:len(bucket('Shared')['members'])==2,'Remove membership failed')
     assert len(bucket('Nature')['members'])==3 and len(list(LIBRARY.glob('*.png')))==3
     sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)

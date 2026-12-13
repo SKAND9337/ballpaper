@@ -1,4 +1,5 @@
 #include "online.h"
+#include "wallhaven_storage.h"
 #include "process.h"
 #include <curl/curl.h>
 #include <algorithm>
@@ -100,7 +101,7 @@ SearchResults parseWallhaven(const Json& data, const fs::path& library, const st
     const auto ext = fs::path(url).extension().string();
     if (!url.starts_with("https://w.wallhaven.cc/full/") || !thumb.starts_with("https://th.wallhaven.cc/lg/")
         || (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp")) continue;
-    Json metadata{{"id",id},{"purity",rating},{"resolution",row.value("resolution","")},
+    Json metadata{{"provider","Wallhaven"},{"id",id},{"purity",rating},{"resolution",row.value("resolution","")},
       {"category",row.value("category","")},{"favorites",row.value("favorites",0)},
       {"views",row.value("views",0)},{"file_size",row.value("file_size",0)}};
     result.items.push_back({(library / "Wallhaven" / ("wallhaven-" + id + ext)).string(),
@@ -121,10 +122,13 @@ fs::path wallhavenThumbnail(const std::string& url, const std::atomic_bool* aliv
   return dest;
 }
 fs::path downloadWallhaven(const Item& item, const std::atomic_bool* alive) {
-  if (item.url.empty() || fs::exists(item.path)) return item.path;
+  if (item.url.empty() || fs::exists(item.path)) {
+    if(isCachedWallhaven(item.path) && fs::exists(item.path))fs::last_write_time(item.path,fs::file_time_type::clock::now());
+    return item.path;
+  }
   if (!item.url.starts_with("https://w.wallhaven.cc/full/")) throw std::runtime_error("Unsupported wallpaper source");
   save(item.path, fetch(item.url, 128 * 1024 * 1024, alive));
-  writeState(item.path + ".source.json", {{"provider", "Wallhaven"}, {"page", item.source}, {"artist_source", item.artist}, {"download", item.url}, {"wallpaper",item.metadata}});
+  writeState(item.path + ".source.json", {{"provider", "Wallhaven"}, {"page", item.source}, {"artist_source", item.artist}, {"download", item.url}, {"wallpaper",item.metadata},{"cache",isCachedWallhaven(item.path)}});
   return item.path;
 }
 Json WallhavenClient::get(const std::string& endpoint,const Json& parameters) const {

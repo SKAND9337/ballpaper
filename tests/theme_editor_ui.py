@@ -70,18 +70,23 @@ try:
     click(720,146);click(720,193);time.sleep(1);shot('theme-builtin-choices')
     click(340,330);save();assert ctl('colors','show')['theme']['source']['kind']=='builtin'
     shot('theme-builtin-source')
-    click(1090,146);click(500,334);keys('-M','ctrl','a','-m','ctrl','UI theme','-k','Return');click(1200,334)
+    click(1090,146);click(500,600);keys('-M','ctrl','a','-m','ctrl','UI theme','-k','Return');click(1200,600)
     wait_for(lambda:'UI theme' in ctl('palettes','list'),'Named theme UI did not save')
     installed=ARTIFACTS/'config/noctalia';installed.mkdir(parents=True,exist_ok=True)
     write_data(installed/'test.toml',dict(wallpaper=dict(favorite=[dict(path=str(source),palette_source='builtin',builtin_palette=ctl('colors','builtins')[0],theme_mode='auto')])))
-    click(500,504)
+    click(500,263)
     wait_for(lambda:len(ctl('colors','associations')['associations'])==1,'UI installation import did not complete')
     shot('theme-library-import')
     click(720,146);click(1100,193);time.sleep(1);shot('theme-saved-choices')
     # Application target controls must not overlap the automatic-generation controls.
     click(410,99);shot('theme-application-targets')
-    click(450,337);assert ctl('colors','targets')['follow_wallpaper']
-    click(450,337);assert not ctl('colors','targets')['follow_wallpaper']
+    click(1000,308);assert ctl('colors','targets')['follow_wallpaper']
+    shot('automatic-colours-matching')
+    click(450,547);shot('automatic-colours-options')
+    click(450,547)
+    click(450,308);assert not ctl('colors','targets')['follow_wallpaper']
+    sp.run(['swaymsg','[app_id="ballpaper"] resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
+    shot('automatic-colours-compact');keys('-k','Page_Down');shot('automatic-colours-compact-scrolled')
     click(270,99);click(380,146)
     sp.run(['swaymsg','[app_id="ballpaper"] resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL);shot('theme-compact-preview')
     click(600,235);shot('theme-compact-inspector')

@@ -54,6 +54,14 @@ else:
     wait_for(lambda:ctl('status')['outputs'][0]['current'] and ctl('status')['outputs'][0]['current']['path']==str(target) and not ctl('status')['outputs'][0]['pending'],'Downloaded video did not play')
     assert ctl('status')['outputs'][0]['video']['backend']=='ffmpeg'
     assert len(calls())==2 and '--dump-single-json' not in calls()[1]
+    assert calls()[1][calls()[1].index('-f')+1]=='bestvideo[height<=1080]+bestaudio/best[height<=1080]'
+    wait_for(lambda:ctl('status')['outputs'][0]['video']['completed_loops']>=2,'Downloaded video did not loop')
+    # Keep looping is available on the YouTube page after download and locks
+    # automatic replacements without downloading a second copy.
+    click(850,704)
+    wait_for(lambda:ctl('status')['outputs'][0]['locked'],'Keep looping did not lock automatic changes')
+    assert len(calls())==2
+    ctl('unlock')
     shot('youtube-applied')
     click(1000,96);keys('fail','-k','Return');wait_for(lambda:len(calls())==3,'Retry search did not execute');time.sleep(.5);shot('youtube-error')
     click(1000,96);keys('slow','-k','Return');wait_for(lambda:len(calls())==4,'Slow search did not start');shot('youtube-searching')

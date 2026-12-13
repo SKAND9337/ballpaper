@@ -19,8 +19,9 @@ namespace {
 
   constexpr Logger kLog("async-tex");
   constexpr std::size_t kMinWorkers = 2;
-  constexpr std::size_t kMaxWorkers = 4;
+  constexpr std::size_t kMaxWorkers = 2;
   constexpr std::size_t kMaxUnusedResidentEntries = 128;
+  constexpr std::size_t kMaxUnusedResidentBytes = 32 * 1024 * 1024;
 
 } // namespace
 
@@ -84,10 +85,11 @@ AsyncTextureCache::~AsyncTextureCache() {
   m_readyListeners.clear();
 
   {
-    std::scoped_lock lock(m_queueMutex);
+    std::scoped_lock lock(m_queueMutex, m_resultMutex);
     m_shutdown.store(true);
   }
   m_queueCv.notify_all();
+  m_resultCv.notify_all();
   for (auto& worker : m_workers) {
     if (worker.joinable()) {
       worker.join();
@@ -232,6 +234,7 @@ void AsyncTextureCache::dispatch(const std::vector<pollfd>& fds, std::size_t sta
     for(int i=0;i<2 && !m_results.empty();++i){jobs.push_back(std::move(m_results.front()));m_results.pop_front();}
     if(!m_results.empty())signalMain();
   }
+  m_resultCv.notify_all();
   if (jobs.empty()) {
     return;
   }
@@ -427,7 +430,11 @@ void AsyncTextureCache::signalMain() {
 
 void AsyncTextureCache::pushResult(DecodedJob job) {
   {
-    std::scoped_lock lock(m_resultMutex);
+    std::unique_lock lock(m_resultMutex);
+    // Do not decode an entire gallery into RAM while the UI uploads two images
+    // per event-loop turn. Each worker may hold one additional completed image.
+    m_resultCv.wait(lock, [this] { return m_shutdown.load() || m_results.size() < 2; });
+    if (m_shutdown.load()) return;
     m_results.push_back(std::move(job));
   }
   signalMain();
@@ -470,22 +477,30 @@ void AsyncTextureCache::notifyReady(const ImageDecodeRequest& request, TextureHa
 void AsyncTextureCache::pruneUnusedEntries(std::size_t maxUnusedEntries) {
   using It = std::unordered_map<ImageDecodeRequest, Entry, RequestHash>::iterator;
   std::vector<It> unused;
+  std::size_t bytes = 0;
+  const auto residentBytes = [](const It& it) {
+    const auto& texture = it->second.handle;
+    const auto base = std::size_t(texture.width) * texture.height * 4;
+    return it->first.mipmap ? base + base / 3 : base;
+  };
 
   for (auto it = m_entries.begin(); it != m_entries.end(); ++it) {
     if (it->second.refCount == 0 && (it->second.handle.id != 0 || it->second.failed)) {
       unused.push_back(it);
+      bytes += residentBytes(it);
     }
   }
 
-  if (unused.size() <= maxUnusedEntries) {
+  if (unused.size() <= maxUnusedEntries && bytes <= kMaxUnusedResidentBytes) {
     return;
   }
 
   std::ranges::sort(unused, [](const It& a, const It& b) { return a->second.lastTouch < b->second.lastTouch; });
 
-  const std::size_t toEvict = unused.size() - maxUnusedEntries;
   bool madeCurrent = false;
-  for (std::size_t i = 0; i < toEvict; ++i) {
+  for (std::size_t i = 0; i < unused.size(); ++i) {
+    if (unused.size() - i <= maxUnusedEntries && bytes <= kMaxUnusedResidentBytes) break;
+    bytes -= residentBytes(unused[i]);
     if (unused[i]->second.handle.id != 0) {
       if (!madeCurrent) {
         makeCurrent();

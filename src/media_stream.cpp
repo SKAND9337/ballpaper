@@ -131,6 +131,7 @@ Json MediaStream::status() const {
           {"stream_id", instance},
           {"consumers", consumers.size()},
           {"decoded_frames", decoded},
+          {"completed_loops", completedLoops},
           {"frame_bytes", bytes},
           {"width", latest ? latest->width : 0},
           {"height", latest ? latest->height : 0},
@@ -444,6 +445,10 @@ void MediaStream::decode(bool allowHardware) {
         avcodec_flush_buffers(c.video);
         if (c.audio)
           avcodec_flush_buffers(c.audio);
+        {
+          std::lock_guard lock(mutex);
+          ++completedLoops;
+        }
         firstFrame = true;
         framesThisLoop = 0;
         lastTimestamp = -1;

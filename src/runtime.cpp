@@ -14,9 +14,18 @@
 #include <sys/signalfd.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 namespace ballpaper {
 Runtime::Bootstrap::Bootstrap() {
+#ifdef __GLIBC__
+  // Repeated large decodes otherwise raise glibc's adaptive mmap threshold to
+  // tens of MiB. Subsequent image buffers then stay in worker arenas after free.
+  // Keep large transient pixels independently releasable, before workers start.
+  if (!std::getenv("MALLOC_MMAP_THRESHOLD_")) mallopt(M_MMAP_THRESHOLD, 128 * 1024);
+#endif
   setApplicationIdentity({"ballpaper", "BALLPAPER"});
   std::vector<fs::path> candidates;
   if (const char* override = std::getenv("BALLPAPER_LIBRARY_ASSETS_DIR"); override && *override) candidates.emplace_back(override);
@@ -56,6 +65,9 @@ Runtime::~Runtime() { if (decoder) decoder->active = false; }
 
 void Runtime::run(const std::function<bool()>& keepRunning, PollSource* source) {
   auto* display = connection.display();
+#ifdef __GLIBC__
+  Timer reclaimDecodedImages;
+#endif
   while (keepRunning()) {
     DeferredCall::drainWakeFd();
     for (auto& callback : DeferredCall::takePending()) callback();
@@ -98,6 +110,13 @@ void Runtime::run(const std::function<bool()>& keepRunning, PollSource* source) 
     }
     if (wl_display_dispatch_pending(display) < 0) throw std::runtime_error(connection.describeDisplayError());
     textures.dispatch(fds, textureIndex);
+#ifdef __GLIBC__
+    // Full-resolution decode/resize buffers are temporary, but glibc's worker
+    // arenas can keep hundreds of MiB after a gallery or wallpaper has settled.
+    // Reclaim free pages once after a burst of image loads, off the frame path.
+    if (textureIndex < fds.size() && (fds[textureIndex].revents & POLLIN))
+      reclaimDecodedImages.start(std::chrono::seconds(1), [] { malloc_trim(0); });
+#endif
     if (source) source->dispatch(fds, sourceIndex);
   }
 }

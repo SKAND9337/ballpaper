@@ -17,5 +17,12 @@
       else if(action=="tags" && argc>=4){changes={{"tags",Json::array()}};for(int i=4;i<argc;++i)changes["tags"].push_back(argv[i]);}
       else if(action=="notes" && argc==5)changes={{"notes",argv[4]}};
       else throw std::runtime_error(help);
-      std::cout<<editLibraryAnnotation(argv[3],changes).dump(2)<<'\n';return 0;
+      fs::path path=fs::absolute(argv[3]);
+      if(changes.value("favorite",false) && isCachedWallhaven(path)) {
+        const auto config=loadBuckets();const auto id=config.at("active_bucket").get<std::string>();
+        path=saveWallhavenItem({path.string()},wallhavenDownloadDirectory(config,id,loadWallhavenSettings(),config.value("directory",defaultLibrary().string())));
+        if(id!="all")changeBuckets({{"action","add"},{"bucket",id},{"paths",Json::array({path.string()})}});
+      }
+      auto result=editLibraryAnnotation(path,changes);result["path"]=path.string();
+      std::cout<<result.dump(2)<<'\n';return 0;
     }

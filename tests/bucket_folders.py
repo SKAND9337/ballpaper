@@ -63,7 +63,7 @@ try:
     assert len(bucket()['folders']) == 2, 'Duplicate folder selection was not ignored'
     shot('linked-folders-wide')
     click(400, 210)
-    ctl('buckets', 'rotation', 'Folders', 1, 'name')
+    wait_for(lambda:ctl('buckets', 'rotation', 'Folders', 1, 'name'), 'Rotation configuration remained locked')
     wait_for(lambda: current() == str(first), 'Linked folder did not supply rotation')
     png(second, 96, 64, lambda x, y: (40, 160, 80))
     first.unlink()
@@ -83,9 +83,9 @@ try:
     sp.run(['swaymsg', '[app_id="ballpaper"] floating disable'], env=env, check=True, stdout=sp.DEVNULL)
     time.sleep(.3)
     keys('-k', 'Page_Up', '-k', 'Page_Up')
-    click(1190, 486)
+    click(1190, 582)
     wait_for(lambda: bucket()['folders'] == [str(nested)], 'Folder Remove did not unlink the source')
-    click(1190, 486)
+    click(1190, 582)
     wait_for(lambda: bucket()['folders'] == [], 'Last folder could not be unlinked')
     assert second.exists(), 'Unlinking deleted an original wallpaper'
     shot('folders-unlinked')

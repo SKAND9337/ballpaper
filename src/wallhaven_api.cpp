@@ -36,7 +36,7 @@ Json loadWallhavenSettings() {
   auto result=readSettings(configDirectory()/"wallhaven.toml");
   if(result.empty())result={{"version",1},{"connected",false},{"username",""},{"searches",Json::array()},{"filters",defaultWallhavenSearch()}};
   if(result.value("version",1)!=1)throw std::runtime_error("Unsupported Wallhaven settings version");
-  fields(result,{"version","connected","username","searches","filters","account_filters"});
+  fields(result,{"version","connected","username","searches","filters","account_filters","download_directory"});
   if(!result.value("connected",Json(false)).is_boolean())throw std::runtime_error("Invalid Wallhaven account state");
   if(!result.value("username","").empty() && !username(result["username"]))throw std::runtime_error("Invalid Wallhaven username");
   if(!result.value("searches",Json::array()).is_array() || result.value("searches",Json::array()).size()>100)throw std::runtime_error("Too many saved searches");
@@ -45,11 +45,12 @@ Json loadWallhavenSettings() {
     if(search.at("name").get<std::string>().empty() || search.at("name").get<std::string>().size()>128)throw std::runtime_error("Name the saved search (up to 128 characters)");
   }
   validateWallhavenSearch(result.value("filters",defaultWallhavenSearch()));
+  if(!result.value("download_directory","").empty() && !fs::path(result.at("download_directory").get<std::string>()).is_absolute())throw std::runtime_error("Download folder must be absolute");
   if(result.contains("account_filters"))validateWallhavenSearch(result["account_filters"]);
   return result;
 }
 void saveWallhavenSettings(const Json& settings) {
-  fields(settings,{"version","connected","username","searches","filters","account_filters"});
+  fields(settings,{"version","connected","username","searches","filters","account_filters","download_directory"});
   // Never accept credentials through this settings writer.
   if(settings.value("version",1)!=1 || !settings.value("connected",Json(false)).is_boolean())throw std::runtime_error("Invalid Wallhaven settings");
   if(!settings.value("username","").empty() && !username(settings["username"]))throw std::runtime_error("Invalid Wallhaven username");
@@ -59,6 +60,7 @@ void saveWallhavenSettings(const Json& settings) {
     fields(entry,{"name","filters"});validateWallhavenSearch(entry.at("filters"));
     if(entry.at("name").get<std::string>().empty() || entry.at("name").get<std::string>().size()>128)throw std::runtime_error("Name the saved search (up to 128 characters)");
   }
+  if(!settings.value("download_directory","").empty() && !fs::path(settings.at("download_directory").get<std::string>()).is_absolute())throw std::runtime_error("Download folder must be absolute");
   if(settings.contains("account_filters"))validateWallhavenSearch(settings["account_filters"]);
   writeSettings(configDirectory()/"wallhaven.toml",settings);
 }

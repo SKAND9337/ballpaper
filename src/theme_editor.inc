@@ -578,7 +578,7 @@ void renderThemeSources(float left, float area, float h) {
                                          : "Your saved and imported themes. Choose a desktop to edit it.";
   text(*root, left, 225, detail, 12, muted, area);
   if (choices.empty())
-    text(*root, left, 270, "No saved themes yet. Use Save & transfer to save or import one.", 14, ink, area);
+    text(*root, left, 270, "No saved themes yet. Use Import / save to import Noctalia themes or save one.", 14, ink, area);
   for (std::size_t i = 0; i < choices.size(); ++i) {
     const float y = 258 + (i / columns) * 196;
     if (y + 182 - pageScroll >= scrollTop && y - pageScroll <= scrollBottom)
@@ -607,7 +607,7 @@ void renderThemeSources(float left, float area, float h) {
 }
 void renderThemeEditor(float left, float area, float /*w*/, float h) {
   const std::vector<std::string> views{"Editor", "Generate", "Library"};
-  const std::vector<std::string> labels{"Desktop", "Choose colours", "Save & transfer"};
+  const std::vector<std::string> labels{"Desktop", "Choose colours", "Import / save"};
   for (int i = 0; i < 3; ++i)
     button(
         left + i * (area + 8) / 3, 126, (area - 16) / 3, labels[i],
@@ -777,15 +777,50 @@ void renderThemeEditor(float left, float area, float /*w*/, float h) {
     renderThemeSources(left, area, h);
   } else {
     beginScroll(176, h - 112, 1100 + themeImportReport.value("issues", Json::array()).size() * 68);
-    text(*root, left, 184, "Keep your theme", 20, ink, area);
-    themeSourceSummary(left, 220, area);
-    button(left, 316, area - 100, themeName + (editingThemeName ? "│" : ""), [this] {
+    text(*root, left, 184, "Noctalia import / export", 19, ink, area);
+    text(*root, left, 214, "Copy saved wallpaper themes and associations. No running Noctalia required.", 12, muted, area);
+    button(left, 244, area, "Import Noctalia wallpaper themes", [this] { importThemeUI({}); });
+    button(left, 292, (area - 8) / 2, "Import directory…", [this] {
+      choose("Import Noctalia configuration or theme bundle", true, false,
+             [this](const auto &paths) { importThemeUI({.source = paths.front()}); });
+    });
+    button(left + (area + 8) / 2, 292, (area - 8) / 2, "Import bundle file…", [this] {
+      choose(
+          "Import theme bundle", false, false,
+          [this](const auto &paths) { importThemeUI({.source = paths.front()}); }, FileKind::ThemeBundle);
+    });
+    button(left, 340, area, "Export themes to directory…", [this] {
+      choose("Export portable themes and Noctalia palettes", true, false, [this](const auto &paths) {
+        const auto path = paths.front();
+        work([this, path] {
+          auto report = exportNoctaliaThemes(path, &alive);
+          writeState(path / "export-report.json", report);
+          return "Exported to " + path.string() + " · " + std::to_string(report["issues"].size()) +
+                 " issues (export-report.json)";
+        });
+      });
+    });
+    button(left, 388, area, "Relocate imported wallpaper folder…", [this] {
+      choose("Choose the old wallpaper folder", true, false, [this](const auto &old) {
+        const auto from = old.front();
+        choose("Choose the new wallpaper folder", true, false, [this, from](const auto &next) {
+          const auto to = next.front();
+          work([from, to] {
+            return "Relocated " + std::to_string(relocateThemeAssociations(from, to).size()) +
+                   " associations.";
+          });
+        });
+      });
+    });
+    text(*root, left, 450, "Keep your theme", 20, ink, area);
+    themeSourceSummary(left, 486, area);
+    button(left, 582, area - 100, themeName + (editingThemeName ? "│" : ""), [this] {
       editingThemeName = true;
       replaceInput = true;
       editingRole.clear();
       invalidate();
     });
-    button(left + area - 92, 316, 92, "Save named", [this] {
+    button(left + area - 92, 582, 92, "Save named", [this] {
       try {
         if (palette.empty())
           throw std::runtime_error("Load or generate a theme first");
@@ -798,7 +833,7 @@ void renderThemeEditor(float left, float area, float /*w*/, float h) {
       }
       invalidate();
     });
-    button(left, 366, area, "Associate with selected wallpaper", [this] {
+    button(left, 632, area, "Associate with selected wallpaper", [this] {
       try {
         if (palette.empty() || filtered.empty())
           throw std::runtime_error("Choose a wallpaper and theme first");
@@ -813,41 +848,6 @@ void renderThemeEditor(float left, float area, float /*w*/, float h) {
         status = e.what();
       }
       invalidate();
-    });
-    text(*root, left, 425, "Noctalia import / export", 19, ink, area);
-    text(*root, left, 455, "One-time copies. No running Noctalia required.", 12, muted, area);
-    button(left, 485, area, "Import installed Noctalia configuration", [this] { importThemeUI({}); });
-    button(left, 533, (area - 8) / 2, "Import directory…", [this] {
-      choose("Import Noctalia configuration or theme bundle", true, false,
-             [this](const auto &paths) { importThemeUI({.source = paths.front()}); });
-    });
-    button(left + (area + 8) / 2, 533, (area - 8) / 2, "Import bundle file…", [this] {
-      choose(
-          "Import theme bundle", false, false,
-          [this](const auto &paths) { importThemeUI({.source = paths.front()}); }, FileKind::ThemeBundle);
-    });
-    button(left, 581, area, "Export themes to directory…", [this] {
-      choose("Export portable themes and Noctalia palettes", true, false, [this](const auto &paths) {
-        const auto path = paths.front();
-        work([this, path] {
-          auto report = exportNoctaliaThemes(path, &alive);
-          writeState(path / "export-report.json", report);
-          return "Exported to " + path.string() + " · " + std::to_string(report["issues"].size()) +
-                 " issues (export-report.json)";
-        });
-      });
-    });
-    button(left, 629, area, "Relocate imported wallpaper folder…", [this] {
-      choose("Choose the old wallpaper folder", true, false, [this](const auto &old) {
-        const auto from = old.front();
-        choose("Choose the new wallpaper folder", true, false, [this, from](const auto &next) {
-          const auto to = next.front();
-          work([from, to] {
-            return "Relocated " + std::to_string(relocateThemeAssociations(from, to).size()) +
-                   " associations.";
-          });
-        });
-      });
     });
     paragraph(left, 686,
               "Missing assets and conflicts are retained and reported. Export preserves all roles in the "
@@ -906,7 +906,7 @@ void renderThemeEditor(float left, float area, float /*w*/, float h) {
   button(left, h - 60, (area - 8) / 2, paletteDraft ? "Save changes" : "Save theme",
          [this] { saveColors(false); });
   button(
-      left + (area + 8) / 2, h - 60, (area - 8) / 2, "Application targets",
+      left + (area + 8) / 2, h - 60, (area - 8) / 2, "Automatic colours",
       [this] {
         themeTargetsPage = true;
         editingRole.clear();

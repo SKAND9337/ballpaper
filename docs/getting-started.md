@@ -104,10 +104,11 @@ a fixed interval or random range, entered as hours, minutes and seconds.
 **Import effect…** accepts custom JSON/GLSL files; see [custom effects](custom-effects.md).
 
 Previewing a transition does not apply a wallpaper. Palette generation previews colours;
-**Colours → Theme targets** chooses Noctalia or Hellwal templates, and **Apply
-now** exports the palette. Follow wallpaper changes is also configured there.
-Enable **Saved Noctalia palettes** there to restore the palette saved on each
-Noctalia wallpaper favourite; images without one keep the active palette.
+**Colours → Automatic colours** lets you choose **Saved themes only** or
+**Match every wallpaper**, then select the apps to recolour. The sentence at the
+top describes the result. **Apply colours** applies the current palette now.
+Use **Import Noctalia themes…** to copy your saved Noctalia wallpaper themes and
+associations; no running Noctalia is required.
 
 To tune an image itself, select it and open **Colours → Image** (or press **I**).
 Try automatic theme-accent matching, then refine hue, saturation, brightness and
@@ -126,7 +127,8 @@ sorting. SFW is the default. Name and save a search to reuse it from **Saved**.
 
 Results use the same gallery layouts, effect selector and apply controls as
 Library. **Details** shows wallpaper metadata, colours and tags, with **More like
-this**, uploader browsing, source links and **Add to bucket…**.
+this**, uploader browsing, source links and **Add to bucket…**. The **Wallhaven…**
+button above results opens the pages, including **Account** and **Downloads**.
 
 Under **Collections**, enter a username or paste a Wallhaven collection URL.
 Public collections need no account. To browse your own private collections, use
@@ -138,10 +140,27 @@ to authenticated searches.
 Choose **Link to bucket…** on a collection or saved search, or begin with
 **Buckets → Link Wallhaven…**. This uses the existing bucket chooser and New bucket
 editor. Select how many wallpapers to keep (120 by default); the daemon refreshes
-the source hourly. Bucket cards show cached counts, refresh status, **Refresh**
-and **Unlink**. Downloads remain available offline and are kept when unlinked.
-Use the existing Schedule page to rotate the bucket. Collection edits and
-favouriting still happen on Wallhaven's website.
+the source hourly. Bucket cards show cached counts, refresh status, **Refresh**,
+**Edit filters…** and **Unlink**.
+
+To start from **Schedule**, choose **Add Wallhaven search / tags…**, set your
+filters and choose **Use in schedule**. Choose or create a bucket if prompted,
+then set its interval and turn rotation on. A bucket rotates on displays using
+that bucket; choose it in **Displays** or activate it in **Buckets**.
+
+**Set wallpaper** and scheduled rotation use the app cache. They do not fill your
+wallpaper folder. **Download**, **Favourite & keep**, or **Add to bucket…** saves a
+permanent copy. You can also save the currently displayed wallpaper in **Displays**.
+If the bucket has one linked folder, the copy goes directly there, with no extra
+Wallhaven subfolder. Override this with **Buckets → Choose download folder…**.
+For buckets without a folder, set **Wallhaven → Downloads → Choose folder…**;
+the fallback is your library's `Wallhaven/` directory. If a bucket has several
+folders, choose its download folder or set a global default.
+
+Cached images work offline. Active source pools, current wallpapers, history and
+explicitly referenced images are retained; unreferenced cache files expire after
+seven days. Existing library downloads are left alone. Ballpaper favourites are
+local; changing collections or favourites on Wallhaven still happens on its website.
 
 ## Stop wallpapers
 

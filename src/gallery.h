@@ -46,6 +46,8 @@ public:
   bool beginDeparture(float top, float screenHeight, TextureHandle texture);
   void setDepartureProgress(float progress, float expansion=-1);
   void cancelDeparture();
+  // Drop resident previews when the owning page is hidden; keep navigation.
+  void release();
   std::function<void()> changed;
 private:
   struct Asset {
@@ -71,7 +73,6 @@ private:
   TextureHandle departureTexture;
   void ensureSelectionVisible(bool animate);
   double maxScroll() const;
-  void release();
   void prepare();
   std::vector<GalleryCard> layout() const;
 };

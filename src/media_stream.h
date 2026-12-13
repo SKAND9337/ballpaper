@@ -46,6 +46,7 @@ private:
   std::string failure, audioFailure, decoder = "opening";
   std::atomic_bool stopped = false;
   std::uint64_t nextConsumer = 0, decoded = 0, instance = 0;
+  std::uint64_t completedLoops = 0;
   bool hasAudio = false;
   std::shared_ptr<AudioOutput> audioOutput;
   std::thread worker;

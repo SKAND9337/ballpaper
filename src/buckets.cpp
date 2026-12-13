@@ -5,6 +5,7 @@
 #include "layout_style.h"
 #include "process.h"
 #include "wallhaven_sync.h"
+#include "wallhaven_storage.h"
 #include <algorithm>
 #include <fstream>
 #include <set>
@@ -62,6 +63,7 @@ void validateBuckets(const Json& c) {
     const auto order=b.at("order").get<std::string>();
     if(order!="manual" && order!="shuffle" && order!="name" && order!="name-desc" && order!="newest" && order!="oldest")
       throw std::runtime_error("Order must be manual, shuffle, name, name-desc, newest or oldest");
+    if(!b.value("download_directory","").empty() && !fs::path(b.at("download_directory").get<std::string>()).is_absolute())throw std::runtime_error("Bucket download folder must be absolute");
     if(b.contains("filter"))validateLibraryFilter(b["filter"]);
     if(!b.at("members").is_array() || b["members"].size()>20000)throw std::runtime_error("Too many bucket members");
     std::set<std::string> members;
@@ -160,6 +162,11 @@ Json changeBuckets(const Json& op) {
       if(old!=next)throw std::runtime_error("Reorder must contain every existing member exactly once");
       b["members"]=paths;b["order"]="manual";
     }
+    else if(action=="download-folder") {
+      const auto path=op.value("path",std::string());
+      if(path.empty())b.erase("download_directory");
+      else {if(!fs::path(path).is_absolute() || !fs::is_directory(path))throw std::runtime_error("Choose an existing download folder");b["download_directory"]=fs::path(path).lexically_normal().string();}
+    }
     else if(action=="picker")b["picker_view"]=op.at("view");
     else if(action=="rename") {if(id=="all")throw std::runtime_error("All wallpapers cannot be renamed");b["name"]=cleanName(op.at("name").get<std::string>());}
     else if(action=="delete") {
@@ -181,6 +188,10 @@ Json changeBuckets(const Json& op) {
       if(id=="all")throw std::runtime_error("Create a bucket for linked Wallhaven sources");
       if(!b.contains("wallhaven"))b["wallhaven"]=Json::array();
       const auto source=op.at("source");const auto key=wallhavenSourceId(source);auto& sources=b["wallhaven"];
+      if(action=="link-wallhaven" && op.contains("replace")) {
+        const auto previous=wallhavenSourceId(op.at("replace"));
+        sources.erase(std::remove_if(sources.begin(),sources.end(),[&](const auto& source){return wallhavenSourceId(source)==previous;}),sources.end());
+      }
       const auto it=std::find_if(sources.begin(),sources.end(),[&](const auto& s){return wallhavenSourceId(s)==key;});
       if(action=="link-wallhaven"){if(it==sources.end())sources.push_back(source);}
       else if(it!=sources.end())sources.erase(it);
@@ -252,8 +263,15 @@ std::vector<Item> bucketItems(const Json& c,const std::string& id,const fs::path
       for(auto& item:scanLibrary(folder.get<std::string>(),alive))
         if(seen.insert(item.path).second)items.push_back(std::move(item));
     }
-    for(const auto& source:b.value("wallhaven",Json::array()))for(auto& item:wallhavenSourceItems(source))
+    std::set<std::string> keptWallhaven;
+    for(auto& item:items)try {
+      item=restoreWallhavenItem(item);
+      if(item.metadata.value("provider","")=="Wallhaven")keptWallhaven.insert(item.metadata.value("id",""));
+    }catch(const std::exception&) {} // Unreadable sidecars must not hide local files.
+    for(const auto& source:b.value("wallhaven",Json::array()))for(auto& item:wallhavenSourceItems(source)) {
+      if(keptWallhaven.contains(item.metadata.value("id",std::string())))continue;
       if(seen.insert(item.path).second)items.push_back(std::move(item));
+    }
   }
   auto filter=b.value("filter",Json::object());
   const auto order=b.at("order").get<std::string>();

@@ -42,7 +42,7 @@ try:
     click(412,458);keys('2','-k','Tab','0','-k','Tab','0');shot('random-range-inline')
     click(948,418);wait_for(lambda:bucket()['interval_max_seconds']==7200,'Random range did not save')
     assert bucket()['interval_seconds']==900
-    click(600,502);keys('-k','End','-k','Return');assert bucket()['order']=='oldest' and bucket()['interval_max_seconds']==7200
+    click(600,502);keys('-k','End','-k','Up','-k','Return');assert bucket()['order']=='oldest' and bucket()['interval_max_seconds']==7200
     click(940,378);assert not bucket()['rotation_enabled'] and bucket()['interval_seconds']==900
     click(940,378);assert bucket()['rotation_enabled'] and bucket()['interval_max_seconds']==7200
     shot('schedule-saved')

@@ -152,6 +152,7 @@ private:
   std::unordered_set<ImageDecodeRequest, RequestHash> m_canceled;
 
   mutable std::mutex m_resultMutex;
+  std::condition_variable m_resultCv;
   std::deque<DecodedJob> m_results;
 
   // Main thread only state.

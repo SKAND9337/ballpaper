@@ -95,6 +95,12 @@
           button(left+120,y+184,110,current.value("muted",true)?"Unmute":"Mute",[this,name,current]{displayCommand({{"command","playback"},{"output",name},{"property","mute"},{"value",!current.value("muted",true)}});});
           slider(left+245,y+202,area-245,current.value("volume",50),0,100,1,[this,name](float value){displayCommand({{"command","playback"},{"output",name},{"property","volume"},{"value",static_cast<int>(value)}});});
         }
+        if(current.is_object() && isCachedWallhaven(current.value("path",""))) {
+          Item item;item.path=current.at("path");item.name=fs::path(item.path).stem().string();
+          const auto bucket=row.value("bucket",bucketConfig.at("active_bucket").get<std::string>());
+          button(left,y+184,(area-8)/2,"Download current wallpaper",[this,item,bucket]{keepWallhaven(item,false,bucket);});
+          button(left+(area+8)/2,y+184,(area-8)/2,"Favourite & keep",[this,item,bucket]{keepWallhaven(item,true,bucket);});
+        }
         const auto history=automationHistory.value(name,Json::object());
         text(*root,left,y+236,std::to_string(history.value("entries",Json::array()).size())+" wallpapers in history · Rule: "+row.value("schedule_rule",std::string("")),12,muted,area);
         text(*root,left,y+266,row.value("error",""),12,accent,area);y+=320;

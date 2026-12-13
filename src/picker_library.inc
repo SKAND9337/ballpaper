@@ -23,6 +23,7 @@
     if(filtered.empty())return;
     try {
       auto& item=items[filtered[selected]];
+      if(field=="favorite" && isCachedWallhaven(item.path)){keepWallhaven(item,true);return;}
       const auto entry=libraryAnnotation(loadLibraryAnnotations(),item.path);
       const auto result=editLibraryAnnotation(item.path,{{field,!entry.value(field,false)}});
       item.metadata.update(result);status=field=="favorite"?"Favourite saved.":"Wallpaper hidden. Use Show hidden in Filters to restore it.";
@@ -110,7 +111,7 @@
       text(*root,left,718,libraryItem->path,11,muted,area);
       for(int i=0;i<2;++i) {
         const std::string field=i?"hidden":"favorite";
-        button(left+i*(half+12),750,half,(i?"Hidden":"Favourite")+std::string(m.value(field,false)?" ✓":""),[this,field]{try{libraryItem->metadata.update(editLibraryAnnotation(libraryItem->path,{{field,!libraryItem->metadata.value(field,false)}}));rescan();}catch(const std::exception& e){status=e.what();}invalidate();},m.value(field,false));
+        button(left+i*(half+12),750,half,(i?"Hidden":"Favourite")+std::string(m.value(field,false)?" ✓":""),[this,field]{if(field=="favorite" && isCachedWallhaven(libraryItem->path)){keepWallhaven(*libraryItem,true);return;}try{libraryItem->metadata.update(editLibraryAnnotation(libraryItem->path,{{field,!libraryItem->metadata.value(field,false)}}));rescan();}catch(const std::exception& e){status=e.what();}invalidate();},m.value(field,false));
       }
       input(left,808,area,"item_tags","Wallpaper tags");input(left,884,area,"notes","Wallpaper notes");
       text(*root,left,966,"F toggles favourite. H hides the selected wallpaper. Files stay on disk.",12,muted,area);

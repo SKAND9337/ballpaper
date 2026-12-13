@@ -8,6 +8,7 @@
 #include "decoder.h"
 #include "settings.h"
 #include "buckets.h"
+#include "wallhaven_storage.h"
 #include "theme.h"
 #include "theme_model.h"
 #include "noctalia_transfer.h"
@@ -136,7 +137,14 @@ int main(int argc, char** argv) {
       const auto library=fs::path(loadBuckets().value("directory",defaultLibrary().string()));SearchResults results;
       if(provider=="bing" && argc<=4)results=searchBing(library,argc==4?argv[3]:"en-GB");
       else if(provider=="youtube" && argc==4)results=searchYouTube(argv[3],library);
-      else if(provider=="download" && argc==4){const auto data=Json::parse(std::ifstream(argv[3]));Item item{data.at("path"),data.value("name",""),data.value("preview",""),data.at("url"),data.value("source",""),data.value("artist",""),data.value("metadata",Json::object())};std::cout<<Json{{"path",downloadOnlineItem(item).string()}}.dump(2)<<'\n';return 0;}
+      else if(provider=="download" && argc==4){
+        const auto data=Json::parse(std::ifstream(argv[3]));
+        Item item{data.at("path"),data.value("name",""),data.value("preview",""),data.at("url"),data.value("source",""),data.value("artist",""),data.value("metadata",Json::object())};
+        const auto config=loadBuckets();
+        const bool wallhaven=item.metadata.value("provider","")=="Wallhaven" || item.url.starts_with("https://w.wallhaven.cc/");
+        const auto path=wallhaven?saveWallhavenItem(item,wallhavenDownloadDirectory(config,config.at("active_bucket"),loadWallhavenSettings(),library)):downloadOnlineItem(item);
+        std::cout<<Json{{"path",path.string()}}.dump(2)<<'\n';return 0;
+      }
       else if(provider=="weather" && argc==3){const auto config=loadSchedules();if(!config.contains("location"))throw std::runtime_error("Set schedule location first");std::cout<<refreshWeather(config["location"]).dump(2)<<'\n';return 0;}
       else throw std::runtime_error(help);
       Json rows=Json::array();for(const auto& item:results.items)rows.push_back({{"path",item.path},{"name",item.name},{"preview",item.preview},{"url",item.url},{"source",item.source},{"artist",item.artist},{"metadata",item.metadata}});std::cout<<rows.dump(2)<<'\n';return 0;

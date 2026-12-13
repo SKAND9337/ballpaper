@@ -1,5 +1,6 @@
 #include "online.h"
 #include "wallhaven_sync.h"
+#include "wallhaven_storage.h"
 #include "wallhaven_keyring.h"
 #include "settings.h"
 #include "buckets.h"
@@ -21,12 +22,13 @@ int main(int argc,char** argv) {
   try {
     const auto library=fs::path(temp)/"library";fs::create_directories(library);
     auto settings=loadWallhavenSettings();auto filters=defaultWallhavenSearch();filters["q"]="+nature -city @artist";filters["sorting"]="random";
-    settings["filters"]=filters;settings["searches"]=Json::array({{{"name","Nature \"quiet\""},{"filters",filters}}});
+    settings["download_directory"]=(library/"saved").string();settings["filters"]=filters;settings["searches"]=Json::array({{{"name","Nature \"quiet\""},{"filters",filters}}});
     saveWallhavenSettings(settings);require(loadWallhavenSettings()==settings,"TOML settings did not round-trip");
     require(!fs::exists(configDirectory()/"wallhaven.json"),"Created JSON settings");
     struct stat st{};stat((configDirectory()/"wallhaven.toml").c_str(),&st);require((st.st_mode&0777)==0600,"Settings permissions too broad");
     auto invalid=settings;invalid["api_key"]="never-store-this";rejects([&]{saveWallhavenSettings(invalid);});
     require(loadWallhavenSettings()==settings,"Rejected secret changed settings");
+    invalid=settings;invalid["download_directory"]="relative";rejects([&]{saveWallhavenSettings(invalid);});
     for(const auto& f:std::vector<Json>{{{"apikey","bad"}},{{"categories","000"}},{{"purity","100&apikey=bad"}},{{"sorting","nope"}},{{"seed","bad"}},{{"atleast","../file"}}})rejects([&]{validateWallhavenSearch(f);});
     auto source=wallhavenCollectionLink("https://wallhaven.cc/user/some-user/favorites/42");require(source["id"]==42 && source["username"]=="some-user","Collection URL failed");
     require(wallhavenCollectionLink("https://wallhaven.cc/api/v1/collections/some-user/42")["id"]==42,"API URL failed");
@@ -46,9 +48,11 @@ int main(int argc,char** argv) {
       ++requests;const int page=params.at("page");if(page==2)require(params["seed"]=="abc123","Random seed lost across pages");
       return listing(Json::array({wallpaper(page==1?"abc123":"abc124")}),page,2);
     });
-    auto download=[](const Item& item){fs::create_directories(fs::path(item.path).parent_path());std::ofstream(item.path)<<"cached";return fs::path(item.path);};
+    auto download=[](const Item& item){fs::create_directories(fs::path(item.path).parent_path());std::ofstream(item.path)<<"cached";writeState(item.path+".source.json",{{"provider","Wallhaven"},{"download",item.url},{"page",item.source},{"wallpaper",item.metadata},{"cache",true}});return fs::path(item.path);};
     syncWallhavenSource(searches,library,pages,nullptr,download);
     require(requests==2 && wallhavenSourceItems(searches).size()==2,"Source did not cache both pages");
+    require(!fs::exists(library/"Wallhaven"),"Background sync polluted the permanent library");
+    require(isCachedWallhaven(wallhavenSourceItems(searches)[0].path),"Source did not use app cache");
     auto config=changeBuckets({{"action","create"},{"name","Linked"}});const auto bucket=bucketId(config,"Linked");
     config=changeBuckets({{"action","link-wallhaven"},{"bucket",bucket},{"source",searches}});
     require(bucketItems(config,bucket,library).size()==2,"Bucket did not consume cached source");
@@ -58,9 +62,45 @@ int main(int argc,char** argv) {
     rejects([&]{syncWallhavenSource(searches,library,failure,nullptr,download);});
     require(wallhavenSourceItems(searches).size()==2 && wallhavenSourceStatus(searches)["error"]=="Offline","Failed sync lost cached wallpapers");
     syncWallhavenSource(searches,library,client,nullptr,download);
-    require(wallhavenSourceItems(searches).size()==1 && fs::exists(library/"Wallhaven/wallhaven-abc124.jpg"),"Refresh did not update membership without deleting originals");
+    require(wallhavenSourceItems(searches).size()==1 && fs::exists(wallhavenCacheDirectory()/"wallhaven-abc124.jpg"),"Refresh did not update membership without deleting originals");
+    const auto folder=library/"bucket-folder";fs::create_directories(folder);
+    require(wallhavenDownloadDirectory(config,bucket,settings,library)==library/"saved","Default download folder ignored");
+    config=changeBuckets({{"action","add-folder"},{"bucket",bucket},{"paths",Json::array({folder.string()})}});
+    require(wallhavenDownloadDirectory(config,bucket,settings,library)==folder,"Bucket folder ignored");
+    const auto cached=wallhavenSourceItems(searches).front();
+    const auto kept=saveWallhavenItem(cached,folder);
+    require(kept==folder/"wallhaven-abc123.jpg" && fs::is_regular_file(kept),"Saved image did not go directly into bucket folder");
+    require(!fs::exists(folder/"Wallhaven"),"Save added an unexpected Wallhaven subfolder");
+    require(fs::exists(cached.path) && fs::exists(kept.string()+".source.json"),"Keeping a cached image lost playback or provenance");
+    // A kept copy replaces its cache twin in bucket membership.
+    config=changeBuckets({{"action","remove"},{"bucket",bucket},{"paths",Json::array({cached.path})}});
+    require(bucketItems(config,bucket,library).size()==1,"Kept and cached image appeared twice");
+    const auto other=library/"other";fs::create_directories(other);
+    std::atomic_bool cancelled=false;
+    rejects([&]{saveWallhavenItem(cached,other,&cancelled);});
+    require(fs::is_empty(other),"Cancelled save left a file behind");
+    config=changeBuckets({{"action","add-folder"},{"bucket",bucket},{"paths",Json::array({other.string()})}});
+    rejects([&]{wallhavenDownloadDirectory(config,bucket,Json::object(),library);});
+    config=changeBuckets({{"action","download-folder"},{"bucket",bucket},{"path",other.string()}});
+    require(wallhavenDownloadDirectory(config,bucket,settings,library)==other,"Explicit bucket download folder ignored");
+    std::ofstream(kept)<<"user copy";saveWallhavenItem(cached,folder);
+    require(fs::file_size(kept)==9,"Saving overwrote an existing file");
+    // Retired entries expire; active source entries and user files do not.
+    const auto stale=wallhavenCacheDirectory()/"wallhaven-abc124.jpg";
+    fs::last_write_time(stale,fs::file_time_type::clock::now()-std::chrono::hours(24*8));
+    fs::last_write_time(cached.path,fs::file_time_type::clock::now()-std::chrono::hours(24*8));
+    pruneWallhavenCache(config);
+    require(!fs::exists(stale) && fs::exists(cached.path) && fs::exists(kept),"Cache cleanup removed an active or permanent image");
+    auto changedSource=searches;changedSource["filters"]["q"]="mountains";
+    config=changeBuckets({{"action","link-wallhaven"},{"bucket",bucket},{"source",changedSource},{"replace",searches}});
+    require(config["buckets"][bucket]["wallhaven"].size()==1 && config["buckets"][bucket]["wallhaven"][0]==changedSource,"Editing filters added another source");
+    searches=changedSource;
     config=changeBuckets({{"action","unlink-wallhaven"},{"bucket",bucket},{"source",searches}});
-    require(config["buckets"][bucket]["wallhaven"].empty() && fs::exists(library/"Wallhaven/wallhaven-abc123.jpg"),"Unlink removed files");
+    require(config["buckets"][bucket]["wallhaven"].empty() && fs::exists(wallhavenCacheDirectory()/"wallhaven-abc123.jpg"),"Unlink removed files");
+    // A displayed wallpaper remains protected after its source is unlinked.
+    writeState(statePath(),{{"version",1},{"outputs",{{"test",{{"path",cached.path},{"mode","cover"}}}}}});
+    pruneWallhavenCache(config);
+    require(fs::exists(cached.path),"Cleanup removed the displayed wallpaper");
     // A missing keyring fails closed; no credential file or plaintext fallback.
     if(argc==2 && std::string(argv[1])=="--keyring") {
       require(std::getenv("BALLPAPER_TEST_KEYRING")!=nullptr,"Use the isolated keyring test runner");

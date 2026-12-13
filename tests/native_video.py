@@ -92,13 +92,14 @@ try:
     red=LIBRARY/'red.mp4'
     sp.run(['ffmpeg','-v','error','-f','lavfi','-i','color=c=red:s=320x180:r=10','-t','1','-c:v','mpeg4','-threads','1',str(red)],env=env,check=True)
     apply(red,'HEADLESS-1');wait_for(lambda:pixels('HEADLESS-1')[0]>245 and max(pixels('HEADLESS-1')[1:])<6,'YUV colour conversion incorrect')
-    for suffix in ('gif','apng'):
+    for suffix in ('gif','apng','vp9.mkv','av1.mkv'):
         animation=LIBRARY/('animation.'+suffix)
+        codec = ['-c:v','libvpx-vp9','-deadline','realtime'] if suffix=='vp9.mkv' else ['-c:v','libaom-av1','-cpu-used','8'] if suffix=='av1.mkv' else []
         sp.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=size=160x100:rate=10',
-                '-t','1','-threads','1',str(animation)],env=env,check=True)
+                '-t','1',*codec,'-threads','1',str(animation)],env=env,check=True)
         apply(animation,'HEADLESS-1');ctl('resume','HEADLESS-1')
         before=pixels('HEADLESS-1');wait_for(lambda:pixels('HEADLESS-1')!=before,suffix+' did not animate')
-        wait_for(lambda:status()['HEADLESS-1']['video']['decoded_frames']>20,suffix+' did not loop')
+        wait_for(lambda:status()['HEADLESS-1']['video']['completed_loops']>=2,suffix+' did not loop twice')
     apply(still,'HEADLESS-1');apply(still,'HEADLESS-2')
     wait_for(lambda:not sp.check_output(['pactl','list','short','sink-inputs'],env=env).strip(),'Audio stream outlived wallpaper')
     result=dict(result='passed',artifacts=str(ARTIFACTS),one_display=one,two_displays=two,all_paused=paused,decoder=first['decoder'],audio_rms=dict(loud=loud,quiet=quiet,muted=silent))

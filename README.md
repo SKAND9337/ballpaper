@@ -51,7 +51,15 @@ or **Page Up/Down**. Headers and footer actions remain visible at 720×540.
 Layer picker opens a library of eight illustrated layouts. Choose one to drag its
 position, band height, card size or angle on a miniature screen. Explanations
 accompany the remaining controls; **Fine controls** exposes exact numeric values.
-Colours has **Palette**, **Theme targets** and **Image** tabs; Effects has **My effects** and **Edit effect** tabs.
+Colours has **Palette**, **Automatic colours** and **Image** tabs; Effects has **My effects** and **Edit effect** tabs.
+
+In **Library → Source: YouTube**, search or paste a video URL, select a result,
+and choose **Download + set**. New downloads default to 1080p; the resolution
+menu also offers 720p and 4K. Existing downloads are reused. Downloaded videos
+loop automatically and expose pause, mute and volume controls on the same page.
+Your wallpaper schedule can replace a video before it finishes. **Keep looping**
+applies the selected video and locks automatic changes on the selected displays;
+use **Displays → Unlock** to allow scheduled changes again.
 Library and Wallhaven share an **Effect** selector beside the view selector, with their own effect, timing and window-reveal settings. These are independent of Schedule. **My effects** is a searchable library with hover
 previews; **Add effects** restores removed cards, and **Import effect…** adds
 custom JSON/GLSL transitions. See [custom effects](docs/custom-effects.md).
@@ -412,7 +420,7 @@ Before the first valid export it uses built-in colours. A separate shell-mode
 override in Noctalia does not change the mode used by applications.
 This requires native Noctalia with `config-set` and `templates-apply` support.
 The connection does not select a Noctalia theme or export Ballpaper colours to it.
-Existing **Colours → Theme targets** export settings remain explicit and separate.
+Existing **Colours → Automatic colours** export settings remain explicit and separate.
 
 For setup from the command line:
 
@@ -600,8 +608,11 @@ preview, and image/video handoffs retain their existing cut behaviour.
   keyring-backed accounts. Collections and searches can supply linked buckets,
   refreshed hourly with offline retention. SFW is the default. Results use the
   existing gallery, effects and bucket controls; Details offers tags, related
-  wallpapers and uploader browsing. Full-resolution downloads go to the chosen
-  library's `Wallhaven/` directory. Each download has a
+  wallpapers and uploader browsing. **Schedule → Add Wallhaven search / tags…**
+  sets up rotation from the app cache. **Download** or **Favourite & keep** saves
+  a permanent copy directly into the bucket's linked folder. Choose a different
+  destination in **Buckets → Choose download folder…** or a global default in
+  **Wallhaven → Downloads** (otherwise `Library/Wallhaven/`). Each download has a
   `.source.json` companion containing its source links. Wallpaper artwork retains
   its original rights; it is not covered by Ballpaper's MIT licence.
 - Ten bundled native colour schemes, an interactive desktop/terminal theme editor,
@@ -662,6 +673,19 @@ supported. Applications must be configured to consume the exported files.
 
 See [Portable themes](PORTABLE_THEMES.md) for the complete editor, model,
 import/export, migration and verification guide.
+
+To copy your Noctalia wallpaper themes, open **Colours → Palette → Import / save →
+Import Noctalia wallpaper themes**. This imports saved themes and their wallpaper
+associations once; it does not require Noctalia to be running. You can also reach
+this from **Automatic colours → Import Noctalia themes…**.
+
+**Automatic colours** shows what will happen when the wallpaper changes. Choose
+**Saved themes only** to restore associations while keeping colours for other images,
+or **Match every wallpaper** to generate colours for images without a saved theme.
+Select **Ballpaper app** and/or **Noctalia shell** to choose where updates appear.
+**More options…** contains the fallback generation style, light/dark mode, Hellwal
+templates and the legacy live-favourites integration. **Apply colours** applies
+the current palette immediately.
 
 ```sh
 ballpaperctl colors import-noctalia

@@ -1,4 +1,5 @@
 #include "wallhaven_sync.h"
+#include "wallhaven_storage.h"
 #include "wallhaven_keyring.h"
 #include "buckets.h"
 #include "process.h"
@@ -23,7 +24,10 @@ std::vector<Item> wallhavenSourceItems(const Json& source) {
   std::vector<Item> items;
   try {for(const auto& row:wallhavenSourceStatus(source).value("items",Json::array())) {
     const auto path=row.at("path").get<std::string>();std::error_code ec;
-    if(fs::is_regular_file(path,ec))items.push_back({path,fs::path(path).stem().string(),{},{},row.value("source",""),{}});
+    if(fs::is_regular_file(path,ec)) {
+      try{items.push_back(restoreWallhavenItem({path,fs::path(path).stem().string(),{},{},row.value("source",""),{}}));}
+      catch(...){} // One damaged cache entry must not hide the rest of the source.
+    }
   }}catch(...){}return items;
 }
 void refreshWallhavenSource(const Json& source) {
@@ -43,7 +47,8 @@ void syncWallhavenSource(const Json& source,const fs::path& directory,const Wall
       if(alive && !*alive)throw std::runtime_error("Cancelled");
       const auto result=source["kind"]=="search"?client.search(filters,page,directory):client.collection(source,page,directory);
       if(!result.seed.empty())filters["seed"]=result.seed;
-      for(const auto& item:result.items) {
+      for(const auto& resultItem:result.items) {
+        const auto item=cachedWallhavenItem(resultItem);
         if(alive && !*alive)throw std::runtime_error("Cancelled");
         if(!seen.insert(item.path).second)continue;
         const auto saved=downloader?downloader(item):downloadWallhaven(item,alive);
@@ -63,6 +68,7 @@ void syncWallhavenSource(const Json& source,const fs::path& directory,const Wall
   writeState(path,cache);
 }
 WallhavenSync::WallhavenSync():worker([this]{
+  long long nextPrune=0;
   while(alive) {
     try {
       const auto config=loadBuckets();std::set<std::string> seen;
@@ -82,6 +88,7 @@ WallhavenSync::WallhavenSync():worker([this]{
           writeState(path,state);
         }
       }
+      if(now()>=nextPrune){nextPrune=now()+3600;pruneWallhavenCache(config);}
     } catch(...) {} // A malformed config must never stop wallpaper playback.
     for(int i=0;i<50 && alive;++i)std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }

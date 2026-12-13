@@ -61,8 +61,17 @@ try:
     bucket=next(b for b in config['buckets'].values() if b['name']=='Wallhaven nature')
     assert len(bucket['wallhaven'])==1 and bucket['wallhaven'][0]['filters']==saved['filters']
     shot('linked-bucket')
+    # Schedule exposes the source, and editing filters replaces it atomically.
+    click(75,269);shot('wallhaven-schedule')
+    click(500,787);click(700,646)
+    field(400,235,'mountains -city');click(950,766)
+    config=read_data(prefs/'buckets.toml')
+    bucket=next(b for b in config['buckets'].values() if b['name']=='Wallhaven nature')
+    assert len(bucket['wallhaven'])==1 and bucket['wallhaven'][0]['filters']['q']=='mountains -city'
+    shot('schedule-source-edited')
+    click(75,125);keys('-k','w');click(1050,145);shot('downloads')
     # Account form stays masked, and typed text is not written to preferences.
-    keys('-k','w');click(700,145);field(400,280,'test-user')
+    click(700,145);field(400,280,'test-user')
     field(400,358,'exampleKeyForMaskingOnly');shot('account-key-masked')
     assert 'exampleKeyForMaskingOnly' not in (prefs/'wallhaven.toml').read_text()
     click(1050,100);shot('collections')

@@ -62,8 +62,9 @@ configuration or runtime library is required.
 Copyright (c) 2026 Noctalia Authors, MIT; see the adjacent `LICENSE`.
 The library is compiled into Ballpaper; no installed Noctalia shell, sibling source
 tree, service, configuration or IPC is used. The optional codec pack is disabled.
-The vendored texture cache skips cancelled decode jobs and limits uploads per
-event-loop turn to keep grid input responsive. Ballpaper supplies its own decoder,
+The vendored texture cache skips cancelled decode jobs, bounds worker/result
+queues and unused texture bytes, and limits uploads per event-loop turn to keep
+grid input responsive and release unused image memory. Ballpaper supplies its own decoder,
 layer-shell implementation, identity, asset installation and event loop.
 
 Bundled library assets include the Tabler icon font, with its own notice in

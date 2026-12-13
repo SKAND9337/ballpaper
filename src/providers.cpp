@@ -83,12 +83,15 @@ fs::path downloadOnlineItem(const Item& item,const std::atomic_bool* alive) {
     writeFileAtomic(item.path,fetch(item.url,64*1024*1024,alive));
   }else if(provider=="YouTube") {
     const auto id=item.metadata.at("id").get<std::string>();if(!videoId(id))throw std::runtime_error("Invalid YouTube video ID");
+    const int height=item.metadata.value("max_height",1080);
+    if(height!=720 && height!=1080 && height!=2160)throw std::runtime_error("Choose a YouTube resolution of 720p, 1080p or 4K");
+    const auto limit="[height<="+std::to_string(height)+"]";
     const fs::path destination=item.path;fs::create_directories(destination.parent_path());
     // Private staging keeps partial downloads out of the library and prevents helper
     // templates from interpreting a user's folder name. Only the verified result moves.
     auto pattern=(destination.parent_path()/".ballpaper-video-XXXXXX").string();if(!mkdtemp(pattern.data()))throw std::runtime_error("Cannot stage video download");
     struct Stage {fs::path path;~Stage(){std::error_code ec;fs::remove_all(path,ec);}} stage{pattern};
-    const auto result=runTool({"yt-dlp","--ignore-config","--no-playlist","--no-progress","--max-filesize","512M","--socket-timeout","15","--retries","2","-f","bestvideo[height<=2160]+bestaudio/best[height<=2160]","--merge-output-format","mkv","--remux-video","mkv","-o",(stage.path/"video.%(ext)s").string(),"--","https://www.youtube.com/watch?v="+id},std::chrono::minutes(15),alive);
+    const auto result=runTool({"yt-dlp","--ignore-config","--no-playlist","--no-progress","--max-filesize","512M","--socket-timeout","15","--retries","2","-f","bestvideo"+limit+"+bestaudio/best"+limit,"--merge-output-format","mkv","--remux-video","mkv","-o",(stage.path/"video.%(ext)s").string(),"--","https://www.youtube.com/watch?v="+id},std::chrono::minutes(15),alive);
     const auto file=stage.path/"video.mkv";
     if(result.code || !fs::is_regular_file(file) || fs::file_size(file)>512*1024*1024)throw std::runtime_error("YouTube download failed: "+result.error.substr(0,240));
     if(alive && !*alive)throw std::runtime_error("Cancelled");fs::rename(file,destination);

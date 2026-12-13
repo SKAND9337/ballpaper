@@ -98,13 +98,18 @@ settings, all eight views, compact controls and persistence after relaunch.
 
 `wallhaven-test` uses an injected API transport and downloader to cover filters,
 collection URLs, rating enforcement, paged random seeds, TOML persistence,
-credential rejection, source deduplication, refresh and offline retention. It
+credential rejection, source deduplication, refresh, offline retention, cache
+expiry, bucket download destinations, keeping images without overwriting files,
+and replacing source filters. It
 also checks that an unavailable keyring fails without writing a key to disk.
 `tests/wallhaven_ui.py` checks the native Search/Saved/Collections/Account pages,
 masked input and linking through the existing bucket chooser at normal and
 compact sizes, with network access disabled. Run it against a build containing
 `pointer-test-driver`; installed-app tests can stage that test helper alongside
-the app. The optional `tests/integration.py --online` verifies real public search
+the app. `tests/wallhaven_storage_ui.py` rotates a cached source offline, verifies
+that rotation creates no permanent downloads, and saves images through Favourite,
+Download and the native global/bucket folder choosers. The optional
+`tests/integration.py --online` verifies real public search
 and download; private collection access requires a real account and keyring.
 `tests/wallhaven_ui.py --public-collections` checks real public collection
 browsing and Details. `tests/wallhaven_keyring.py PATH_TO_WALLHAVEN_TEST` exercises
@@ -224,3 +229,18 @@ control and shared-output check with:
 ```sh
 nix develop .#ci --command python3 tests/schedule_effects.py
 ```
+
+## Image memory lifecycle
+
+`nix develop path:.#ci --command python3 tests/memory_lifecycle.py` measures
+private memory (USS) while cycling 4K images, leaving the Library, and repeatedly
+opening and closing the layer picker. It uses a private compositor and writes
+`memory.json` to the reported artifact directory. Set `BALLPAPER_TEST_BIN` to
+the build directory to test another build. `BALLPAPER_MEMORY_BASELINE=1` skips
+the new allocator-retention limit when comparing an older installed version.
+
+The unused texture cache has a 32 MiB budget, completed decode work is bounded,
+and hidden galleries release their previews. On glibc, large transient buffers
+remain separately mapped so repeated image decoding does not grow worker arenas;
+free heap pages are reclaimed after image loading settles. GPU/driver memory and
+active wallpaper surfaces remain separate from this cache budget.

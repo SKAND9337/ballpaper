@@ -50,22 +50,22 @@ background using linear-sRGB relative luminance, compositing foreground alpha.
 it can make the role opaque. Import, generation and manual hex entry never run
 this adjustment automatically.
 
-**Save theme / Save changes** stores the draft. **Save & transfer** saves named
+**Save theme / Save changes** stores the draft. **Import / save** saves named
 themes and associates a theme with the selected wallpaper. Applying a
 wallpaper restores its association in the daemon, even when the editor is closed
 and automatic generation is disabled. An unsaved draft does not replace shared
-state until saved. **Theme targets** controls application separately: Ballpaper,
+state until saved. **Automatic colours** controls application separately: Ballpaper,
 Noctalia and/or Hellwal templates. The default target is Ballpaper; automatic
-generation is off until **Follow wallpaper** is enabled.
+generation is off until **Match every wallpaper** is selected.
 
-The **Applied appearance** setting (also on **Theme targets**) is dark, light or auto. Ballpaper's auto
+The light/dark setting under **Automatic colours → More options…** is dark, light or auto. Ballpaper's auto
 policy uses local time: light from 07:00 through 18:59, dark otherwise. The daemon
 re-evaluates it every 30 seconds. Noctalia export preserves `auto`, letting
 Noctalia use its own automatic-mode rules. Preview selection does not change it.
 
 ## One-time Noctalia import
 
-Use **Save & transfer → Import installed Noctalia configuration**, **Import directory**
+Use **Import / save → Import Noctalia wallpaper themes**, **Import directory**
 or **Import bundle file**. No running Noctalia process is needed. Imports become
 Ballpaper-owned copies; this is not automatic or bidirectional synchronisation.
 
@@ -107,7 +107,7 @@ portable paths (`~`, `$NAME`, `${NAME}`) are preserved alongside resolved paths.
 Relocation updates the current/export path while retaining the original source
 path, and refuses destination collisions before moving associations.
 
-CLI imports print the full report. UI imports show issues in the Save & transfer page
+CLI imports print the full report. UI imports show issues in the Import / save page
 and save `theme-import-report.json` in Ballpaper's configuration directory.
 Wallpaper files themselves are not copied. A missing community asset must be
 provided before a fresh import can resolve it; import does not download it.
