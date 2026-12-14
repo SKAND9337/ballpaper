@@ -232,6 +232,21 @@ std::vector<GalleryCard> Gallery::layout()const{
       const auto& t=found->second->texture;const float ratio=static_cast<float>(t.width)/t.height;
       cards[0].width=std::min(width*.94F,height*.94F*ratio);cards[0].height=cards[0].width/ratio;
     }
+  } else if(!layer && view==GalleryView::Collection && !cards.empty() && height>16) {
+    float top=height/2,bottom=height/2;
+    for(const auto& card:cards)for(float u:{0.F,1.F})for(float v:{0.F,1.F}){
+      const float y=card.project(u,v).y;
+      top=std::min(top,y);bottom=std::max(bottom,y);
+    }
+    // Fit tilted corners inside the Library without changing the saved style.
+    const float halfExtent=std::max(height/2-top,bottom-height/2);
+    if(halfExtent>height/2-8){
+      const float fit=(height/2-8)/halfExtent;
+      for(auto& card:cards){
+        card.y=height/2+(card.y-height/2)*fit;
+        card.width*=fit;card.height*=fit;
+      }
+    }
   }
   return cards;
 }

@@ -84,16 +84,16 @@ omitted on the next save.
 
 Wallpaper transitions play behind application windows for automatic rotation.
 Library and Wallhaven selections play their own saved transition above the app,
-then reveal your windows. Choose it through **Library / Wallhaven → Effect**;
+then reveal your windows. Choose it through **Transition settings…** in the Library;
 all built-in and imported wallpaper effects are available. Effect, duration,
 direction, reveal start and fade duration save immediately in
 `library-transitions.toml`. Missing Library settings use the default Crossfade,
 independently of the schedule. Command-line choices install directly;
 workspace arrivals retain their separate background fade. Configure scheduled
-effects through **Schedule**, with previews in **Effects**. Choose:
+effects through **Automation**, with previews in **Transition & Effects**.
 
 - **Fixed effect** for one effect with your chosen duration and direction.
-- **Random effect · all enabled** to draw from enabled wallpaper effects in **Effects**.
+- **Random effect · all enabled** to draw from enabled wallpaper effects in **Transition & Effects**.
 - **Random effect · my set** to check the effects you want in the rotation.
 
 Random choices use each effect's default duration and direction, exclude Instant,
@@ -103,14 +103,14 @@ in a set has been removed, rotation falls back to Crossfade. **Same wallpaper on
 all displays** uses one effect choice for all displays in that swap. Library and
 workspace-arrival effects remain independent.
 
-The separate **Layer picker fade** control in the Library effect panel controls
+The **Fullscreen picker fade** control in the Library transition dialog controls
 how the layer picker brings windows back after its fullscreen hold.
 Removed effects migrate to Crossfade; the former Workspace Wipe migrates to Wipe.
 
 ## Colours and templates
 
 To use Noctalia's colours inside Ballpaper, start native Noctalia and choose
-**Appearance → Colour source → Noctalia → Save**. The app registers its template
+**App Settings → Colour source → Noctalia → Save**. The app registers its template
 through Noctalia's IPC and follows palette and application light/dark changes
 while open. **Connect / refresh Noctalia** retries setup. **Built-in** restores
 Ballpaper's own colours. Noctalia's selected theme is unchanged by connecting.
@@ -128,7 +128,7 @@ palette renders them under `~/.cache/hellwal/`. Applications need to be configur
 to read those exported files. The Hellwal target does not run application reload commands.
 See the [colour commands and template example](../README.md#command-line).
 
-**Colours → Automatic colours** explains the current behaviour and lets you choose
+**Theme colours → Theme updates** explains the current behaviour and lets you choose
 **Ballpaper app** and **Noctalia shell** as destinations. **Apply colours** applies
 the current edited palette immediately. The Noctalia destination exports a uniquely
 named custom palette and activates it through IPC.
@@ -178,17 +178,17 @@ assignment. Click **Remove** on an unavailable workspace card to delete its save
 assignment and remove the card. This keeps your wallpaper files and buckets intact.
 
 Bucket edits save immediately and are picked up by the daemon within a second.
-**Schedule → Same wallpaper on all displays** shares one selection and timer from
+**Automation → Same wallpaper on all displays** shares one selection and timer from
 the active bucket across monitors. It defaults to off; saved configurations without
 `same_wallpaper_on_outputs` keep independent rotation. Shared mode suspends
 per-workspace assignments without deleting them. Paused and stopped displays are
 excluded until resumed. The shared wallpaper and random wait survive service
 restarts. Use `ballpaperctl buckets same-wallpaper on` or `off` to script the switch.
 
-**Schedule → Swap transition** controls the effect, duration and direction for
+**Automation → Swap transition** controls the effect, duration and direction for
 all scheduled changes. Each bucket card offers an **Every / Random** dropdown
 and inline hours, minutes and seconds fields. Random mode adds a maximum row;
-Enter or the small **Save** button saves the timing without leaving Schedule. Wallpaper order (including
+Enter or the small **Save** button saves the timing without leaving Automation. Wallpaper order (including
 shuffle without repeats) is independent of random timing. Turning a schedule off
 preserves its timing settings.
 

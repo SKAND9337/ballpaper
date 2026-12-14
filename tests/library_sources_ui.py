@@ -18,7 +18,7 @@ def click(x,y):
         pointer.stdin.write(command+'\n');pointer.stdin.flush();assert pointer.stdout.readline().strip()=='ok'
     time.sleep(.15)
 def source(index):
-    click(430,40);keys('-k','Home',*sum((['-k','Down'] for _ in range(index)),[]),'-k','Return')
+    click((350,420,525,620)[index], 36)
 def shot(name):sp.run(['grim','-o','HEADLESS-1',str(ARTIFACTS/(name+'.png'))],env=env,check=True)
 def calls():return [json.loads(line) for line in (ARTIFACTS/'calls.jsonl').read_text().splitlines()] if (ARTIFACTS/'calls.jsonl').exists() else []
 def ctl(*args):return json.loads(sp.check_output([str(BIN/'ballpaperctl'),*map(str,args)],env=env))
@@ -46,20 +46,20 @@ else:
     daemon=start([str(BIN/'ballpaperd')],env,'daemon');wait_for(lambda:(RUNTIME/'ballpaper.sock').exists(),'No daemon')
     app=start([str(BIN/'ballpaper'),'--directory',str(LIBRARY)],env,'app');time.sleep(1)
     pointer=sp.Popen([str(BIN/'pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True);processes.append(pointer);assert pointer.stdout.readline().strip()=='ready'
-    shot('local-library');click(470,755);time.sleep(.3);shot('direct-image-editor');click(80,126)
+    shot('local-library');click(334,755);time.sleep(.3);shot('direct-image-editor');click(80,126)
     source(3);shot('youtube-empty');keys('forest','-k','Return')
     wait_for(lambda:len(calls())==1,'Typing on YouTube source did not search');time.sleep(.8);shot('youtube-results')
-    click(1180,755)
+    click(1111,755)
     target=LIBRARY/'YouTube/abcdefghijk.mkv';wait_for(lambda:target.exists(),'Download action did not save video')
     wait_for(lambda:ctl('status')['outputs'][0]['current'] and ctl('status')['outputs'][0]['current']['path']==str(target) and not ctl('status')['outputs'][0]['pending'],'Downloaded video did not play')
     assert ctl('status')['outputs'][0]['video']['backend']=='ffmpeg'
     assert len(calls())==2 and '--dump-single-json' not in calls()[1]
     assert calls()[1][calls()[1].index('-f')+1]=='bestvideo[height<=1080]+bestaudio/best[height<=1080]'
     wait_for(lambda:ctl('status')['outputs'][0]['video']['completed_loops']>=2,'Downloaded video did not loop')
-    # Keep looping is available on the YouTube page after download and locks
+    # Set & lock rotation is available on the YouTube page after download and locks
     # automatic replacements without downloading a second copy.
     click(850,704)
-    wait_for(lambda:ctl('status')['outputs'][0]['locked'],'Keep looping did not lock automatic changes')
+    wait_for(lambda:ctl('status')['outputs'][0]['locked'],'Set & lock rotation did not lock automatic changes')
     assert len(calls())==2
     ctl('unlock')
     shot('youtube-applied')

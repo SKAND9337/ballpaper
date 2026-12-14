@@ -7,6 +7,7 @@ class GlassNode final : public CustomDrawNode {
 public:
   bool glass = true, selected = false, hovered = false, pressed = false, destructive = false;
   bool tintFallback = false;
+  bool prominent = false;
   float frosting = 50;
   // Panels replace the underlying fill so nested surfaces keep one opacity.
   bool surface = false;

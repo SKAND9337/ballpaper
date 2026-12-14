@@ -2,7 +2,7 @@
 """Rotate an offline Wallhaven pool, then keep images through native UI controls."""
 import json, os, subprocess as sp, time
 from settings_io import read_data, write_data
-from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, png, start, stop, wait_for, processes, logs
+from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, png, start, start_keyboard, stop, wait_for, processes, logs
 
 env = dict(os.environ, XDG_RUNTIME_DIR=str(RUNTIME), XDG_CONFIG_HOME=str(ARTIFACTS/'config'),
            XDG_STATE_HOME=str(ARTIFACTS/'state'), XDG_CACHE_HOME=str(ARTIFACTS/'cache'),
@@ -50,6 +50,7 @@ try:
     start(['sway','-c',str(conf)],env,'sway')
     env['WAYLAND_DISPLAY']=wait_for(lambda:next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()),None),'No compositor')
     env['SWAYSOCK']=str(next(RUNTIME.glob('sway-ipc.*.sock')))
+    start_keyboard(env)
     start([str(BIN/'ballpaperd')],env,'daemon');wait_for(lambda:(RUNTIME/'ballpaper.sock').exists(),'No daemon')
     first=wait_for(lambda:current(),'Cached source did not supply rotation')
     second=wait_for(lambda:current() if current()!=first else None,'Cached pool did not rotate')
@@ -64,7 +65,7 @@ try:
         for command in (f'move {x} {y} 1280 900','click'):
             pointer.stdin.write(command+'\n');pointer.stdin.flush();assert pointer.stdout.readline().strip()=='ok'
         time.sleep(.25)
-    click(75,160);time.sleep(.4);shot('cached-wallpaper-controls')
+    click(75,160);click(435,99);time.sleep(.4);shot('cached-wallpaper-controls')
     click(950,345)
     kept=folder/paths[0].name
     wait_for(lambda:kept.exists(),'Favourite did not save directly into the bucket folder')
@@ -77,12 +78,21 @@ try:
     click(500,556)
     wait_for(lambda:read_data(prefs/'buckets.toml')['buckets']['nature'].get('download_directory')==str(chosen),'Bucket download folder did not save')
     ctl('apply',paths[1]);wait_for(lambda:current()==str(paths[1]),'Second wallpaper not applied')
-    click(75,160);time.sleep(.4);click(400,345)
+    click(75,160);click(435,99);time.sleep(.4);click(400,345)
     wait_for(lambda:(chosen/paths[1].name).exists(),'Download ignored the explicit bucket folder')
     assert not (folder/paths[1].name).exists() and all(p.exists() for p in paths)
     shot('download-kept')
+    ctl('apply',kept);wait_for(lambda:current()==str(kept),'Kept wallpaper not applied')
+    click(75,160);click(390,285);click(1000,322) # Details, then Edit local tags & notes.
+    click(300,412);keys('Forest, River','-k','Return')
+    click(300,490);keys('Kept offline')
+    click(1110,40) # Back saves the note and returns to the Wallhaven details.
+    def annotation():return read_data(prefs/'library.toml')['items'][str(kept)]
+    wait_for(lambda:annotation().get('notes')=='Kept offline','Back did not save the note for the kept Wallhaven file')
+    assert annotation()['tags']==['forest','river'] and annotation()['favorite']
+    shot('kept-wallpaper-annotations')
     assert app.poll() is None
-    print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS),checks=['offline cache rotation','no automatic library downloads','favourite keeps copy in bucket folder','global and bucket folder choosers','explicit download destination'])),flush=True)
+    print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS),checks=['offline cache rotation','no automatic library downloads','favourite keeps copy in bucket folder','global and bucket folder choosers','explicit download destination','saved Wallhaven tags and notes'])),flush=True)
 except Exception:
     if 'WAYLAND_DISPLAY' in env:shot('failure')
     raise

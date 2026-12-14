@@ -8,27 +8,29 @@ Launch Ballpaper inside your Wayland session:
 ballpaper --directory "$HOME/Pictures/Wallpapers"
 ```
 
-The directory is browsed recursively. Choose **Folder…** or press **Ctrl+L**
-to edit the folder path, then choose **Open** (or press Enter). **Cancel** keeps
-the current library. **Open** immediately saves the default folder for both the
-app and `ballpaper --layer`; `~/Pictures/Wallpapers` is accepted. The command-line
-`--directory` option overrides it for that launch only. Press **Ctrl+F** to search
-filenames. Use a folder you can read; your original images stay in place.
+Ballpaper includes subfolders. In **Library → Local**, choose **Folder…** to browse
+for a folder, or press **Ctrl+L** to enter a path such as `~/Pictures/Wallpapers`,
+then choose **Open**. The app saves that folder for both the Library and
+`ballpaper --layer`. The command-line `--directory` option overrides it for that
+launch only. Press **Ctrl+F** to search by name.
 
 ## Browse and apply
 
-Hover or use the arrow keys, **Z/X**, or mouse wheel to browse. Wheel bursts settle
-promptly when you stop scrolling. **Space** previews the
-whole image; **Escape** returns to the picker. Click or press **Enter** to apply.
-Choose an output in the picker when you want to change only one display.
+Click a wallpaper to apply it. To browse first, use the arrow keys, **Z/X**, or the
+wheel. Use **Preview** or **Space** to see the whole image, and **Back** or
+**Escape** to return to the gallery. Choose **Set wallpaper** or press **Enter**
+to apply the selected wallpaper. Use the
+**All displays** menu to target one display and the **Fit** menu to adjust scaling.
 
 Right-click a wallpaper for **Details**, **Download** and **Favourite & keep**
 (Wallhaven), or the local favourite action. **Menu** or **Shift+F10** opens the
 same menu for the selected image. Moving the pointer while this menu is open
 keeps its target fixed; clicking outside closes it without applying a wallpaper.
+For a downloaded Wallhaven image, open **Details → Edit local tags & notes**.
+**Back** saves the active field before returning to the previous page.
 
-To keep an image that arrived through a schedule, choose **Library → Source →
-Current wallpapers**. This opens a compact preview and actions for each display,
+To keep an image that arrived through a schedule, go to **Displays → Now showing**.
+This opens a preview and actions for each display,
 even when the image is outside the active Library bucket. **Refresh** reads the
 latest assignments. Actions always use the pictured image and its bucket's save
 folder, so a schedule changing underneath the open view cannot switch the target.
@@ -60,15 +62,15 @@ Pressing the shortcut again while the picker is open leaves that picker in place
 
 ## Make it yours
 
-Use the persistent sidebar to open **Layer picker**, **Appearance**, **Effects**,
-or **Colours**. These shortcuts also work:
+Use the sidebar to open **Picker Styles**, **App Settings**, **Transition & Effects**,
+or **Theme colours**. The same pages have keyboard shortcuts.
 
 | Shortcut | Page | What it changes |
 | --- | --- | --- |
-| F2 | Layer picker | Layout and per-layout styling |
-| F3 | Appearance | Glass, frosting and app background opacity |
-| F4 | Effects | Browse, import and preview image effects |
-| C | Colours | Hellwal palette generation and editing |
+| F2 | Picker Styles | Layout and per-layout styling |
+| F3 | App Settings | Glass, frosting and app background opacity |
+| F4 | Transition & Effects | Browse, import and preview transitions |
+| C | Theme colours | Hellwal palette generation and editing |
 | B | Buckets | Wallpaper collections and membership |
 | W | Wallhaven | Discovery, searches, collections and account settings |
 
@@ -76,7 +78,7 @@ Scroll long pages with the wheel, touchpad, scrollbar or Page Up/Down. The sideb
 page tabs and bottom actions stay in place. Use each settings page's **Save**
 control to keep your changes. Bucket edits save immediately.
 
-**Layer picker** shows a library of layouts. Choose a card, then drag within its
+**Picker Styles** shows a library of layouts. Choose a card, then drag within its
 miniature screen to adjust position, height, size or angle. The remaining settings
 have descriptions; **Fine controls** opens exact numbers when needed.
 Depth, Sandy, Hand and Collection have **Selected card (orange)** controls below
@@ -91,17 +93,17 @@ Border colours have a visual picker. Check **Use theme colour** to select a
 colour that follows the saved Ballpaper palette, or leave it unchecked for a
 fixed custom colour. Hex input remains optional.
 
-In **Appearance → Sidebar logo**, choose a logo preview or **Letter B**, then
+In **App Settings → Sidebar logo**, choose a logo preview or **Letter B**, then
 click **Save** to update the sidebar and your desktop launcher. **Letter B**
 restores Ballpaper's original launcher icon.
 
-To match Noctalia, start the shell, open **Appearance**, scroll to **Colour source**,
+To match Noctalia, start the shell, open **App Settings**, scroll to **Colour source**,
 choose **Noctalia**, and **Save**. Ballpaper connects automatically and follows its
 application palette and light/dark mode. Use **Connect / refresh Noctalia** if the
 shell was unavailable. **Built-in** restores Ballpaper's original colours.
 Theme-linked borders follow the saved source.
 
-**Effects** shows searchable preview cards. Hover to play a preview, select a card
+**Transition & Effects** shows searchable preview cards. Hover to play a preview, select a card
 to edit it, or use **Hide** and **Add effects** to organise your library.
 Role tags distinguish Departure, Expansion and Automatic swap.
 In a layer picker, choose departure and expansion independently and use
@@ -109,20 +111,20 @@ In a layer picker, choose departure and expansion independently and use
 and window reveal. The chosen wallpaper stays intact throughout. Wallpaper
 transitions play behind windows for automated swaps, and above the app for
 Library and Wallhaven selections before revealing your windows again.
-Choose the app's effect through **Library / Wallhaven → Effect**. Its duration,
+Open **Transition settings…** in the Library to choose the app’s effect. Its duration,
 direction and window-reveal timing save immediately, separately from
-**Schedule → Swap transition**. Each scheduled bucket supports
+**Automation → Swap transition**. Each scheduled bucket supports
 a fixed interval or random range, entered as hours, minutes and seconds.
 **Import effect…** accepts custom JSON/GLSL files; see [custom effects](custom-effects.md).
 
 Previewing a transition does not apply a wallpaper. Palette generation previews colours;
-**Colours → Automatic colours** lets you choose **Saved themes only** or
+**Theme colours → Theme updates** lets you choose **Saved themes only** or
 **Match every wallpaper**, then select the apps to recolour. The sentence at the
 top describes the result. **Apply colours** applies the current palette now.
 Use **Import Noctalia themes…** to copy your saved Noctalia wallpaper themes and
 associations; no running Noctalia is required.
 
-To tune an image itself, select it and open **Colours → Image** (or press **I**).
+To tune an image itself, select it and choose **Edit image** (or press **I**).
 Try automatic theme-accent matching, then refine hue, saturation, brightness and
 contrast. **Show original** compares the preview. **Save & apply** keeps the edits
 for that image and selects it as your wallpaper without rewriting the image file.
@@ -155,7 +157,7 @@ editor. Select how many wallpapers to keep (120 by default); the daemon refreshe
 the source hourly. Bucket cards show cached counts, refresh status, **Refresh**,
 **Edit filters…** and **Unlink**.
 
-To start from **Schedule**, choose **Add Wallhaven search / tags…**, set your
+To start from **Automation**, choose **Add Wallhaven search / tags…**, set your
 filters and choose **Use in schedule**. Choose or create a bucket if prompted,
 then set its interval and turn rotation on. A bucket rotates on displays using
 that bucket; choose it in **Displays** or activate it in **Buckets**.
@@ -193,7 +195,7 @@ Library's **Select** mode has visible checkboxes, Select all and Add to bucket c
 The same wallpaper can be in several buckets. Activate a bucket to filter Library
 and the layer picker. **All wallpapers** is always available.
 
-Open **Schedule** to set each bucket's interval and shuffle or sorting order.
+Open **Automation** to set each bucket's interval and shuffle or sorting order.
 Choose seconds, minutes, hours or days. Zero means off. Open **Workspaces** to
 assign a bucket or choose a fixed image for each Umbriel workspace. Assignments
 follow workspace moves between displays. Use named workspaces, including globally

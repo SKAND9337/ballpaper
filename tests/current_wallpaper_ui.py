@@ -55,8 +55,7 @@ try:
     def point(command):
         pointer.stdin.write(command+'\n');pointer.stdin.flush();assert pointer.stdout.readline().strip()=='ok';time.sleep(.12)
     def click(x,y,button='click'):point(f'move {x} {y} 1280 900');point(button)
-    def source(index):click(430,40);keys('-k','Home',*sum((['-k','Down'] for _ in range(index)),[]),'-k','Return');time.sleep(.6)
-    source(4);shot('current-wallpapers')
+    click(75,160);time.sleep(.6);shot('current-wallpapers')
     # A rotation after opening the view must not retarget the action being reviewed.
     ctl('apply',paths[2],'--output','HEADLESS-1');wait_for(lambda:assignments()['HEADLESS-1']==str(paths[2]),'Replacement did not apply')
     click(1080,285);wait_for(lambda:favorite(folders[0]/paths[0].name),'Current view saved into the wrong bucket or retargeted after rotation')
@@ -64,18 +63,20 @@ try:
     click(1190,100);time.sleep(.5);shot('current-refreshed')
     click(700,285);wait_for(lambda:(folders[0]/paths[2].name).exists(),'Current Download did not keep the refreshed image')
     click(350,285);time.sleep(.5);shot('current-details')
-    click(400,323);time.sleep(.5)
+    click(1110,40);time.sleep(.5)
     sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
     time.sleep(.3);shot('current-compact');keys('-k','Page_Down');shot('current-compact-scrolled')
     sp.run(['swaymsg','[app_id="ballpaper"] floating disable'],env=env,check=True,stdout=sp.DEVNULL);time.sleep(.3)
-    source(0);time.sleep(.8);shot('gallery-before-menu')
+    click(75,125);time.sleep(.8);shot('gallery-before-menu')
     before=assignments();click(450,350,'right-click');shot('context-menu')
     point('move 1050 350 1280 900');shot('context-target-held');keys('-k','End','-k','Return')
     wait_for(lambda:(folders[2]/paths[0].name).exists(),'Context menu lost its captured image')
     assert favorite(folders[2]/paths[0].name) and not (folders[2]/paths[1].name).exists()
     assert assignments()==before,'Right-click or saving changed the displayed wallpaper'
-    # Clicking another card dismisses the menu without applying that card.
-    click(450,350,'right-click');click(1050,350);assert assignments()==before
+    # The first click dismisses the context menu. The next click applies the card.
+    click(450,350,'right-click');click(450,600);assert assignments()==before
+    click(450,600)
+    wait_for(lambda:all(path==str(paths[1]) for path in assignments().values()),'Clicking the wallpaper did not apply it')
     assert app.poll() is None
     print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS),checks=['multi-display CLI selection','original assignment bucket','current image snapshots','compact current view','context target held across hover','dismiss without apply'])),flush=True)
 except Exception:

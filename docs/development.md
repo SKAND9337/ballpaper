@@ -66,7 +66,7 @@ picker applies to all monitors by default, respects an explicit `--output`, and
 leaves both wallpapers unchanged on cancellation. It checks daemon state and
 rendered pixels on two headless displays for Slices and Wall.
 
-`nix develop .#ci --command python3 tests/shared_schedule.py` checks the Schedule
+`nix develop .#ci --command python3 tests/shared_schedule.py` checks the Automation
 switch, shared shuffle and random timing on two monitors, restart persistence,
 manual choices, pause/stop/resume, independent mode and compact controls.
 
@@ -130,7 +130,7 @@ Spinning slats uses the existing Studio shader with the selected image on both
 faces and transparency between slats. Do not add reduced imitations of existing
 effects for new roles. Wallpaper swap shaders are not picker transitions.
 
-`tests/schedule_ui.py` verifies Schedule effect controls, mixed durations, random
+`tests/schedule_ui.py` verifies Automation effect controls, mixed durations, random
 ranges, invalid-range rejection, enable/disable retention and compact editing.
 `tests/random_schedule.py` verifies persisted random waits across service restarts,
 actual timed swaps and disabling rotation. Bucket unit tests cover legacy fixed

@@ -5,7 +5,7 @@ import json
 import os
 import subprocess as sp
 import time
-from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, ROOT, png, start, stop, wait_for, processes, logs
+from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, ROOT, png, start, start_keyboard, stop, wait_for, processes, logs
 
 env = dict(os.environ, XDG_RUNTIME_DIR=str(RUNTIME), XDG_STATE_HOME=str(ARTIFACTS/'state'),
            XDG_CONFIG_HOME=str(ARTIFACTS/'config'), XDG_CACHE_HOME=str(ARTIFACTS/'cache'),
@@ -52,6 +52,7 @@ try:
     start(['sway', '-c', str(conf)], env, 'sway')
     env['WAYLAND_DISPLAY'] = wait_for(lambda: next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()), None), 'Sway failed')
     env['SWAYSOCK'] = str(wait_for(lambda: next(RUNTIME.glob('sway-ipc.*.sock'), None), 'Sway IPC failed'))
+    start_keyboard(env)
     app = start([str(BIN/'ballpaper'), '--settings', '--directory', str(LIBRARY)], env, 'app')
     time.sleep(.7)
     driver = sp.Popen([str(ROOT/'build/pointer-test-driver'), 'HEADLESS-1'], env=env,
@@ -82,11 +83,13 @@ try:
     click(75, 410); click(580, 250); shot('compact-effects')
     click(400, 166); shot('compact-effect-list-top')
     move(450, 330); pointer('wheel 100'); shot('compact-effect-list-bottom')
-    click(580, 250)  # Last effect in the scrollable catalogue.
+    # Locate a wallpaper transition independently of the order of the catalogue.
+    keys('-M', 'ctrl', 'f', '-m', 'ctrl', 'moving edge', '-k', 'Return')
+    click(330, 250)
     click(620, 500)
     effects = read_data(ARTIFACTS/'config/ballpaper/transitions.toml')
-    assert effects['effect'] == 'workspace-wipe', effects
-    click(590, 98); shot('compact-window-reveal')
+    assert effects['effect'] == 'wipe', effects
+    click(451, 98); shot('compact-transition-preview')
     click(75, 125); keys('-k', '3'); shot('compact-library')
     # Folder editing is reachable even when invoked from another page.
     click(75, 445); keys('-M', 'ctrl', 'l', '-m', 'ctrl'); shot('compact-folder-editor')

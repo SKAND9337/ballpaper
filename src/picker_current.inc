@@ -22,17 +22,16 @@
       DeferredCall::callLater([this,generation,rows=std::move(rows),error]() mutable {
         if(!alive || generation!=currentGeneration)return;
         currentWallpapersLoading=false;currentRows=std::move(rows);
-        if(currentWallpapersPage)status=error.empty()?"Actions use the image shown. Refresh to see later wallpaper changes.":error;
+        if(currentWallpapersPage)status=error;
         invalidate();
       });
     });
   }
   void openCurrentWallpapers() {
-    cancelLibrarySearch();if(scanAlive)*scanAlive=false;++scanGeneration;scanning=false;
-    if(selectionMode){selectionMode=false;marked.clear();gallery.setView(selectionView);}
-    remote=bucketsPage=layerSettings=colors=about=libraryTools=false;
+    if(selectionMode)toggleSelection();
+    bucketsPage=layerSettings=colors=about=libraryTools=false;
     automationPage.clear();libraryEdit.clear();whEdit.clear();
-    editingPath=editingSearch=libraryReveal=viewMenu=false;dropdown.reset();
+    editingPath=editingSearch=libraryReveal=false;closeDropdown();
     currentWallpapersPage=true;pageScroll=0;refreshCurrentWallpapers();invalidate();
   }
   void keepCurrentWallpaper(CurrentWallpaper row,bool favorite) {
@@ -80,11 +79,14 @@
     gallery.setHover({});invalidate();
   }
   void renderCurrentWallpapers(float left,float area,float h) {
-    text(*root,left,59,"Wallpapers on your displays, including scheduled images outside this bucket",11,muted,area);
-    button(left,80,area-148,"Back to local files",[this]{localLibrary();});
+    text(*root,left,59,"View and save the wallpaper currently shown on each display.",12,muted,area);
+    displayTabs(left,true);
     button(left+area-138,80,138,currentWallpapersLoading?"Refreshing…":"Refresh",[this]{refreshCurrentWallpapers();});
     beginScroll(134,h-70,150+currentRows.size()*192);
-    if(currentRows.empty())paragraph(left,150,currentWallpapersLoading?"Reading your displays…":"No current wallpapers. Apply a wallpaper or start a schedule, then Refresh.",area,15,3);
+    if(currentRows.empty()){
+      paragraph(left,150,currentWallpapersLoading?"Reading your displays…":"No wallpapers to show. Set a wallpaper or start a schedule, then refresh.",area,15,3);
+      if(!currentWallpapersLoading)button(left,220,152,"Browse wallpapers",[this]{showLibrary();},true);
+    }
     for(std::size_t i=0;i<currentRows.size();++i) {
       const auto row=currentRows[i];const auto& item=row.item;const float y=144+i*192;
       if(y+180<scrollTop+pageScroll || y>scrollBottom+pageScroll)continue;
@@ -95,10 +97,11 @@
       const auto bucket=bucketConfig.at("buckets").value(row.bucket,Json::object()).value("name",row.bucket);
       text(*root,left+154,y+68,"Bucket: "+bucket,11,muted,area-166);
       const bool wallhaven=item.metadata.value("provider","")=="Wallhaven" || isCachedWallhaven(item.path);
-      const float cell=(area-40)/3;
+      const int actions=wallhaven?3:2;
+      const float cell=(area-24-(actions-1)*8)/actions;
       button(left+12,y+122,cell,"Details",[this,row]{wallpaperDetails(row.item,true,row.bucket);});
       if(wallhaven)button(left+20+cell,y+122,cell,"Download",[this,row]{keepCurrentWallpaper(row,false);});
-      button(left+28+2*cell,y+122,cell,item.metadata.value("favorite",false)?"Favourite ✓":isCachedWallhaven(item.path)?"Favourite & keep":"Favourite",[this,row]{keepCurrentWallpaper(row,true);});
+      button(left+area-12-cell,y+122,cell,item.metadata.value("favorite",false)?"Favourite ✓":isCachedWallhaven(item.path)?"Favourite & keep":"Favourite",[this,row]{keepCurrentWallpaper(row,true);});
     }
     endScroll();text(*root,left,h-38,status,11,muted,area);
   }
