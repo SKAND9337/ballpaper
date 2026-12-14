@@ -29,12 +29,18 @@ keeps its target fixed; clicking outside closes it without applying a wallpaper.
 For a downloaded Wallhaven image, open **Details → Edit local tags & notes**.
 **Back** saves the active field before returning to the previous page.
 
-To keep an image that arrived through a schedule, go to **Displays → Now showing**.
+To keep an image that arrived through a schedule, go to **Displays → Current Displays**.
 This opens a preview and actions for each display,
 even when the image is outside the active Library bucket. **Refresh** reads the
 latest assignments. Actions always use the pictured image and its bucket's save
 folder, so a schedule changing underneath the open view cannot switch the target.
-The normal gallery keeps its full space when you leave this view.
+Use the heart to add or remove a favourite, or open **Additional Settings** to
+edit tags and notes. **Display Controls** groups the bucket, preview, history
+and rotation lock for each monitor. Point at a glyph for its label.
+
+Open **Video Wallpaper** to choose audio and battery behaviour. Drag the battery
+slider or enter a whole percentage and press **Enter**. A limit of 0 disables
+the threshold.
 
 The library starts in Wall view. Open the **View** menu to choose another layout.
 The eight layouts are Slices, Depth, Wall, Hex, Sandy, Hand, Collection and Fan.

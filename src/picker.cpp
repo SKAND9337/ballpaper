@@ -53,11 +53,13 @@
 #include "wayland/toplevel_surface.h"
 #include <algorithm>
 #include <chrono>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <csignal>
 #include <fcntl.h>
 #include <iostream>
+#include <iomanip>
 #include <set>
 #include <linux/input-event-codes.h>
 #include <spawn.h>
@@ -286,6 +288,7 @@ private:
   float scrollGrab = 0;
   std::string scrollPage;
   std::function<void(float)> sliderDrag;
+  std::function<void()> sliderRelease;
   struct Dropdown {
     Hit anchor;
     std::vector<std::string> options;
@@ -619,6 +622,8 @@ private:
         if (!alive) return;
         busy = false;
         if(page==pageId())status=message;
+        if(std::exchange(displayRefreshPending,false) && automationPage=="displays")
+          displayCommand(Json::object());
         invalidate();
       });
     });
@@ -805,18 +810,23 @@ private:
   void paste() {
     const auto field = editingThemeName?"theme-name":themePathField=="from"?"theme-from":themePathField=="to"?"theme-to":!automationEdit.empty()?"automation" : !libraryEdit.empty()?"library" : !whEdit.empty() ? "wallhaven" : !bucketEdit.empty() ? "bucket" : importingEffect ? "effect-import" : editingEffectSearch ? "effect-search" : editingBorder ? "border" : !editingRole.empty() ? "role" : editingPath ? "path" : "search";
     const auto role = editingRole;
-    work([this, field = std::string(field), role] {
+    const auto notePath=libraryDisplay && libraryEdit=="notes"?libraryAnnotationPath:fs::path{};
+    work([this, field = std::string(field), role, notePath] {
       const auto result = runTool({"wl-paste", "--no-newline", "--type", "text"}, std::chrono::seconds(3), &alive);
       if (result.code) throw std::runtime_error("No text is available on the clipboard");
       auto value = result.output.substr(0, 4096);
-      std::erase(value, '\n'); std::erase(value, '\r');
-      DeferredCall::callLater([this, value, field, role] {
+      if(notePath.empty())std::erase(value, '\n');
+      std::erase(value, '\r');
+      DeferredCall::callLater([this, value, field, role, notePath] {
         if (!alive) return;
         if(field=="theme-name" && editingThemeName){themeName=value.substr(0,90);replaceInput=false;}
         else if(field=="theme-from" && themePathField=="from"){relocationFrom=value;replaceInput=false;}
         else if(field=="theme-to" && themePathField=="to"){relocationTo=value;replaceInput=false;}
         else if(field=="automation" && !automationEdit.empty()){automationDraft=value;replaceInput=false;}
-        else if(field=="library" && !libraryEdit.empty()){libraryDraft=value;replaceInput=false;}
+        else if(field=="library" && !libraryEdit.empty() &&
+                (notePath.empty() || (libraryEdit=="notes" && libraryAnnotationPath==notePath))){
+          libraryDraft=value;replaceInput=false;
+        }
         else if(field=="wallhaven" && !whEdit.empty()){whDraft=value;replaceInput=false;}
         else if(field=="bucket" && !bucketEdit.empty()){bucketInput()=value;replaceInput=false;}
         else if(field=="effect-search" && editingEffectSearch){effectQuery=value;pageScroll=0;replaceInput=false;}
@@ -840,17 +850,18 @@ private:
       if(auto index=gallery.hit(px-contentLeft,py-galleryTop))wallpaperMenu(*index,px,py);
       return;
     }
-    if (event.type == PointerEvent::Type::Leave) { sliderDrag={};themeGesture=false;draggingColour=0;gallery.setHover({});if(galleryNode)galleryNode->markPaintDirty();window.requestRedraw(); pointerInside = pointerDown = draggingScroll = draggingPlacement = false; hoveredEffect.clear(); updateControls(); invalidate(); }
+    if (event.type == PointerEvent::Type::Leave) { finishSlider();themeGesture=false;draggingColour=0;gallery.setHover({});if(galleryNode)galleryNode->markPaintDirty();window.requestRedraw(); pointerInside = pointerDown = draggingScroll = draggingPlacement = false; hoveredEffect.clear(); updateControls(); invalidate(); }
     if (event.type == PointerEvent::Type::Enter || event.type == PointerEvent::Type::Motion) pointerInside = true;
     if (event.type == PointerEvent::Type::Button && event.button == BTN_LEFT) {
       pointerDown = event.pressed;
-      if (!event.pressed) {sliderDrag={};themeGesture=false;draggingColour=0;draggingScroll = draggingPlacement = false;}
+      if (!event.pressed) {finishSlider();themeGesture=false;draggingColour=0;draggingScroll = draggingPlacement = false;}
       updateControls();
     }
     if (event.type == PointerEvent::Type::Enter || event.type == PointerEvent::Type::Motion) {
       const bool wasInNavigation = px < 188 || py < 54;
+      const auto previousHint=squareHintAt();
       px = event.sx; py = event.sy; updateControls();
-      if (px < 188 || py < 54 || wasInNavigation || dropdown) invalidate();
+      if (px < 188 || py < 54 || wasInNavigation || dropdown || previousHint!=squareHintAt()) invalidate();
       if(galleryActive() && !editingPath && !libraryReveal && !dropdown) {
         auto hit=gallery.hit(px-contentLeft,py-galleryTop);
         if(gallery.view==GalleryView::Fan && event.type==PointerEvent::Type::Enter)hit.reset();
@@ -1249,6 +1260,10 @@ private:
     else if(libraryTools){commitLibraryField();if(libraryEdit.empty())libraryTools=false;}
     else if(currentWallpapersPage){showLibrary();}
     else if(!automationPage.empty()){
+      if(automationPage=="video"){
+        commitAutomationField();
+        if(!automationEdit.empty())return true;
+      }
       automationEdit.clear();
       if(automationPage=="rule")automationPage="rules";
       else if(automationPage=="rules")openSchedule();
@@ -1365,14 +1380,19 @@ private:
     caption->setMaxWidth(labelWidth);caption->setMaxLines(1);caption->setColor(color);
     contentParent().addChild(std::move(caption));
   }
+  enum class ButtonTone { Normal, Secondary, ActiveSecondary, Primary };
   void button(float x, float y, float w, const std::string& label, std::function<void()> action,
-              bool strong = false, float height = 38, bool prominent = false) {
+              bool strong = false, float height = 38, ButtonTone tone = ButtonTone::Normal) {
     auto node = std::make_unique<GlassNode>();
     if(appearance.colourSource!="builtin") {
       node->base=rgbHex(appColours.palette.container);node->sheen=rgbHex(appColours.palette.onSurface);
       node->accent=accent;node->error=rgbHex(appColours.palette.error);
     }
-    if(prominent){node->accent=rgbHex(appColours.palette.tertiary);node->prominent=true;}
+    const bool secondary=tone==ButtonTone::Secondary || tone==ButtonTone::ActiveSecondary;
+    if(secondary)node->accent=rgbHex(appColours.palette.secondary);
+    else if(tone==ButtonTone::Primary)node->accent=rgbHex(appColours.palette.tertiary);
+    const bool prominent=tone==ButtonTone::Primary || tone==ButtonTone::ActiveSecondary;
+    node->prominent=prominent;node->secondary=secondary;
     node->setPosition(x, y); node->setSize(w, height);
     auto* body = node.get(); contentParent().addChild(std::move(node));
     const auto bounds = visibleBounds(x, y, w, height);
@@ -1382,22 +1402,34 @@ private:
     styleGlass(controls.back(), appearance.glassButtons, appearance.frosting, tintGlassFallback);
     if(!label.empty()){
       const auto labelColour=prominent?readableTextColorForBackground(body->accent):
-          strong&&!appearance.glassButtons?rgbHex(appColours.palette.onPrimary):ink;
+          strong&&!secondary&&!appearance.glassButtons?rgbHex(appColours.palette.onPrimary):ink;
       centeredText(x,y,w,height,label,height<34?12:13,labelColour,prominent?FontWeight::SemiBold:FontWeight::Medium);
     }
     hit(x, y, w, height, std::move(action));
   }
   void primaryButton(float x,float y,float width,const std::string& label,std::function<void()> action,float height=38) {
-    button(x,y,width,label,std::move(action),false,height,true);
+    button(x,y,width,label,std::move(action),false,height,ButtonTone::Primary);
   }
-  void slider(float x,float y,float width,float value,float low,float high,float step,std::function<void(float)> set) {
+  void secondaryButton(float x,float y,float width,const std::string& label,std::function<void()> action,
+                       float height=38,bool active=false) {
+    button(x,y,width,label,std::move(action),active,height,ButtonTone::Secondary);
+  }
+  void finishSlider() {
+    sliderDrag={};
+    if(auto release=std::exchange(sliderRelease,{}))release();
+    finishPlaybackSlider();
+  }
+  void slider(float x,float y,float width,float value,float low,float high,float step,std::function<void(float)> set,
+              std::function<void(float)> release={}) {
     const float fraction=std::clamp((value-low)/(high-low),0.F,1.F);
     rect(*root,x,y+12,width,4,rgbHex(appColours.palette.outline),2);
     rect(*root,x,y+12,width*fraction,4,accent,2);
     rect(*root,x+(width-16)*fraction,y+6,16,16,ink,8);
-    hit(x-4,y-2,width+8,32,[this,x,width,low,high,step,set]{
-      sliderDrag=[this,x,width,low,high,step,set](float pointer){
-        const auto value=std::clamp(low+std::round(std::clamp((pointer-x)/width,0.F,1.F)*(high-low)/step)*step,low,high);
+    hit(x-4,y-2,width+8,32,[this,x,width,low,high,step,set,release]{
+      sliderDrag=[this,x,width,low,high,step,set,release](float pointer){
+        const auto amount=std::clamp((pointer-x)/width,0.F,1.F)*(high-low);
+        const auto value=std::clamp(low+(step>0?std::round(amount/step)*step:amount),low,high);
+        if(release)sliderRelease=[release,value]{release(value);};
         set(value);invalidate();
       };sliderDrag(px);
     });
@@ -1435,6 +1467,14 @@ private:
       return true;
     });
     runtime.textures.trimUnused(8);
+    if(!dropdown && pointerInside)if(const auto* hint=squareHintAt()){
+      const float width=window.renderTarget().renderer().measureText(hint->second,12).width+20;
+      const float x=std::min(hint->first.x,window.width()-width-12);
+      const float below=hint->first.y+hint->first.h+5;
+      const float y=below+28<=window.height()?below:hint->first.y-33;
+      rect(*root,x,y,width,28,rgbHex(appColours.palette.elevated),7);
+      text(*root,x+10,y+6,hint->second,12,ink,width-20);
+    }
     if(dropdown) {
       auto& menu=*dropdown;
       const int rows=std::min(dropdownMaxRows,static_cast<int>(menu.options.size()));
@@ -1502,10 +1542,28 @@ private:
     node->setPosition(x,y+size);node->setSize(size,size);node->setFontSize(size);node->setColor(color);
     contentParent().addChild(std::move(node));
   }
-  void iconButton(float x,float y,float width,const std::string& symbol,const std::string& label,std::function<void()> action,bool strong=false) {
-    button(x,y,width,"",std::move(action),strong);
-    const auto color=strong&&!appearance.glassButtons?rgbHex(appColours.palette.onPrimary):ink;
+  void iconButton(float x,float y,float width,const std::string& symbol,const std::string& label,
+                  std::function<void()> action,bool strong=false,ButtonTone tone=ButtonTone::Normal) {
+    button(x,y,width,"",std::move(action),strong,38,tone);
+    const auto color=tone==ButtonTone::Primary?readableTextColorForBackground(rgbHex(appColours.palette.tertiary)):
+        strong&&!appearance.glassButtons?rgbHex(appColours.palette.onPrimary):ink;
     icon(x+12,y+10,symbol,18,color);text(*root,x+38,y+10,label,13,color,width-48);
+  }
+  std::vector<std::pair<Hit,std::string>> squareHints;
+  const std::pair<Hit,std::string>* squareHintAt() const {
+    const auto hint=std::ranges::find_if(squareHints,[this](const auto& entry){return inside(entry.first,px,py);});
+    return hint==squareHints.end()?nullptr:&*hint;
+  }
+  void squareIconButton(float x,float y,const std::string& name,const std::string& hint,std::function<void()> action,
+                        bool active=false,ButtonTone tone=ButtonTone::Normal) {
+    constexpr float size=40, glyph=20;
+    const bool secondary=tone==ButtonTone::Secondary;
+    if(active)tone=secondary?ButtonTone::ActiveSecondary:ButtonTone::Primary;
+    button(x,y,size,"",std::move(action),false,size,tone);
+    const auto bounds=visibleBounds(x,y,size,size);
+    if(bounds.h>0)squareHints.emplace_back(bounds,hint);
+    const auto colour=active?readableTextColorForBackground(rgbHex(secondary?appColours.palette.secondary:appColours.palette.tertiary)):ink;
+    icon(x+(size-glyph)/2,y+(size-glyph)/2,name,glyph,colour);
   }
   void choose(const std::string& title,bool folder,bool multiple,std::function<void(const std::vector<fs::path>&)> accept,FileKind kind=FileKind::Media) {
     if(choosingFiles)return;
@@ -1803,7 +1861,7 @@ private:
     }catch(const std::exception& e){effectsStatus=e.what();invalidate();}
   }
   void renderEffectLibrary(float left,float area,float w,float h){
-    if(effectAssignment)button(left,80,area,"← Back to picker · choosing "+roleName(*effectAssignment),[this]{effectAssignment.reset();effectRoleFilter=0;effectsTab=false;effectMenu=false;invalidate();});
+    if(effectAssignment)secondaryButton(left,80,area,"← Back to picker · choosing "+roleName(*effectAssignment),[this]{effectAssignment.reset();effectRoleFilter=0;effectsTab=false;effectMenu=false;invalidate();});
     button(left,126,140,addingEffects?"← My effects":"Add effects",[this]{addingEffects=!addingEffects;effectQuery.clear();editingEffectSearch=false;invalidate();});
     if(!effectAssignment)button(w-192,126,162,"Import effect…",[this]{importingEffect=true;editingEffectSearch=false;importError.clear();replaceInput=true;invalidate();},true);
     surface(*root,left,174,area-190,28,rgbHex(appColours.palette.elevated),6);
@@ -1875,7 +1933,7 @@ private:
     if(!importError.empty())paragraph(left,378,importError,area,12,5);
     endScroll();
     button(left,h-60,110,"Cancel",[this]{importingEffect=false;effectMenu=true;invalidate();});
-    button(w-192,h-60,162,"Import & preview",[this]{importEffect();},true);
+    secondaryButton(w-192,h-60,162,"Import & preview",[this]{importEffect();});
   }
   void renderEffects(float left, float area, float w, float h) {
     if(importingEffect){renderEffectImport(left,area,w,h);return;}
@@ -2067,7 +2125,7 @@ private:
     text(*root,left,132,bucketEdit=="create"?"Create a bucket":"Rename bucket",20,ink,area);
     text(*root,left,170,"Give this collection a name.",13,muted,area);
     button(left,210,area,bucketDraft+"│",[this]{replaceInput=true;});
-    iconButton(left,266,120,"check","Save",[this]{commitBucketEdit();},true);
+    iconButton(left,266,120,"check","Save",[this]{commitBucketEdit();},false,ButtonTone::Primary);
     iconButton(left+128,266,120,"x","Cancel",[this]{bucketEdit.clear();invalidate();});
     text(*root,left,h-26,bucketStatus,12,muted,area);
   }
@@ -2089,7 +2147,7 @@ private:
       },id==selectedBucket && workspaceTarget.empty());
     }
     endScroll();
-    iconButton(left,h-60,130,"arrow-left","Back",[this]{goBack();});
+    iconButton(left,h-60,130,"arrow-left","Back",[this]{goBack();},false,ButtonTone::Secondary);
     if(!workspacePage&&!schedulePage)iconButton(left+138,h-60,170,"plus","New bucket",[this]{beginBucketEdit("create");});
   }
   void renderWorkspaces(float left,float area,float h) {
@@ -2184,7 +2242,7 @@ private:
     const auto& settings=library?libraryTransition:savedTransition;
     surface(*root,left,y,area,140,rgbHex(appColours.palette.container),12);
     text(*root,left+16,y+16,library?"Library transition":"Swap transition",16,ink,area-148);
-    if(!library)button(left+area-116,y+8,100,"Preview…",[this]{openEffects();effectRoleFilter=Wallpaper;invalidate();});
+    if(!library)secondaryButton(left+area-116,y+8,100,"Preview…",[this]{openEffects();effectRoleFilter=Wallpaper;invalidate();});
     std::vector<std::string> ids,names;
     for(const auto& effect:effectLibrary.effects)if(effect.supports(Wallpaper) && (library || effect.enabled || effect.id==settings.effect)) {
       ids.push_back(effect.id);names.push_back(effect.name);
@@ -2492,7 +2550,7 @@ private:
       .gradientStops={{{0,a},{1,b},{1,b},{1,b}}}});contentParent().addChild(std::move(node));
   }
   void renderBorderPicker(float left,float area,float w,float h){
-    button(left,126,area,"← Back to "+std::string(galleryNames[selectorIndex()])+" settings",[this]{closeBorderPicker();});
+    secondaryButton(left,126,area,"← Back to "+std::string(galleryNames[selectorIndex()])+" settings",[this]{closeBorderPicker();});
     beginScroll(174,h-112,570);
     const bool themed=!borderRoleDraft.empty();
     rect(*root,left,186,24,24,themed?accent:rgbHex(appColours.palette.outline),4);
@@ -2729,8 +2787,8 @@ private:
   }
   float selectionPreviewHeight=300;
   void renderSelectionPreview(float left,float area,float w,float h) {
-    button(left,126,140,"← Picker settings",[this]{selectionPreviewPage=false;selectionPreview.cancelDeparture();invalidate();});
-    button(w-170,126,140,"Replay selection",[this]{restartSelectionPreview();invalidate();},true);
+    secondaryButton(left,126,140,"← Picker settings",[this]{selectionPreviewPage=false;selectionPreview.cancelDeparture();invalidate();});
+    secondaryButton(w-170,126,140,"Replay selection",[this]{restartSelectionPreview();invalidate();});
     const auto& style=layerConfig.layouts[selectorIndex()];
     paragraph(left,180,"Departure: "+effectName(style.departureEffect)+" · Expansion: "+effectName(style.expansionEffect),area,13,2);
     selectionPreviewHeight=std::max(180.F,h-340);
@@ -2752,7 +2810,7 @@ private:
     if(editingBorder){renderBorderPicker(left,area,w,h);return;}
     if(selectorLibrary){renderPickerLibrary(left,area,w,h);return;}
     button(left,126,140,"← All styles",[this]{selectorLibrary=true;selectorAdvanced=false;invalidate();});
-    button(left+150,126,area-300,"Preview mix",[this]{selectionPreviewPage=true;restartSelectionPreview();invalidate();});
+    secondaryButton(left+150,126,area-300,"Preview mix",[this]{selectionPreviewPage=true;restartSelectionPreview();invalidate();});
     button(w-170,126,140,selectorAdvanced?"Placement":"Fine controls",[this]{selectorAdvanced=!selectorAdvanced;invalidate();},false);
     auto rows=selectorRows();settingsRow=std::clamp(settingsRow,0,static_cast<int>(rows.size())-1);
     beginScroll(174,h-112,selectorRowY(rows.size()-1)+92);
@@ -2779,7 +2837,7 @@ private:
     text(*root,left,h-82,settingsStatus,12,muted,area);
     button(left,h-60,92,"Reset",[this]{resetSelector();});
     primaryButton(w-306,h-60,92,"Save",[this]{saveLayerSettings(false);});
-    button(w-204,h-60,174,busy?"Selector open…":"Save & try layer",[this]{saveLayerSettings(true);});
+    primaryButton(w-204,h-60,174,busy?"Selector open…":"Save & try layer",[this]{saveLayerSettings(true);});
   }
   std::vector<std::string> colorRoles() const {
     std::vector<std::string> roles;
@@ -2795,7 +2853,7 @@ private:
     rect(*root,left,162,area,previewHeight,rgbHex(appColours.palette.container),8);
     thumbnail(imageAdjustmentPreview(adjustmentSource,imageOriginal?ImageAdjustments{}:imageDraft),
               left,162,area,previewHeight,8,1024,true);
-    button(left,controlsY,area/2-4,imageOriginal?"Showing original":"Show original",[this]{imageOriginal=!imageOriginal;invalidate();},imageOriginal);
+    secondaryButton(left,controlsY,area/2-4,imageOriginal?"Showing original":"Show original",[this]{imageOriginal=!imageOriginal;invalidate();},38,imageOriginal);
     button(left+area/2+4,controlsY,area/2-4,"Reset adjustments",[this]{if(!busy){imageDraft={};imageOriginal=false;invalidate();}});
     const std::array<std::string,4> labels{"Hue","Saturation","Brightness","Contrast"};
     const std::array<int ImageAdjustments::*,4> fields{&ImageAdjustments::hue,&ImageAdjustments::saturation,&ImageAdjustments::brightness,&ImageAdjustments::contrast};
@@ -2827,7 +2885,7 @@ private:
     endScroll();
     text(*root,left,h-96,status,12,muted,area);
     button(left,h-60,92,"Revert",[this]{if(!busy){imageDraft=imageSaved;imageOriginal=false;invalidate();}});
-    button(w-346,h-60,160,"Save",[this]{saveImage(false);});
+    primaryButton(w-346,h-60,160,"Save",[this]{saveImage(false);});
     primaryButton(w-174,h-60,144,busy?"Working…":"Save & apply",[this]{saveImage(true);});
   }
   void renderColors(float left, float area, float w, float h) {
@@ -2896,10 +2954,10 @@ private:
         targetButton(left,y,area,"hellwal","Apps configured with Hellwal templates");
         paragraph(left,y+48,"Requires your own Hellwal templates. Leave this off if you have not configured them.",area,12,2);
         y+=112;
-        button(left,y,area,std::string("Live Noctalia favourites: ")+(themeSettings.noctaliaSavedPalettes?"On":"Off"),[this]{
+        secondaryButton(left,y,area,std::string("Live Noctalia favourites: ")+(themeSettings.noctaliaSavedPalettes?"On":"Off"),[this]{
           if(busy)return;
           themeSettings.noctaliaSavedPalettes=!themeSettings.noctaliaSavedPalettes;persistThemeSettings();
-        },themeSettings.noctaliaSavedPalettes);
+        },38,themeSettings.noctaliaSavedPalettes);
         paragraph(left,y+48,"Legacy integration: running Noctalia owns its colours through its favourites. Import themes above to manage them here instead.",area,12,3);
       }
       endScroll();
@@ -2955,7 +3013,7 @@ private:
     rect(*root,x,y,width,height,rgbHex(appColours.palette.elevated),14);
     const auto& settings=libraryTransition;
     text(*root,left,y+16,"Transition settings",22,ink,area-104,TextEllipsize::End,FontWeight::SemiBold);
-    button(left+area-86,y+14,86,"← Back",[this]{goBack();},false,32);
+    secondaryButton(left+area-86,y+14,86,"← Back",[this]{goBack();},32);
     text(*root,left,y+50,"Changes save as you edit. Set the rotation transition under Automation.",12,muted,area);
     renderScheduleTransition(left,area,y+74,TransitionUse::Library);
     text(*root,left,y+224,"Window reveal starts",13,ink,area-126);
@@ -3066,7 +3124,7 @@ private:
         button(left,h-106,90,paused?"Resume":"Pause",[this]{paused=!paused;playback("pause",paused);},false,28);
         button(left+98,h-106,90,mutedAudio?"Unmute":"Mute",[this]{mutedAudio=!mutedAudio;playback("mute",mutedAudio);},false,28);
         button(left+196,h-106,100,"Vol "+std::to_string(volume),[this]{volume=volume>=100?0:volume+10;playback("volume",volume);},false,28);
-        button(left+304,h-106,area-304,"Set & lock rotation",[this]{apply(true);},false,28);
+        primaryButton(left+304,h-106,area-304,"Set & lock rotation",[this]{apply(true);},28);
       } else {
         std::string detail = status;
         if (video && remote && item.metadata.value("provider", "") == "YouTube") {
@@ -3107,7 +3165,7 @@ private:
 
       const bool needsDownload = remote && onlineProvider!="Wallhaven" && !fs::exists(items[filtered[selected]].path);
       primaryButton(w-233,h-64,128,busy?"Working…":needsDownload?"Download + set":"Set wallpaper",[this]{apply();},34);
-      button(w-99,h-64,69,gallery.preview?"Close":"Preview",[this]{gallery.preview=!gallery.preview;invalidate();},false,34);
+      secondaryButton(w-99,h-64,69,gallery.preview?"Close":"Preview",[this]{gallery.preview=!gallery.preview;invalidate();},34);
       if(remote && onlineProvider=="Wallhaven" && remoteLastPage>1){
         if(remotePage>1)button(left,h-24,34,"←",[this]{searchRemote(remotePage-1);},false,22);
         text(*root,left+44,h-21,"Page "+std::to_string(remotePage)+" of "+std::to_string(remoteLastPage),11,muted,134);
@@ -3152,7 +3210,7 @@ private:
 
   bool tintGlassFallback = false;
   void rebuild() {
-    dirty = false; hits.clear(); dropdownHits=0; controls.clear(); controlBounds.clear(); previewNode = nullptr; galleryNode=nullptr;selectionPreviewNode=nullptr;selectionPreviewDesktop=nullptr;
+    dirty = false; hits.clear(); squareHints.clear(); dropdownHits=0; controls.clear(); controlBounds.clear(); previewNode = nullptr; galleryNode=nullptr;selectionPreviewNode=nullptr;selectionPreviewDesktop=nullptr;
     visibleThumbnails.clear();
     scrollContent = nullptr; scrollLimit = 0; placementBounds={};colourPlane={};hueStrip={}; effectCards.clear();effectTileNodes.clear();motionTileFrames.clear();
     const auto currentPage = pageId();
@@ -3186,7 +3244,7 @@ private:
     sidebarLogo(savedAppearance.sidebarLogo, 40 - logoSize / 2.0F, 42 - logoSize / 2.0F, logoSize);
     text(*root,68,30,"Ballpaper",22,ink,118,TextEllipsize::End,FontWeight::SemiBold);
     text(*root, 26, 88, "WALLPAPERS", 10, muted, 150);
-    const bool displays=currentWallpapersPage || automationPage=="displays" ||
+    const bool displays=currentWallpapersPage || automationPage=="displays" || automationPage=="video" ||
         (remote && whPage=="details" && whDetailsReturn==2 && !bucketsPage && !layerSettings && !colors && !about);
     const bool schedule=(bucketsPage && schedulePage) || automationPage=="rules" || automationPage=="rule";
     const bool browsing=!displays && automationPage.empty()&&!bucketsPage&&!layerSettings&&!colors&&!about;
@@ -3202,8 +3260,8 @@ private:
     navigation(430,"App Settings",[this]{openLayerSettings();appearanceTab=true;invalidate();},layerSettings&&appearanceTab);
     navigation(h-54,"About",[this]{about=true;colors=layerSettings=editingBorder=false;editingRole.clear();invalidate();},about);
     const bool showSources=browsing && !libraryTools && (!remote || whPage!="details");
-    const std::string title=libraryTools?(libraryItem?"Wallpaper details":"Library filters"):
-        displays?(currentWallpapersPage || automationPage=="displays"?"Displays":"Wallpaper details"):
+    const std::string title=libraryTools?(libraryItem?(libraryDisplay?"Additional Settings":"Wallpaper details"):"Library filters"):
+        displays?(currentWallpapersPage || !automationPage.empty()?"Displays":"Wallpaper details"):
         schedule?(automationPage=="rule"?"Edit schedule rule":automationPage=="rules"?"Conditional schedules":automationTitle):
         bucketsPage?(workspacePage?"Workspaces":"Buckets"):colors?(imageAdjustmentsPage?"Image adjustments":"Theme colours"):
         about?"About Ballpaper":layerSettings?(appearanceTab?"App Settings":effectsTab?(effectAssignment?"Choose a transition":effectsTitle):
@@ -3222,8 +3280,8 @@ private:
       }
     }
     if(canGoBack() && !libraryReveal) {
-      if(showSources)button(w-110,56,80,"← Back",[this]{goBack();},false,22);
-      else button(w-206,22,80,"← Back",[this]{goBack();});
+      if(showSources)secondaryButton(w-110,56,80,"← Back",[this]{goBack();},22);
+      else secondaryButton(w-206,22,80,"← Back",[this]{goBack();});
     }
     button(w-116,22,38,window.fullscreen()?"↙":"↗",[this]{window.toggleFullscreen();});
     button(w-68,22,38,"×",[this]{running=false;});
@@ -3236,7 +3294,7 @@ private:
     if (layerSettings) {
       if (effectsTab && !effectAssignment) {
         button(left,80,140,"My effects",[this]{effectMenu=true;addingEffects=importingEffect=editingEffectSearch=false;effectQuery.clear();invalidate();},effectMenu&&!addingEffects&&!importingEffect);
-        button(left+150,80,168,"Preview & timing",[this]{effectMenu=importingEffect=editingEffectSearch=false;closeEffectMenu();},!effectMenu&&!importingEffect);
+        secondaryButton(left+150,80,168,"Preview & timing",[this]{effectMenu=importingEffect=editingEffectSearch=false;closeEffectMenu();},38,!effectMenu&&!importingEffect);
       } else if(!effectAssignment && !appearanceTab)text(*root,left,84,editingBorder?"Choose a custom colour or follow your theme.":selectorLibrary?"Choose a layout for the fullscreen picker.":"Arrange this layout, then save it for your hotkey.",13,muted,area);
       if (effectsTab) renderEffects(left, area, w, h);
       else if (appearanceTab) renderAppearance(left, area, w, h);

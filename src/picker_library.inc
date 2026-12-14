@@ -1,14 +1,22 @@
   bool libraryTools=false;
   Json libraryFilters=Json::object();
   std::optional<Item> libraryItem;
+  std::optional<CurrentWallpaper> libraryDisplay;
+  fs::path libraryAnnotationPath;
   std::string libraryEdit,libraryDraft;
-  void openLibraryTools(std::optional<Item> item={}) {
+  void openLibraryTools(std::optional<Item> item={},std::optional<CurrentWallpaper> display={}) {
     libraryItem=std::move(item);
+    libraryDisplay=std::move(display);
     status.clear();
     libraryTools=true;editingSearch=editingPath=libraryReveal=false;libraryEdit.clear();pageScroll=0;invalidate();
     if(libraryItem && fs::is_regular_file(libraryItem->path)) {
       const auto path=libraryItem->path;
-      try{libraryItem->metadata.update(libraryAnnotation(loadLibraryAnnotations(),path));}
+      libraryAnnotationPath=path;
+      try{
+        if(libraryDisplay && isCachedWallhaven(path))
+          libraryAnnotationPath=displayFavouritePath(*libraryDisplay,loadBuckets(),loadWallhavenSettings(),directory);
+        libraryItem->metadata.update(libraryAnnotation(loadLibraryAnnotations(),libraryAnnotationPath));
+      }
       catch(const std::exception& e){status=e.what();}
       launch([this,path]{
         Json facts;std::string error;
@@ -59,7 +67,7 @@
         if(!libraryDraft.empty()){std::size_t used=0;const auto number=std::stoll(libraryDraft,&used);if(used!=libraryDraft.size() || number<0)throw std::runtime_error("Enter a positive whole number, or leave blank.");value=number;}
       }
       if(field=="item_tags" || field=="notes") {
-        if(libraryItem)libraryItem->metadata.update(editLibraryAnnotation(libraryItem->path,{{field=="item_tags"?"tags":"notes",value}}));
+        if(libraryItem)libraryItem->metadata.update(editLibraryAnnotation(libraryAnnotationPath,{{field=="item_tags"?"tags":"notes",value}}));
         if(!remote)rescan();
       }else {
         auto next=libraryFilters;if(libraryDraft.empty())next.erase(field);else next[field]=value;
@@ -78,46 +86,96 @@
     if((event.modifiers&KeyMod::Ctrl) && event.sym==XKB_KEY_v){paste();return;}
     if((event.modifiers&KeyMod::Ctrl) && event.sym==XKB_KEY_a){replaceInput=true;return;}
     if(event.sym==XKB_KEY_Escape){libraryEdit.clear();libraryDraft.clear();}
-    else if(event.sym==XKB_KEY_Return || event.sym==XKB_KEY_Tab)commitLibraryField();
+    else if(event.sym==XKB_KEY_Return && (event.modifiers&KeyMod::Shift) && libraryEdit=="notes" && libraryDisplay) {
+      if(replaceInput){libraryDraft.clear();replaceInput=false;}
+      if(libraryDraft.size()<4096)libraryDraft+='\n';
+    }else if(event.sym==XKB_KEY_Return || event.sym==XKB_KEY_Tab)commitLibraryField();
     else if(event.sym==XKB_KEY_BackSpace){if(replaceInput)libraryDraft.clear();else if(!libraryDraft.empty()){auto n=libraryDraft.size()-1;while(n && (static_cast<unsigned char>(libraryDraft[n])&0xc0)==0x80)--n;libraryDraft.erase(n);}replaceInput=false;}
     else if(event.utf32>=32 && event.utf32!=127 && !(event.modifiers&(KeyMod::Ctrl|KeyMod::Alt|KeyMod::Super))) {
       if(replaceInput){libraryDraft.clear();replaceInput=false;}char encoded[5]{};const int n=xkb_keysym_to_utf8(event.sym,encoded,sizeof(encoded));if(n>1 && libraryDraft.size()<4096)libraryDraft.append(encoded,n-1);
     }
     invalidate();
   }
+  static std::string displayFileSize(std::uint64_t bytes) {
+    const std::array units{"B","KB","MB","GB","TB","PB","EB"};
+    double size=bytes;
+    std::size_t unit=0;
+    while(size>=1000 && unit+1<units.size()){size/=1000;++unit;}
+    const bool decimal=unit>0 && size<10;
+    const int scale=decimal?10:1;
+    std::ostringstream formatted;
+    formatted<<std::fixed<<std::setprecision(decimal?1:0)
+             <<std::floor(size*scale)/scale<<" "<<units[unit];
+    return formatted.str();
+  }
   void renderLibraryTools(float left,float area,float h) {
     const float half=(area-12)/2;
-    auto input=[&](float x,float y,float width,const std::string& field,const std::string& label){
-      text(*root,x,y,label,12,muted,width);button(x,y+22,width,(libraryEdit==field?libraryDraft+"│":libraryField(field)),[this,field]{commitLibraryField();if(!libraryEdit.empty())return;libraryEdit=field;libraryDraft=libraryField(field);replaceInput=true;invalidate();},libraryEdit==field);
+    auto input=[&](float x,float y,float width,const std::string& field,const std::string& label,int lines=1){
+      const bool editing=libraryEdit==field;
+      const auto value=editing?libraryDraft+"│":libraryField(field);
+      auto edit=[this,field]{
+        if(libraryEdit==field)return;
+        commitLibraryField();
+        if(!libraryEdit.empty())return;
+        libraryEdit=field;libraryDraft=libraryField(field);replaceInput=true;invalidate();
+      };
+      text(*root,x,y,label,12,muted,width);
+      if(lines==1)button(x,y+22,width,value,std::move(edit),editing);
+      else {
+        button(x,y+22,width,"",std::move(edit),editing,66);
+        paragraph(x+12,y+29,value.empty()?(field=="notes"?"Add notes…":"Add tags…"):value,width-24,13,lines);
+      }
     };
     if(libraryItem){
       const auto& item=*libraryItem;
       const auto& m=item.metadata;
       const bool local=fs::is_regular_file(item.path);
-      beginScroll(128,h-100,local?586:350);
+      const bool display=libraryDisplay.has_value();
+      beginScroll(128,h-100,local?(display?606:586):350);
       const float previewWidth=std::min(224.F,area*.4F);
       if(local)thumbnail(item.path,left,140,previewWidth,128,8,256,true);
       const float info=local?left+previewWidth+16:left;
-      const float infoWidth=area+left-info;
-      paragraph(info,140,item.name,infoWidth,19,3);
+      const float infoWidth=area+left-info-(display?52:0);
+      paragraph(info,140,item.name,infoWidth,display?24:19,2);
+      if(display)displayFavouriteButton(left+area-40,140,*libraryDisplay);
+      std::string facts;
       if(m.value("width",0)>0 && m.value("height",0)>0)
-        text(*root,info,220,std::to_string(m.value("width",0))+" × "+std::to_string(m.value("height",0))+
-             " · "+std::to_string(m.value("bytes",0ULL)/1024)+" KiB",12,muted,infoWidth);
+        facts=std::to_string(m.value("width",0))+" × "+std::to_string(m.value("height",0));
+      if(m.contains("bytes")){
+        if(!facts.empty())facts+=" · ";
+        facts+=displayFileSize(m.at("bytes").get<std::uint64_t>());
+      }
+      if(!facts.empty())text(*root,info,220,facts,display?16:12,muted,infoWidth);
       if(!item.artist.empty())text(*root,info,242,item.artist,12,muted,infoWidth);
       text(*root,left,286,local?item.path:item.source,12,muted,area);
       if(local){
-        for(int i=0;i<2;++i) {
-          const std::string field=i?"hidden":"favorite";
-          button(left+i*(half+12),320,half,i?(m.value(field,false)?"Show in library":"Hide from library"):
-            (m.value(field,false)?"Remove favourite":"Add to favourites"),[this,field]{
-              try{
-                libraryItem->metadata.update(editLibraryAnnotation(libraryItem->path,{{field,!libraryItem->metadata.value(field,false)}}));
-                if(!remote)rescan();
-              }catch(const std::exception& e){status=e.what();}invalidate();
-            },m.value(field,false));
+        auto toggleAnnotation=[this](const std::string& field){
+          try{
+            libraryItem->metadata.update(editLibraryAnnotation(libraryAnnotationPath,
+                {{field,!libraryItem->metadata.value(field,false)}}));
+            if(!remote)rescan();
+          }catch(const std::exception& e){status=e.what();}
+          invalidate();
+        };
+        button(display?left:left+half+12,320,half,m.value("hidden",false)?"Show in library":"Hide from library",
+               [toggleAnnotation]{toggleAnnotation("hidden");},m.value("hidden",false));
+        if(display){
+          const auto row=*libraryDisplay;
+          if(item.metadata.value("provider","")=="Wallhaven")
+            button(left+half+12,320,half,"Wallhaven details",[this,row]{
+              if(busy)return;
+              commitLibraryField();
+              if(!libraryEdit.empty())return;
+              libraryTools=false;
+              openWallhavenDetails(row.item,true,row.bucket);
+            });
+        }else{
+          const bool favorite=m.value("favorite",false);
+          secondaryButton(left,320,half,favorite?"Remove favourite":"Add to favourites",
+                          [toggleAnnotation]{toggleAnnotation("favorite");},38,favorite);
         }
-        input(left,378,area,"item_tags","Tags, separated by commas");
-        input(left,454,area,"notes","Notes");
+        input(left,378,area,"item_tags","Tags, separated by commas",display?3:1);
+        input(left,display?478:454,area,"notes",display?"Notes · Shift+Enter for a new line":"Notes",display?3:1);
       }
       endScroll();text(*root,left,h-78,status,12,muted,area);
       if(!libraryEdit.empty())primaryButton(left,h-50,120,"Save field",[this]{commitLibraryField();});
@@ -132,7 +190,7 @@
     choice(left,140,"type",{"all","image","video"},{"All media","Images","Videos"});
     choice(left+half+12,140,"orientation",{"all","landscape","portrait","square","ultrawide"},{"All shapes","Landscape","Portrait","Square","Ultrawide"});
     choice(left,188,"sort",{"manual","name","name-desc","newest","oldest","largest","smallest"},{"Bucket order","Name A–Z","Name Z–A","Newest","Oldest","Largest file","Smallest file"});
-    button(left+half+12,188,half,libraryFilters.value("favorites",false)?"Favourites only ✓":"Favourites only",[this]{libraryFilters["favorites"]=!libraryFilters.value("favorites",false);saveLibraryFilters();},libraryFilters.value("favorites",false));
+    secondaryButton(left+half+12,188,half,libraryFilters.value("favorites",false)?"Favourites only ✓":"Favourites only",[this]{libraryFilters["favorites"]=!libraryFilters.value("favorites",false);saveLibraryFilters();},38,libraryFilters.value("favorites",false));
     button(left,236,half,libraryFilters.value("show_hidden",false)?"Show hidden ✓":"Show hidden",[this]{libraryFilters["show_hidden"]=!libraryFilters.value("show_hidden",false);saveLibraryFilters();});
     button(left+half+12,236,half,libraryFilters.value("tags_any",false)?"Match any tag":"Match all tags",[this]{libraryFilters["tags_any"]=!libraryFilters.value("tags_any",false);saveLibraryFilters();});
     input(left,292,area,"tags","Tags, separated by commas");
@@ -140,11 +198,12 @@
     input(left,432,half,"min_width","Minimum width");input(left+half+12,432,half,"min_height","Minimum height");
     input(left,502,half,"max_width","Maximum width");input(left+half+12,502,half,"max_height","Maximum height");
     input(left,572,half,"colour","Average colour (#RRGGBB)");
-    button(left+half+12,594,half,"Save as bucket filter",[this]{
+    primaryButton(left+half+12,594,half,"Save as bucket filter",[this]{
       auto f=libraryFilters;if(!query.empty())f["q"]=query;
       try{bucketConfig=changeBuckets({{"action","filter"},{"bucket",bucketConfig.at("active_bucket")},{"filter",f}});status="Bucket filter saved; schedules use it too.";}catch(const std::exception& e){status=e.what();}invalidate();
     });
     endScroll();text(*root,left,h-78,status,12,muted,area);
     text(*root,left,h-52,"Filters apply as you edit them.",12,muted,area-132);
-    button(left+area-120,h-58,120,libraryEdit.empty()?"Done":"Save field",[this]{if(libraryEdit.empty())libraryTools=false;else commitLibraryField();invalidate();},true);
+    if(libraryEdit.empty())secondaryButton(left+area-120,h-58,120,"Done",[this]{goBack();});
+    else primaryButton(left+area-120,h-58,120,"Save field",[this]{commitLibraryField();});
   }

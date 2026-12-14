@@ -821,7 +821,7 @@ void renderThemeEditor(float left, float area, float /*w*/, float h) {
       editingRole.clear();
       invalidate();
     });
-    button(left + area - 92, 582, 92, "Save named", [this] {
+    primaryButton(left + area - 92, 582, 92, "Save named", [this] {
       try {
         if (palette.empty())
           throw std::runtime_error("Load or generate a theme first");

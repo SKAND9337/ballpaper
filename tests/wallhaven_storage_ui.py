@@ -66,7 +66,7 @@ try:
             pointer.stdin.write(command+'\n');pointer.stdin.flush();assert pointer.stdout.readline().strip()=='ok'
         time.sleep(.25)
     click(75,160);click(435,99);time.sleep(.4);shot('cached-wallpaper-controls')
-    click(950,345)
+    click(850,332)
     kept=folder/paths[0].name
     wait_for(lambda:kept.exists(),'Favourite did not save directly into the bucket folder')
     wait_for(lambda:read_data(prefs/'library.toml')['items'][str(kept)]['favorite'],'Favourite was not recorded on the kept copy')
@@ -78,18 +78,31 @@ try:
     click(500,556)
     wait_for(lambda:read_data(prefs/'buckets.toml')['buckets']['nature'].get('download_directory')==str(chosen),'Bucket download folder did not save')
     ctl('apply',paths[1]);wait_for(lambda:current()==str(paths[1]),'Second wallpaper not applied')
-    click(75,160);click(435,99);time.sleep(.4);click(400,345)
+    click(75,160);click(435,99);time.sleep(.4);click(400,332)
     wait_for(lambda:(chosen/paths[1].name).exists(),'Download ignored the explicit bucket folder')
     assert not (folder/paths[1].name).exists() and all(p.exists() for p in paths)
     shot('download-kept')
     ctl('apply',kept);wait_for(lambda:current()==str(kept),'Kept wallpaper not applied')
-    click(75,160);click(390,285);click(1000,322) # Details, then Edit local tags & notes.
-    click(300,412);keys('Forest, River','-k','Return')
-    click(300,490);keys('Kept offline')
-    click(1110,40) # Back saves the note and returns to the Wallhaven details.
+    click(75,160);click(390,285) # Additional Settings for the kept image.
     def annotation():return read_data(prefs/'library.toml')['items'][str(kept)]
-    wait_for(lambda:annotation().get('notes')=='Kept offline','Back did not save the note for the kept Wallhaven file')
+    click(1230,160);wait_for(lambda:annotation().get('favorite') is False,'Details heart did not remove the favourite')
+    click(1230,160);wait_for(lambda:annotation().get('favorite') is True,'Details heart did not restore the favourite')
+    click(300,412);keys('Forest, River','-k','Return')
+    click(300,523);keys('Kept offline','-M','shift','-k','Return','-m','shift','Second line')
+    click(1110,40) # Back saves the note and returns to Current Displays.
+    wait_for(lambda:annotation().get('notes')=='Kept offline\nSecond line','Back did not save the note for the kept Wallhaven file')
     assert annotation()['tags']==['forest','river'] and annotation()['favorite']
+    click(390,285);click(300,523)
+    clipboard='Pasted first line\nPasted second line'
+    selection=sp.Popen(['wl-copy','--foreground'],stdin=sp.PIPE,text=True,env=env,start_new_session=True)
+    processes.append(selection)
+    with selection.stdin as pipe:pipe.write(clipboard)
+    wait_for(lambda:sp.run(['wl-paste','--no-newline','--type','text'],env=env,
+                          capture_output=True,text=True).stdout==clipboard,
+             'Clipboard owner did not publish the multiline note')
+    keys('-M','ctrl','v','-m','ctrl');time.sleep(.3)
+    click(1110,40)
+    wait_for(lambda:annotation().get('notes')==clipboard,'Pasting notes collapsed the line break')
     shot('kept-wallpaper-annotations')
     assert app.poll() is None
     print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS),checks=['offline cache rotation','no automatic library downloads','favourite keeps copy in bucket folder','global and bucket folder choosers','explicit download destination','saved Wallhaven tags and notes'])),flush=True)

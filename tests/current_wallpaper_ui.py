@@ -58,10 +58,10 @@ try:
     click(75,160);time.sleep(.6);shot('current-wallpapers')
     # A rotation after opening the view must not retarget the action being reviewed.
     ctl('apply',paths[2],'--output','HEADLESS-1');wait_for(lambda:assignments()['HEADLESS-1']==str(paths[2]),'Replacement did not apply')
-    click(1080,285);wait_for(lambda:favorite(folders[0]/paths[0].name),'Current view saved into the wrong bucket or retargeted after rotation')
+    click(1218,285);wait_for(lambda:favorite(folders[0]/paths[0].name),'Current view saved into the wrong bucket or retargeted after rotation')
     assert not (folders[0]/paths[2].name).exists() and not list(folders[2].iterdir())
     click(1190,100);time.sleep(.5);shot('current-refreshed')
-    click(700,285);wait_for(lambda:(folders[0]/paths[2].name).exists(),'Current Download did not keep the refreshed image')
+    click(800,285);wait_for(lambda:(folders[0]/paths[2].name).exists(),'Current Download did not keep the refreshed image')
     click(350,285);time.sleep(.5);shot('current-details')
     click(1110,40);time.sleep(.5)
     sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
@@ -77,6 +77,35 @@ try:
     click(450,350,'right-click');click(450,600);assert assignments()==before
     click(450,600)
     wait_for(lambda:all(path==str(paths[1]) for path in assignments().values()),'Clicking the wallpaper did not apply it')
+    click(75,160);click(435,99);time.sleep(.5)
+    click(1104,332)
+    wait_for(lambda:any(row['name']=='HEADLESS-1' and row['locked'] for row in ctl('status')['outputs']),
+             'Display Controls lock glyph did not lock the selected display')
+    click(1008,332)
+    wait_for(lambda:assignments()=={'HEADLESS-1':str(paths[2]),'HEADLESS-2':str(paths[1])},
+             'Previous glyph did not change just the selected display')
+    click(1056,332)
+    wait_for(lambda:all(path==str(paths[1]) for path in assignments().values()),
+             'Next glyph did not return to the later wallpaper')
+    shot('display-controls')
+    click(580,99)
+    policy_path=prefs/'playback.toml'
+    def policy():return read_data(policy_path)
+    click(1205,166);wait_for(lambda:policy()['deduplicate_audio'] is False,'Video audio Off button failed')
+    click(1145,219);wait_for(lambda:policy()['pause_on_battery'],'Video pause On button failed')
+    click(1145,270);wait_for(lambda:policy()['mute_on_battery'],'Video mute On button failed')
+    click(1205,367);keys('63','-k','Return')
+    wait_for(lambda:policy()['pause_below_percent']==63,'Typing a battery threshold did not save')
+    click(1205,367);keys('101','-k','Return')
+    assert policy()['pause_below_percent']==63,'Out-of-range threshold was accepted'
+    keys('-k','Escape')
+    point('move 500 368 1280 900');point('down')
+    point('move 925 368 1280 900')
+    assert policy()['pause_below_percent']==63,'Dragging saved the policy before release'
+    point('up')
+    wait_for(lambda:policy()['pause_below_percent']==75,'Slider release did not save its value')
+    shot('video-wallpaper')
+    click(1110,40);shot('current-displays-return')
     assert app.poll() is None
     print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS),checks=['multi-display CLI selection','original assignment bucket','current image snapshots','compact current view','context target held across hover','dismiss without apply'])),flush=True)
 except Exception:

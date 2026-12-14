@@ -17,7 +17,7 @@ skwd-deck, skwd-lens and skwd-paper engines; those engines are not bundled here.
 | Library filters | Media type, shape, folder, resolution, file size, duration, average colour, tags, favourites and text; native controls for the common filters, all filters through TOML/CLI |
 | Metadata | Lazy ffprobe dimensions/duration and ffmpeg average colour; disk cache invalidated by source size and modification time |
 | Smart/manual buckets | Saved filters, source-less smart buckets, explicit file order, per-display bucket assignment; background scans keep the daemon responsive |
-| History and display locks | Persisted 64-entry history per display, previous/forward, missing-file skipping and rotation locks under **Displays → Display controls** |
+| History and display locks | Persisted 64-entry history per display, previous/forward, missing-file skipping and rotation locks under **Displays → Display Controls** |
 | Conditional schedules | First matching rule per display; nested All/Any/Not; time, date, weekdays, year, sunrise/sunset, weather, power, battery and connected-display predicates; native rule editor and TOML/CLI |
 | Location and weather | Explicit coordinates in the rule page or CLI; Open-Meteo weather cache refreshed while weather rules exist; no inferred location |
 | Bing Daily | Eight recent images by market, thumbnails, UHD download and attribution under **Library → Bing Daily** |
@@ -40,7 +40,7 @@ in place. Video now uses Ballpaper's own background surfaces and shared GLES ren
 1. Open **Library** and choose **Local**, **Wallhaven**, **Bing Daily** or **YouTube**.
    Use **Details** to favourite or tag a wallpaper. Use **Filters** to narrow the
    local gallery by shape or resolution, show hidden wallpapers, or save a bucket filter.
-2. Open **Displays → Display controls**. Assign different buckets, lock one
+2. Open **Displays → Display Controls**. Assign different buckets, lock one
    display, manually apply another wallpaper, then navigate its history. Locks
    block new automatic changes. A change already loading can finish.
 3. Open **Automation → Conditional rules**, create a rule and edit its condition tree. Rules

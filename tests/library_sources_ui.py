@@ -69,6 +69,13 @@ else:
     source(2);time.sleep(.5);shot('bing-source')
     source(1);time.sleep(.5);shot('wallhaven-source')
     source(0);time.sleep(.5);shot('returned-local')
+    click(75,160);click(435,99);time.sleep(.5)
+    for command in ('move 410 332 1280 800','down','move 740 332 1280 800','up'):
+        pointer.stdin.write(command+'\n');pointer.stdin.flush()
+        assert pointer.stdout.readline().strip()=='ok'
+        time.sleep(.12)
+    wait_for(lambda:ctl('status')['outputs'][0]['current']['volume']==75,
+             'Dragging display volume did not apply its final value')
     assert app.poll() is None
     print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS))),flush=True)
 finally:
