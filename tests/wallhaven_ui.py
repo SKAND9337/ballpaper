@@ -2,7 +2,7 @@
 """Offline desktop checks for consistent Wallhaven forms, saved searches and bucket linking."""
 from settings_io import read_data, write_data
 import json, os, subprocess as sp, time, tomllib, sys
-from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, png, start, stop, wait_for, processes, logs
+from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, png, start, start_keyboard, stop, wait_for, processes, logs
 
 env=dict(os.environ,XDG_RUNTIME_DIR=str(RUNTIME),XDG_CONFIG_HOME=str(ARTIFACTS/'config'),
          XDG_STATE_HOME=str(ARTIFACTS/'state'),XDG_CACHE_HOME=str(ARTIFACTS/'cache'),
@@ -24,6 +24,7 @@ try:
     start(['sway','-c',str(conf)],env,'sway')
     env['WAYLAND_DISPLAY']=wait_for(lambda:next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()),None),'No compositor')
     env['SWAYSOCK']=str(next(RUNTIME.glob('sway-ipc.*.sock')))
+    start_keyboard(env)
     app=start([str(BIN/'ballpaper'),'--directory',str(LIBRARY)],env,'app');time.sleep(1)
     pointer=sp.Popen([str(BIN/'pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True)
     processes.append(pointer);assert pointer.stdout.readline().strip()=='ready'
@@ -38,7 +39,7 @@ try:
         click(400,476)
         wait_for(lambda:len(list((ARTIFACTS/'cache/ballpaper/wallhaven').glob('*.jpg')))>=5,'Public collection thumbnails did not load',timeout=35)
         time.sleep(1);shot('collection-gallery')
-        click(1100,100);time.sleep(4);shot('wallpaper-details')
+        click(254,856);time.sleep(4);shot('wallpaper-details')
         assert app.poll() is None
         print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS),checks=['public collection listing','collection contents','details'])),flush=True)
         raise SystemExit(0)

@@ -904,10 +904,10 @@ void renderThemeEditor(float left, float area, float /*w*/, float h) {
     endScroll();
   }
   text(*root, left, h - 96, status, 12, muted, area);
-  button(left, h - 60, (area - 8) / 2, paletteDraft ? "Save changes" : "Save theme",
+  primaryButton(left, h - 60, (area - 8) / 2, paletteDraft ? "Save changes" : "Save theme",
          [this] { saveColors(false); });
   button(
-      left + (area + 8) / 2, h - 60, (area - 8) / 2, "Automatic colours",
+      left + (area + 8) / 2, h - 60, (area - 8) / 2, "Theme updates",
       [this] {
         themeTargetsPage = true;
         editingRole.clear();

@@ -3,20 +3,29 @@
   std::optional<Item> libraryItem;
   std::string libraryEdit,libraryDraft;
   void openLibraryTools(std::optional<Item> item={}) {
-    libraryItem=item?item:filtered.empty()?std::optional<Item>{}:items[filtered[selected]];
-    libraryTools=true;editingSearch=editingPath=false;libraryEdit.clear();pageScroll=0;invalidate();
-    if(libraryItem) {
+    libraryItem=std::move(item);
+    status.clear();
+    libraryTools=true;editingSearch=editingPath=libraryReveal=false;libraryEdit.clear();pageScroll=0;invalidate();
+    if(libraryItem && fs::is_regular_file(libraryItem->path)) {
       const auto path=libraryItem->path;
+      try{libraryItem->metadata.update(libraryAnnotation(loadLibraryAnnotations(),path));}
+      catch(const std::exception& e){status=e.what();}
       launch([this,path]{
         Json facts;std::string error;
         try{facts=mediaFacts(path,false,&alive);}catch(const std::exception& e){error=e.what();}
         if(!alive)return;
-        DeferredCall::callLater([this,path,facts,error]{if(!alive || !libraryItem || libraryItem->path!=path)return;if(facts.is_object())libraryItem->metadata.update(facts);if(!error.empty())status=error;invalidate();});
+        DeferredCall::callLater([this,path,facts,error]{if(!alive || !libraryTools || !libraryItem || libraryItem->path!=path)return;if(facts.is_object())libraryItem->metadata.update(facts);if(!error.empty())status=error;invalidate();});
       });
     }
   }
+  void writeLibraryFilters(const Json& filters) {
+    validateLibraryFilter(filters);
+    writeSettings(settingsPath("library-view.toml"),filters);
+    libraryFilters=filters;
+    rescan();
+  }
   void saveLibraryFilters() {
-    try{validateLibraryFilter(libraryFilters);writeSettings(settingsPath("library-view.toml"),libraryFilters);rescan();}
+    try{writeLibraryFilters(libraryFilters);}
     catch(const std::exception& e){status=e.what();}invalidate();
   }
   void annotateSelected(const std::string& field) {
@@ -51,17 +60,17 @@
       }
       if(field=="item_tags" || field=="notes") {
         if(libraryItem)libraryItem->metadata.update(editLibraryAnnotation(libraryItem->path,{{field=="item_tags"?"tags":"notes",value}}));
-        rescan();
+        if(!remote)rescan();
       }else {
         auto next=libraryFilters;if(libraryDraft.empty())next.erase(field);else next[field]=value;
-        validateLibraryFilter(next);libraryFilters=next;saveLibraryFilters();
+        writeLibraryFilters(next);
       }
       libraryEdit.clear();libraryDraft.clear();status="Saved.";
     }catch(const std::exception& e){status=e.what();}invalidate();
   }
   void libraryKeyboard(const KeyboardEvent& event) {
     if(libraryEdit.empty()) {
-      if(event.sym==XKB_KEY_Escape){libraryTools=false;invalidate();}
+      if(event.sym==XKB_KEY_Escape)goBack();
       else if(event.sym==XKB_KEY_Page_Down || event.sym==XKB_KEY_Down)scrollBy(180);
       else if(event.sym==XKB_KEY_Page_Up || event.sym==XKB_KEY_Up)scrollBy(-180);
       return;
@@ -77,11 +86,45 @@
     invalidate();
   }
   void renderLibraryTools(float left,float area,float h) {
-    button(left,80,130,"Back to library",[this]{commitLibraryField();if(libraryEdit.empty())libraryTools=false;invalidate();});
-    button(left+140,80,110,"Reset filters",[this]{libraryEdit.clear();libraryFilters=Json::object();saveLibraryFilters();});
-    button(left+260,80,area-260,"Displays / history",[this]{openAutomation("displays");});
-    beginScroll(128,h-100,1100);
     const float half=(area-12)/2;
+    auto input=[&](float x,float y,float width,const std::string& field,const std::string& label){
+      text(*root,x,y,label,12,muted,width);button(x,y+22,width,(libraryEdit==field?libraryDraft+"│":libraryField(field)),[this,field]{commitLibraryField();if(!libraryEdit.empty())return;libraryEdit=field;libraryDraft=libraryField(field);replaceInput=true;invalidate();},libraryEdit==field);
+    };
+    if(libraryItem){
+      const auto& item=*libraryItem;
+      const auto& m=item.metadata;
+      const bool local=fs::is_regular_file(item.path);
+      beginScroll(128,h-100,local?586:350);
+      const float previewWidth=std::min(224.F,area*.4F);
+      if(local)thumbnail(item.path,left,140,previewWidth,128,8,256,true);
+      const float info=local?left+previewWidth+16:left;
+      const float infoWidth=area+left-info;
+      paragraph(info,140,item.name,infoWidth,19,3);
+      if(m.value("width",0)>0 && m.value("height",0)>0)
+        text(*root,info,220,std::to_string(m.value("width",0))+" × "+std::to_string(m.value("height",0))+
+             " · "+std::to_string(m.value("bytes",0ULL)/1024)+" KiB",12,muted,infoWidth);
+      if(!item.artist.empty())text(*root,info,242,item.artist,12,muted,infoWidth);
+      text(*root,left,286,local?item.path:item.source,12,muted,area);
+      if(local){
+        for(int i=0;i<2;++i) {
+          const std::string field=i?"hidden":"favorite";
+          button(left+i*(half+12),320,half,i?(m.value(field,false)?"Show in library":"Hide from library"):
+            (m.value(field,false)?"Remove favourite":"Add to favourites"),[this,field]{
+              try{
+                libraryItem->metadata.update(editLibraryAnnotation(libraryItem->path,{{field,!libraryItem->metadata.value(field,false)}}));
+                if(!remote)rescan();
+              }catch(const std::exception& e){status=e.what();}invalidate();
+            },m.value(field,false));
+        }
+        input(left,378,area,"item_tags","Tags, separated by commas");
+        input(left,454,area,"notes","Notes");
+      }
+      endScroll();text(*root,left,h-78,status,12,muted,area);
+      if(!libraryEdit.empty())primaryButton(left,h-50,120,"Save field",[this]{commitLibraryField();});
+      return;
+    }
+    button(left,80,128,"Reset filters",[this]{libraryEdit.clear();libraryFilters=Json::object();saveLibraryFilters();});
+    beginScroll(128,h-100,654);
     auto choice=[&](float x,float y,const std::string& field,const std::vector<std::string>& values,const std::vector<std::string>& labels){
       const auto at=std::ranges::find(values,libraryFilters.value(field,values.front()));
       dropdownButton(x,y,half,labels,at==values.end()?0:at-values.begin(),[this,field,values](int i){libraryFilters[field]=values[i];saveLibraryFilters();});
@@ -92,30 +135,16 @@
     button(left+half+12,188,half,libraryFilters.value("favorites",false)?"Favourites only ✓":"Favourites only",[this]{libraryFilters["favorites"]=!libraryFilters.value("favorites",false);saveLibraryFilters();},libraryFilters.value("favorites",false));
     button(left,236,half,libraryFilters.value("show_hidden",false)?"Show hidden ✓":"Show hidden",[this]{libraryFilters["show_hidden"]=!libraryFilters.value("show_hidden",false);saveLibraryFilters();});
     button(left+half+12,236,half,libraryFilters.value("tags_any",false)?"Match any tag":"Match all tags",[this]{libraryFilters["tags_any"]=!libraryFilters.value("tags_any",false);saveLibraryFilters();});
-    auto input=[&](float x,float y,float width,const std::string& field,const std::string& label){
-      text(*root,x,y,label,12,muted,width);button(x,y+22,width,(libraryEdit==field?libraryDraft+"│":libraryField(field)),[this,field]{commitLibraryField();if(!libraryEdit.empty())return;libraryEdit=field;libraryDraft=libraryField(field);replaceInput=true;invalidate();},libraryEdit==field);
-    };
     input(left,292,area,"tags","Tags, separated by commas");
     input(left,362,area,"folder","Within folder (including subfolders)");
     input(left,432,half,"min_width","Minimum width");input(left+half+12,432,half,"min_height","Minimum height");
     input(left,502,half,"max_width","Maximum width");input(left+half+12,502,half,"max_height","Maximum height");
     input(left,572,half,"colour","Average colour (#RRGGBB)");
-    button(left+half+12,594,half,"Use for this bucket",[this]{
+    button(left+half+12,594,half,"Save as bucket filter",[this]{
       auto f=libraryFilters;if(!query.empty())f["q"]=query;
       try{bucketConfig=changeBuckets({{"action","filter"},{"bucket",bucketConfig.at("active_bucket")},{"filter",f}});status="Bucket filter saved; schedules use it too.";}catch(const std::exception& e){status=e.what();}invalidate();
     });
-    if(libraryItem) {
-      text(*root,left,660,libraryItem->name,18,ink,area);
-      const auto& m=libraryItem->metadata;
-      text(*root,left,692,std::to_string(m.value("width",0))+" × "+std::to_string(m.value("height",0))+" · "+std::to_string(m.value("bytes",0ULL)/1024)+" KiB",12,muted,area);
-      text(*root,left,718,libraryItem->path,11,muted,area);
-      for(int i=0;i<2;++i) {
-        const std::string field=i?"hidden":"favorite";
-        button(left+i*(half+12),750,half,(i?"Hidden":"Favourite")+std::string(m.value(field,false)?" ✓":""),[this,field]{if(field=="favorite" && isCachedWallhaven(libraryItem->path)){keepWallhaven(*libraryItem,true);return;}try{libraryItem->metadata.update(editLibraryAnnotation(libraryItem->path,{{field,!libraryItem->metadata.value(field,false)}}));rescan();}catch(const std::exception& e){status=e.what();}invalidate();},m.value(field,false));
-      }
-      input(left,808,area,"item_tags","Wallpaper tags");input(left,884,area,"notes","Wallpaper notes");
-      text(*root,left,966,"F toggles favourite. H hides the selected wallpaper. Files stay on disk.",12,muted,area);
-    }
     endScroll();text(*root,left,h-78,status,12,muted,area);
-    button(left,h-50,120,libraryEdit.empty()?"Done":"Save field",[this]{if(libraryEdit.empty())libraryTools=false;else commitLibraryField();invalidate();});
+    text(*root,left,h-52,"Filters apply as you edit them.",12,muted,area-132);
+    button(left+area-120,h-58,120,libraryEdit.empty()?"Done":"Save field",[this]{if(libraryEdit.empty())libraryTools=false;else commitLibraryField();invalidate();},true);
   }

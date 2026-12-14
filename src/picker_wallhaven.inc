@@ -22,15 +22,16 @@
     });
   }
   void openWallhaven(const std::string& page) {
+    if(!remote)localQuery=query;
     currentWallpapersPage=false;
     onlineProvider="Wallhaven";
     if(selectionMode)toggleSelection();
     cancelLibrarySearch();remote=true;bucketsPage=layerSettings=colors=about=false;
-    libraryReveal=viewMenu=editingPath=editingSearch=false;whEdit.clear();whDraft.clear();
-    whPage=page;pageScroll=0;dropdown.reset();
+    libraryReveal=editingPath=editingSearch=false;whEdit.clear();whDraft.clear();
+    whPage=page;pageScroll=0;closeDropdown();
     if(page=="search")query=whFilters.value("q","");
     if(page=="account")whUsername=whSettings.value("username","");
-    status=page=="account"?"Public browsing works without an account.":page=="collections"?"Browse public collections or connect your own account.":page=="search"?"Choose filters, then Search. Save searches to reuse or link to buckets.":"Choose wallpapers, collections or saved searches.";
+    status.clear();
     invalidate();
   }
   std::string wallhavenField(const std::string& field) const {
@@ -155,6 +156,7 @@
     });
   }
   int whDetailsReturn=0;
+  std::string whResultsFrom="discover";
   std::string whDetailBucket;
   void openWallhavenDetails(Item item,bool fromCurrent=false,const std::string& bucket={}) {
     if(busy)return;
@@ -167,8 +169,12 @@
       return std::string("Explore the tags, uploader and related wallpapers.");
     });
   }
-  void openWallhavenDetails() {
-    if(!filtered.empty())openWallhavenDetails(items[filtered[selected]]);
+  void backFromWallhavenDetails(){
+    if(whDetailsReturn==2){
+      localLibrary();
+      openCurrentWallpapers();
+    }else if(whDetailsReturn==1)localLibrary();
+    else openWallhaven("results");
   }
   void wallhavenDiscover(const std::string& sorting,const std::string& q="") {
     whCollection=Json::object();whFilters["sorting"]=sorting;query=q;whFilters["q"]=q;searchRemote();
@@ -178,17 +184,17 @@
     work([this,url]{const auto result=runTool({"xdg-open",url},std::chrono::seconds(10),&alive);if(result.code)throw std::runtime_error("Could not open the browser.");return std::string("Opened in your browser.");});
   }
   void renderWallhaven(float left,float area,float h) {
-    const std::array<std::string,6> pages{"discover","search","collections","saved","account","downloads"},labels{"Discover","Search","Collections","Saved","Account","Downloads"};
+    const std::array<std::string,6> pages{"discover","search","collections","saved","account","downloads"},labels{"Browse","Search filters","Collections","Saved searches","Account","Download folder"};
     const float tab=(area-24)/3;
-    for(int i=0;i<6;++i)button(left+(i%3)*(tab+8),80+(i/3)*46,tab,labels[i],[this,page=pages[i]]{openWallhaven(page);},whPage==pages[i]);
+    if(whPage!="details")
+      for(int i=0;i<6;++i)button(left+(i%3)*(tab+8),80+(i/3)*46,tab,labels[i],[this,page=pages[i]]{if(whPage!=page)openWallhaven(page);},whPage==pages[i]);
     const float half=(area-8)/2;
     if(whPage=="discover") {
-      beginScroll(182,h-68,650);
-      text(*root,left,194,"Find your next wallpaper",20,ink,area);
-      const std::array<std::string,4> modes{"date_added","toplist","random","favorites"},names{"Latest wallpapers","Toplist","Random discovery","Most favourited"};
+      beginScroll(182,h-68,414);
+      text(*root,left,194,"Browse Wallhaven",20,ink,area);
+      const std::array<std::string,4> modes{"date_added","toplist","random","favorites"},names{"Latest wallpapers","Trending","Random wallpapers","Most favourited"};
       for(int i=0;i<4;++i)iconButton(left+(i%2)*(half+8),240+(i/2)*54,half,"photo",names[i],[this,mode=modes[i]]{wallhavenDiscover(mode);});
       button(left,362,area,"Match my display…",[this]{const auto [width,height]=editorDisplay();whFilters.erase("resolutions");whFilters["atleast"]=std::to_string(static_cast<int>(width))+"x"+std::to_string(static_cast<int>(height));whCollection=Json::object();openWallhaven("search");});
-      paragraph(left,420,"Browse collections, save searches and link them to buckets. Scheduled wallpapers keep working with your downloaded collection when offline.",area,14,4);
       endScroll();
     } else if(whPage=="search") {
       beginScroll(182,h-68,930);
@@ -209,7 +215,7 @@
       button(left,604,half,busy?"Searching…":"Search",[this]{commitWallhavenField();whCollection=Json::object();searchRemote();},true);
       button(left+half+8,604,half,"Reset filters",[this]{whFilters=defaultWallhavenSearch();query.clear();whEdit.clear();invalidate();});
       wallhavenInput(left,668,area,"name","Saved search name");
-      button(left,746,half,"Save search",[this]{saveWallhavenSearch();});
+      primaryButton(left,746,half,"Save search",[this]{saveWallhavenSearch();});
       button(left+half+8,746,half,(whReturnSchedule?"Use in schedule":!whReplacingSource.empty()?"Save source changes":"Link to bucket…"),[this]{whCollection=Json::object();chooseWallhavenBucket(currentWallhavenSource());});
       renderWallhavenLimit(left,area,804);
       endScroll();
@@ -290,8 +296,9 @@
     text(*root,left,232,whDetails.value("resolution","")+" · "+whDetails.value("category","")+" · "+whDetails.value("purity",""),13,muted,area-160);
     text(*root,left,260,std::to_string(whDetails.value("favorites",0))+" favourites · "+std::to_string(whDetails.value("views",0))+" views · "+std::to_string(whDetails.value("file_size",0)/1024)+" KiB",12,muted,area-160);
     const float half=(area-8)/2;
-    button(left,304,half,whDetailsReturn==2?"← Current wallpapers":"← Back to library",[this]{if(whDetailsReturn==2)openCurrentWallpapers();else if(whDetailsReturn==1)localLibrary();else openWallhaven("results");});
-    button(left+half+8,304,half,"Add to bucket…",[this]{chooseWallhavenBucket(Json::object(),whDetailItem);});
+    const bool saved=fs::is_regular_file(whDetailItem->path) && !isCachedWallhaven(whDetailItem->path);
+    button(left,304,saved?half:area,"Add to bucket…",[this]{chooseWallhavenBucket(Json::object(),whDetailItem);});
+    if(saved)button(left+half+8,304,half,"Edit local tags & notes",[this]{openLibraryTools(*whDetailItem);});
     button(left,354,half,"Download",[this]{keepWallhaven(*whDetailItem,false,whDetailBucket);});
     button(left+half+8,354,half,"Favourite & keep",[this]{keepWallhaven(*whDetailItem,true,whDetailBucket);});
     button(left,404,half,"More like this",[this,id]{wallhavenDiscover("relevance","like:"+id);});

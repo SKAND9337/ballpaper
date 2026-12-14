@@ -36,37 +36,42 @@ nix run path:. -- --directory "$HOME/Pictures/Wallpapers"
 
 ### Main wallpaper picker
 
-`ballpaper` opens a wallpaper library with a persistent sidebar. Use **Library**
-for local files, **Wallhaven** for online search, and **Colours** for palettes and
-theme targets. **Layer picker**, **Effects**, and **Appearance** keep configuration
-in one predictable place. Folder, refresh, search, display and fit controls belong
-to the library; Save and Apply actions stay at the bottom of their page.
-Choose **Folder…** (or **Ctrl+L**), enter a path and choose **Open** to save your
-default library immediately for both the app and `ballpaper --layer`. Paths starting
-with `~/` work too. `--directory` is a temporary launch override; opening a folder
-in the app or saving Layer picker settings makes that library persistent.
+`ballpaper` opens **Library**, with tabs for **Local**, **Wallhaven**, **Bing Daily**
+and **YouTube**. **Displays** opens **Now showing**, with a preview of the wallpaper
+on each display. Its **Display controls** tab has wallpaper history, rotation locks
+and video playback settings. **Theme colours**, **Picker Styles**,
+**Transitions** and **App Settings** are in the sidebar. Use **Back** or
+**Alt+Left** to leave a settings page or editor.
+Choose **Folder…** to browse folders, or press **Ctrl+L** to enter a path and choose
+**Open**. This saves the default folder for both the app and `ballpaper --layer`.
+Paths starting with `~/` work too. `--directory` is a temporary launch override.
 
 Long forms and the effect catalogue scroll with the wheel, touchpad, scrollbar,
 or **Page Up/Down**. Headers and footer actions remain visible at 720×540.
-Layer picker opens a library of eight illustrated layouts. Choose one to drag its
+Picker Styles opens a library of eight illustrated layouts. Choose one to drag its
 position, band height, card size or angle on a miniature screen. Explanations
 accompany the remaining controls; **Fine controls** exposes exact numeric values.
-Colours has **Palette**, **Automatic colours** and **Image** tabs; Effects has **My effects** and **Edit effect** tabs.
+Theme colours has **Palette**, **Theme updates** and **Image adjustments** tabs.
+Transitions has **My effects** and **Preview & timing** tabs.
 
-In **Library → Source: YouTube**, search or paste a video URL, select a result,
+In **Library → YouTube**, search or paste a video URL, select a result,
 and choose **Download + set**. New downloads default to 1080p; the resolution
 menu also offers 720p and 4K. Existing downloads are reused. Downloaded videos
 loop automatically and expose pause, mute and volume controls on the same page.
-Your wallpaper schedule can replace a video before it finishes. **Keep looping**
+Your wallpaper schedule can replace a video before it finishes. **Set & lock rotation**
 applies the selected video and locks automatic changes on the selected displays;
-use **Displays → Unlock** to allow scheduled changes again.
-Library and Wallhaven share an **Effect** selector beside the view selector, with their own effect, timing and window-reveal settings. These are independent of Schedule. **My effects** is a searchable library with hover
+use **Displays → Display controls → Allow rotation** to allow scheduled changes again.
+**Transition settings…** opens a dialog over the gallery for the effect, duration
+and window timing used when you apply a wallpaper. Scheduled changes have their
+own transition settings.
+**My effects** is a searchable library with hover
 previews; **Add effects** restores removed cards, and **Import effect…** adds
 custom JSON/GLSL transitions. See [custom effects](docs/custom-effects.md).
 
-Right-click a gallery image for its details and favourite/download actions;
-the menu keeps that image selected while you move the pointer. **Library →
-Source → Current wallpapers** opens small previews and save actions for each
+Use **Filters** to narrow the local gallery and **Details** to inspect a selected
+wallpaper. Right-click a gallery image for details and favourite/download actions.
+The menu keeps that image selected while you move the pointer. **Displays →
+Now showing** opens small previews and save actions for each
 display, including cached images supplied by schedules. It uses the displayed
 image's bucket folder, independently of the Library's active bucket. Refresh
 the view to see subsequent wallpaper changes.
@@ -90,8 +95,10 @@ selected wallpaper, search and display target. The last view is saved in
 `~/.config/ballpaper/picker.toml`. `ballpaper --view depth` chooses a view on launch;
 other IDs are `slices`, `wall` (or `grid`), `hex`, `sandy`, `hand`, `collection`, `fan`.
 
-Hover or use arrows/wheel to browse; **Z/X** also move left/right. **Click/Enter** applies. **Space** or Preview
-shows the whole selected image without cropping; Escape returns to the layout.
+Click a card to apply it. When browsing with the arrow keys, wheel or **Z/X**,
+choose **Set wallpaper** or press **Enter** to apply the selected card. Use the
+display and fit menus to control where and how it appears. **Space** or **Preview**
+shows the whole selected image. **Escape** returns to the gallery.
 Cards include photo/video badges, selection marks and hover colour samples from
 the actual image. Videos use poster previews; applying plays the video on the
 desktop, with Pause/Mute/Volume controls in the picker. Broken thumbnails show an
@@ -126,7 +133,7 @@ nix run path:. -- --layer --view hand
 nix run path:. -- --layer --output DP-1 --directory "$HOME/Pictures/Wallpapers"
 ```
 
-Open **Layer picker** in the app (or press **F2**, or run `ballpaper --settings`).
+Open **Picker Styles** in the app (or press **F2**, or run `ballpaper --settings`).
 Choose a layout card, arrange it visually, then **Save** Slices, Depth, Wall, Hex,
 Sandy, Hand, Collection or Fan for
 your usual `ballpaper --layer` hotkey. **1–8** or **G/Tab** switches and remembers the
@@ -182,7 +189,7 @@ colour**, then **Save** the layout.
 | Fan | Spread, aim angle, wallpaper count, gap, screen edge, four focus distances, centre opening |
 
 Choose the effect, duration and direction under **Schedule → Swap transition**
-to configure scheduled wallpaper rotation. **Library / Wallhaven → Effect**
+to configure scheduled wallpaper rotation. **Transition settings…** in the Library
 chooses a separate transition for selections made in the app, including built-in
 and imported wallpaper effects. Its effect, duration, direction and window-reveal
 timing save immediately and persist across layouts and restarts. Workspace arrivals
@@ -293,7 +300,7 @@ when the bucket is opened, refreshed or used for rotation. Overlapping folders
 and individually added files appear only once. Removing a folder from a bucket
 leaves its files untouched.
 
-Library's **Select** mode
+Library's **Multi-select** mode
 shows checkboxes on each card, plus **Select all**, **Clear**, and **Add to bucket…**.
 Accepting the chooser adds the selected files or folders immediately, even without a configured
 Library folder. From Library, choosing a destination adds the selection in one
@@ -309,7 +316,7 @@ fall back to unrelated images: the layer reports that no wallpapers are availabl
 and automatic rotation keeps the previous wallpaper with an error in `status`.
 
 Each bucket also has a **Layer picker style** dropdown. Choose a layout or **Use
-default** to follow the Layer picker page. Layout shortcuts inside the picker save
+default** to follow the Picker Styles page. Layout shortcuts inside the picker save
 to the bucket being displayed, including workspace-assigned buckets. Layout sizes
 and appearance remain shared.
 
@@ -403,9 +410,9 @@ writers. Missing files are skipped without erasing their saved memberships.
 
 ### Glass and app transparency
 
-Open **Appearance**, press **F3**, or run `ballpaper --appearance`.
-From the fullscreen slice selector, F3 closes the layer and opens Appearance;
-F2 opens Selector settings. Neither shortcut applies the selected wallpaper. Glass buttons are translucent,
+Open **App Settings**, press **F3**, or run `ballpaper --appearance`.
+From the fullscreen slice selector, F3 closes the layer and opens App Settings.
+F2 opens Picker Styles. Glass buttons are translucent,
 with rounded rims and crisp text. Switch **Button finish** to **Flat** if preferred.
 
 **Background opacity** controls the panel tint over the desktop. Ballpaper does
@@ -427,7 +434,7 @@ Before the first valid export it uses built-in colours. A separate shell-mode
 override in Noctalia does not change the mode used by applications.
 This requires native Noctalia with `config-set` and `templates-apply` support.
 The connection does not select a Noctalia theme or export Ballpaper colours to it.
-Existing **Colours → Automatic colours** export settings remain explicit and separate.
+Manage exports under **Theme colours → Theme updates**.
 
 For setup from the command line:
 
@@ -537,7 +544,7 @@ the existing desktop test VM.
 
 ### Wallpaper transition effects
 
-Open **Effects**, press **F4** in the app or selector, or run
+Open **Transitions**, press **F4** in the app or selector, or run
 `ballpaper --effects`. Choose a card from **My effects** to open its editor.
 Its preview cycles through images in your current local library (and current
 local search), starting with the selected image. Empty libraries use two bundled
@@ -585,16 +592,15 @@ default timing and direction; shared displays receive the same effect. **Revert*
 apply a wallpaper or start desktop rotation. The preview hold time is only for
 the app. Automatic rotation reads the saved effect, direction and duration
 without a daemon restart and animates behind open windows. Library and Wallhaven
-selections use their own **Effect** settings from
+selections use the settings from the **Transition settings…** dialog, stored in
 `$XDG_CONFIG_HOME/ballpaper/library-transitions.toml`, play above the app, then
 reveal your windows. Neither action changes the other's saved settings.
 `ballpaperctl apply` installs directly without playing a swap effect.
 
-In **Library / Wallhaven → Effect**, **Window reveal starts** chooses when the
+In **Transition settings…** in the Library, **Window reveal starts** chooses when the
 app returns during the transition (0–100%, default 70%). **Window fade duration**
 controls that reveal (100–5000 ms, default 900 ms). **Reset window timing** restores
-these two defaults without changing the selected effect. The separate **Layer
-picker fade** applies after departure, expansion, fullscreen hold and wallpaper
+these two defaults without changing the selected effect. The separate **Fullscreen picker fade** applies after departure, expansion, fullscreen hold and wallpaper
 installation in `--layer`. Effects previews stay inside the app.
 
 The app preview and desktop use the same native GPU renderer. This first set
@@ -692,9 +698,9 @@ import/export, migration and verification guide.
 To copy your Noctalia wallpaper themes, open **Colours → Palette → Import / save →
 Import Noctalia wallpaper themes**. This imports saved themes and their wallpaper
 associations once; it does not require Noctalia to be running. You can also reach
-this from **Automatic colours → Import Noctalia themes…**.
+this from **Theme updates → Import Noctalia themes…**.
 
-**Automatic colours** shows what will happen when the wallpaper changes. Choose
+**Theme updates** shows what will happen when the wallpaper changes. Choose
 **Saved themes only** to restore associations while keeping colours for other images,
 or **Match every wallpaper** to generate colours for images without a saved theme.
 Select **Ballpaper app** and/or **Noctalia shell** to choose where updates appear.
@@ -737,8 +743,8 @@ neutral edit and **Revert** returns to the saved settings.
 **Match a theme accent** shifts the image's dominant hue towards the selected
 primary, secondary or tertiary colour and estimates saturation and brightness.
 It is a starting point you can refine with the sliders. The source theme is shown
-under the buttons: use **Appearance → Colour source → Noctalia** to match the
-connected Noctalia palette, or save a Ballpaper palette in **Colours**. Nearly
+under the buttons: use **App Settings → Colour source → Noctalia** to match the
+connected Noctalia palette, or save a Ballpaper palette in **Theme colours**. Nearly
 neutral images need manual adjustment because there is no dominant hue to shift.
 
 **Save** stores settings for the image; **Save & apply** also selects it as the

@@ -5,7 +5,7 @@ import json
 import os
 import subprocess as sp
 import time
-from integration import ARTIFACTS,RUNTIME,LIBRARY,BIN,ROOT,png,start,stop,wait_for,processes,logs
+from integration import ARTIFACTS,RUNTIME,LIBRARY,BIN,ROOT,png,start,start_keyboard,stop,wait_for,processes,logs
 
 env=dict(os.environ,XDG_RUNTIME_DIR=str(RUNTIME),XDG_CONFIG_HOME=str(ARTIFACTS/'config'),
          XDG_STATE_HOME=str(ARTIFACTS/'state'),XDG_CACHE_HOME=str(ARTIFACTS/'cache'),BALLPAPER_SOCKET=str(RUNTIME/'ballpaper.sock'),
@@ -24,11 +24,12 @@ try:
     start(['sway','-c',str(conf)],env,'sway')
     env['WAYLAND_DISPLAY']=wait_for(lambda:next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()),None),'No compositor')
     env['SWAYSOCK']=str(next(RUNTIME.glob('sway-ipc.*.sock')))
+    start_keyboard(env)
     start([str(BIN/'ballpaperd')],env,'daemon');wait_for(lambda:(RUNTIME/'ballpaper.sock').exists(),'No daemon')
     app=start([str(BIN/'ballpaper'),'--directory',str(LIBRARY),'--windowed'],env,'app');time.sleep(1)
     driver=sp.Popen([str(ROOT/'build/pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True)
     processes.append(driver);assert driver.stdout.readline().strip()=='ready'
-    click(1060,190);time.sleep(.3)  # Select mode, with visible card checkboxes.
+    click(430,752);time.sleep(.3)  # Multi-select, with visible card checkboxes.
     click(270,752);shot('library-selection')
     keys('b');keys('n');keys('Nature','-k','Return')
     wait_for(lambda:bucket('Nature') is not None,'Bucket was not created')

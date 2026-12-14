@@ -84,16 +84,16 @@ omitted on the next save.
 
 Wallpaper transitions play behind application windows for automatic rotation.
 Library and Wallhaven selections play their own saved transition above the app,
-then reveal your windows. Choose it through **Library / Wallhaven → Effect**;
+then reveal your windows. Choose it through **Transition settings…** in the Library;
 all built-in and imported wallpaper effects are available. Effect, duration,
 direction, reveal start and fade duration save immediately in
 `library-transitions.toml`. Missing Library settings use the default Crossfade,
 independently of the schedule. Command-line choices install directly;
 workspace arrivals retain their separate background fade. Configure scheduled
-effects through **Schedule**, with previews in **Effects**. Choose:
+effects through **Schedule**, with previews in **Transitions**.
 
 - **Fixed effect** for one effect with your chosen duration and direction.
-- **Random effect · all enabled** to draw from enabled wallpaper effects in **Effects**.
+- **Random effect · all enabled** to draw from enabled wallpaper effects in **Transitions**.
 - **Random effect · my set** to check the effects you want in the rotation.
 
 Random choices use each effect's default duration and direction, exclude Instant,
@@ -103,14 +103,14 @@ in a set has been removed, rotation falls back to Crossfade. **Same wallpaper on
 all displays** uses one effect choice for all displays in that swap. Library and
 workspace-arrival effects remain independent.
 
-The separate **Layer picker fade** control in the Library effect panel controls
+The **Fullscreen picker fade** control in the Library transition dialog controls
 how the layer picker brings windows back after its fullscreen hold.
 Removed effects migrate to Crossfade; the former Workspace Wipe migrates to Wipe.
 
 ## Colours and templates
 
 To use Noctalia's colours inside Ballpaper, start native Noctalia and choose
-**Appearance → Colour source → Noctalia → Save**. The app registers its template
+**App Settings → Colour source → Noctalia → Save**. The app registers its template
 through Noctalia's IPC and follows palette and application light/dark changes
 while open. **Connect / refresh Noctalia** retries setup. **Built-in** restores
 Ballpaper's own colours. Noctalia's selected theme is unchanged by connecting.
@@ -128,7 +128,7 @@ palette renders them under `~/.cache/hellwal/`. Applications need to be configur
 to read those exported files. The Hellwal target does not run application reload commands.
 See the [colour commands and template example](../README.md#command-line).
 
-**Colours → Automatic colours** explains the current behaviour and lets you choose
+**Theme colours → Theme updates** explains the current behaviour and lets you choose
 **Ballpaper app** and **Noctalia shell** as destinations. **Apply colours** applies
 the current edited palette immediately. The Noctalia destination exports a uniquely
 named custom palette and activates it through IPC.

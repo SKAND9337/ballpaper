@@ -2,7 +2,7 @@
 """Library effect selection, rendered apply, persistence and separation from Schedule."""
 from settings_io import read_data, write_data
 import json,os,subprocess as sp,time
-from integration import ARTIFACTS,RUNTIME,LIBRARY,BIN,ROOT,png,start,stop,wait_for,processes,logs
+from integration import ARTIFACTS,RUNTIME,LIBRARY,BIN,ROOT,png,start,start_keyboard,stop,wait_for,processes,logs
 
 env=dict(os.environ,XDG_RUNTIME_DIR=str(RUNTIME),XDG_STATE_HOME=str(ARTIFACTS/'state'),
          XDG_CONFIG_HOME=str(ARTIFACTS/'config'),XDG_CACHE_HOME=str(ARTIFACTS/'cache'),
@@ -33,6 +33,7 @@ try:
     start(['sway','-c',str(conf)],env,'sway')
     env['WAYLAND_DISPLAY']=wait_for(lambda:next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()),None),'Compositor failed')
     env['SWAYSOCK']=str(next(RUNTIME.glob('sway-ipc.*.sock')))
+    start_keyboard(env)
     daemon=start([str(BIN/'ballpaperd')],env,'daemon')
     wait_for(lambda:(RUNTIME/'ballpaper.sock').exists(),'No daemon')
     ctl('apply',baseline)
@@ -45,20 +46,30 @@ try:
         time.sleep(.3)
     app=start([str(BIN/'ballpaper'),'--directory',str(LIBRARY)],env,'app')
     time.sleep(.8);shot('library-toolbar')
-    click(1330,145);shot('library-effect-settings')
-    click(450,296);keys('-k','Home','-k','Down','-k','Down','-k','Down','-k','Return')
+    click(255,139)
+    regular=pixel(frame(),322,179)
+    pointer.stdin.write('move 322 179 1440 1000\n');pointer.stdin.flush()
+    assert pointer.stdout.readline().strip()=='ok'
+    wait_for(lambda:pixel(frame(),322,179)!=regular,'Dropdown hover did not change the row colour')
+    shot('dropdown-hover')
+    keys('-k','Escape')
+    click(608,139);shot('library-transition-dialog')
+    click(235,780)  # Clicking the underlying gallery cannot apply its wallpaper.
+    keys('-k','Return')
+    assert ctl('status')['outputs'][0]['current']['path']==str(baseline)
+    click(500,433);keys('-k','Home','-k','Down','-k','Down','-k','Down','-k','Return')
     assert saved()['effect']=='wipe',saved()
-    click(787,338)
+    click(700,472)
     assert saved()['duration_ms']==2500,saved()
-    click(1300,296);keys('-k','Home','-k','Return')
+    click(916,433);keys('-k','Home','-k','Return')
     assert saved()['direction']=='left'
-    click(1395,470)
+    click(1008,545)
     assert saved()['window_reveal_start_percent']==100,saved()
-    click(443,524)
+    click(536,592)
     assert saved()['window_reveal_duration_ms']==1000,saved()
     assert schedule.read_text()==original_schedule,'Library controls changed Schedule'
     shot('independent-library-wipe')
-    keys('-k','Escape')
+    click(969,323)  # The modal's Back button returns to the gallery.
     # Applying from Library must use Wipe even though the schedule is Instant.
     keys('-k','Return')
     samples=[];begin=time.monotonic()
@@ -71,21 +82,20 @@ try:
     for view in range(1,9):
         keys('-k',str(view))
         assert saved()['effect']=='wipe' and saved()['window_reveal_duration_ms']==1000
-    click(1330,145);click(300,570)
+    click(608,139);click(515,681)
     assert saved()['window_reveal_duration_ms']==900 and saved()['effect']=='wipe'
     assert saved()['window_reveal_start_percent']==70
     keys('-k','Escape')
     sp.run(['swaymsg','[app_id="ballpaper"] fullscreen disable, floating enable, resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
-    time.sleep(.3);shot('library-compact');click(620,145);shot('library-effect-compact')
-    click(360,296);keys('-k','Home','-k','Down','-k','Down','-k','Down','-k','Down','-k','Down','-k','Down','-k','Return')
+    time.sleep(.3);shot('library-compact');click(608,139);shot('library-effect-compact')
+    click(200,201);keys('-k','Home','-k','Down','-k','Down','-k','Down','-k','Down','-k','Down','-k','Down','-k','Return')
     assert saved()['effect']=='slat-turn','Studio effects unavailable from compact Library'
-    keys('-k','Page_Down');shot('window-reveal-compact-scrolled')
     keys('-k','Escape')
     assert schedule.read_text()==original_schedule,'Library changes altered the schedule'
     # Restart and select the next effect: the menu must start from saved Spinning slats.
     stop(app)
     app=start([str(BIN/'ballpaper'),'--directory',str(LIBRARY)],env,'reopened');time.sleep(.8)
-    click(1330,145);click(450,296);keys('-k','Down','-k','Return')
+    click(608,139);click(500,433);keys('-k','Down','-k','Return')
     assert saved()['effect']=='photo-cutout','Library effect selection was not restored'
     assert schedule.read_text()==original_schedule
     print(json.dumps({'result':'passed','artifacts':str(ARTIFACTS)},indent=2),flush=True)

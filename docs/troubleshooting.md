@@ -74,7 +74,7 @@ than an inherent Niri limitation.
 
 ## The wallpaper appears twice through Ballpaper
 
-Ballpaper no longer draws an image inside the window. Adjust **Appearance →
+Ballpaper no longer draws an image inside the window. Adjust **App Settings →
 Background opacity** to see the desktop through the app's panels. Old desktop and
 custom app backdrop settings are ignored and removed the next time appearance is
 saved.

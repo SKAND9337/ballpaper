@@ -13,22 +13,22 @@ skwd-deck, skwd-lens and skwd-paper engines; those engines are not bundled here.
 
 | Capability | Implementation and entry point |
 | --- | --- |
-| Library annotations | Favourites, hidden files, tags and notes; **Library → Filters / info**; F/H shortcuts |
+| Library annotations | Favourites, hidden files, tags and notes under **Library → Details**, with F/H shortcuts |
 | Library filters | Media type, shape, folder, resolution, file size, duration, average colour, tags, favourites and text; native controls for the common filters, all filters through TOML/CLI |
 | Metadata | Lazy ffprobe dimensions/duration and ffmpeg average colour; disk cache invalidated by source size and modification time |
 | Smart/manual buckets | Saved filters, source-less smart buckets, explicit file order, per-display bucket assignment; background scans keep the daemon responsive |
-| History and display locks | Persisted 64-entry history per display, previous/forward, missing-file skipping, automatic-change locks; **Filters / info → Displays / history** |
+| History and display locks | Persisted 64-entry history per display, previous/forward, missing-file skipping and rotation locks under **Displays → Display controls** |
 | Conditional schedules | First matching rule per display; nested All/Any/Not; time, date, weekdays, year, sunrise/sunset, weather, power, battery and connected-display predicates; native rule editor and TOML/CLI |
 | Location and weather | Explicit coordinates in the rule page or CLI; Open-Meteo weather cache refreshed while weather rules exist; no inferred location |
-| Bing Daily | Eight recent images by market, thumbnails, UHD download and attribution; **Library → Source: Bing Daily** |
-| YouTube | Search/URL discovery, thumbnails, bounded download and attribution; **Library → Source: YouTube**; yt-dlp bundled in Nix |
-| Image-effect stacks | Ordered grayscale, sepia, invert, warm, cool, posterize, vignette and blur, after existing H/S/B/C controls; **Library → Edit image**, also under Colours |
+| Bing Daily | Eight recent images by market, thumbnails, UHD download and attribution under **Library → Bing Daily** |
+| YouTube | Search/URL discovery, thumbnails, bounded download and attribution under **Library → YouTube**, with yt-dlp bundled in Nix |
+| Image-effect stacks | Ordered grayscale, sepia, invert, warm, cool, posterize, vignette and blur, after existing H/S/B/C controls, under **Library → Edit image** |
 | PNG export | Full-resolution edited PNG, preserved original and alpha, refusal to overwrite an existing destination; UI and CLI |
-| Saved palettes | Named palettes and per-wallpaper profiles; **Colours → Palette**; profiles used by automatic theme following |
+| Saved palettes | Named palettes and per-wallpaper profiles under **Theme colours → Palette**. Theme following uses these profiles. |
 | Native video | Video plus GIF/APNG animation through in-process FFmpeg decoding, one decoder and shared YUV GPU textures per source, shared VAAPI/CUDA devices with software fallback, bounded audio, looping and independent per-display pause; no mpvpaper |
 | Playback policies | One audible player for duplicate videos, automatic battery pause/mute/threshold; **Displays** and CLI; manual intent survives automatic policy changes |
 | Event hooks | Wallpaper-success/stop events with literal argument substitution, child-process limits and timeouts; `hooks.toml` |
-| Look packs | Validated portable appearance/layout/transition/palette settings, preflight check, import backup and rollback; **Appearance** and CLI |
+| Look packs | Validated portable appearance/layout/transition/palette settings, preflight check, import backup and rollback in **App Settings** and the CLI |
 | Workspace providers | Niri event stream and Hyprland event-triggered snapshots, in addition to Umbriel; stable workspace identities and reconnect behaviour |
 
 Existing image/video playback, eight layouts, transition imports, Wallhaven,
@@ -37,22 +37,20 @@ in place. Video now uses Ballpaper's own background surfaces and shared GLES ren
 
 ## Review walkthrough
 
-1. Open **Library** and choose Local files, Wallhaven, Bing Daily or YouTube in
-   the **Source** selector. For local files choose **Filters / info**. Mark a favourite, add tags,
-   try shape/resolution filters, and save those filters to a bucket. **Show hidden**
-   makes hidden entries available again; hiding never deletes a wallpaper.
-2. Open **Displays / history**. Assign different buckets, lock one display,
-   manually apply another wallpaper, then navigate its history. Locks block
-   new automatic changes; a change already loading can finish. Explicit
-   apply/history commands remain available.
-3. Open **Conditional rules**, create a rule and edit its condition tree. Rules
+1. Open **Library** and choose **Local**, **Wallhaven**, **Bing Daily** or **YouTube**.
+   Use **Details** to favourite or tag a wallpaper. Use **Filters** to narrow the
+   local gallery by shape or resolution, show hidden wallpapers, or save a bucket filter.
+2. Open **Displays → Display controls**. Assign different buckets, lock one
+   display, manually apply another wallpaper, then navigate its history. Locks
+   block new automatic changes. A change already loading can finish.
+3. Open **Schedule → Conditional rules**, create a rule and edit its condition tree. Rules
    evaluate top to bottom. A missing sensor, polar sunrise or stale weather is
    unknown, including under Not, so it does not accidentally activate a rule.
 4. Open **Image adjustments** on an image, add effects, reorder them, and export.
    The export uses the current draft; Save retains the adjustments for playback.
 5. Save a named palette or choose **Save for image**. With theme following and a
    target enabled, that image's profile is restored on later wallpaper changes.
-6. Export a saved look under **Appearance**, change the appearance, then import
+6. Export a saved look under **App Settings**, change the appearance, then import
    the pack. The status gives the directory containing the previous settings.
 
 ## CLI examples

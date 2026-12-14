@@ -2,8 +2,16 @@
   Json automationStatus=Json::object(),automationHistory=Json::object(),scheduleSettings=defaultSchedules(),ruleDraft;
   Json automationPlayback=defaultPlaybackPolicy();
   int ruleIndex=-1;
+  void openSchedule(){
+    automationPage.clear();automationEdit.clear();openBuckets();schedulePage=true;invalidate();
+  }
+  void displayTabs(float left,bool current){
+    button(left,80,140,"Now showing",[this]{if(!currentWallpapersPage)openCurrentWallpapers();},current);
+    button(left+150,80,140,"Display controls",[this]{if(automationPage!="displays")openAutomation("displays");},!current);
+  }
   void openAutomation(const std::string& page) {
     currentWallpapersPage=false;
+    status.clear();
     automationPage=page;libraryTools=false;libraryEdit.clear();automationEdit.clear();pageScroll=0;
     bucketsPage=colors=layerSettings=about=false;editingSearch=editingPath=false;
     try{bucketConfig=loadBuckets();scheduleSettings=loadSchedules();automationPlayback=loadPlaybackPolicy();}catch(const std::exception& e){status=e.what();}
@@ -51,7 +59,7 @@
   }
   void automationKeyboard(const KeyboardEvent& event) {
     if(automationEdit.empty()) {
-      if(event.sym==XKB_KEY_Escape){if(automationPage=="rule")automationPage="rules";else automationPage.clear();invalidate();}
+      if(event.sym==XKB_KEY_Escape)goBack();
       else if(event.sym==XKB_KEY_Page_Down || event.sym==XKB_KEY_Down)scrollBy(180);
       else if(event.sym==XKB_KEY_Page_Up || event.sym==XKB_KEY_Up)scrollBy(-180);
       return;
@@ -72,9 +80,8 @@
     button(x,y+22,width,automationEdit==pointer?automationDraft+"│":display,[this,pointer,display,kind]{commitAutomationField();if(!automationEdit.empty())return;automationEdit=pointer;automationDraft=display;conditionKind=kind;replaceInput=true;invalidate();},automationEdit==pointer);
   }
   void renderAutomation(float left,float area,float h) {
-    button(left,80,140,"Displays",[this]{openAutomation("displays");},automationPage=="displays");
-    button(left+150,80,140,"Conditional rules",[this]{openAutomation("rules");},automationPage=="rules" || automationPage=="rule");
     if(automationPage=="displays") {
+      displayTabs(left,false);
       button(left+300,80,area-300,"Refresh",[this]{displayCommand(Json::object());});
       const auto outputs=automationStatus.value("outputs",Json::array());
       beginScroll(130,h-70,470+outputs.size()*320);
@@ -84,9 +91,9 @@
         text(*root,left,y,name+" · "+std::to_string(row.value("width",0))+" × "+std::to_string(row.value("height",0)),18,ink,area);
         text(*root,left,y+32,current.is_object()?current.value("path",""):"No wallpaper",11,muted,area);
         const float third=(area-16)/3;
-        button(left,y+60,third,locked?"Unlock":"Lock display",[this,name,locked]{displayCommand({{"command",locked?"unlock":"lock"},{"output",name}});},locked);
-        button(left+third+8,y+60,third,"Previous",[this,name]{displayCommand({{"command","history"},{"action","previous"},{"output",name}});});
-        button(left+2*(third+8),y+60,third,"Forward",[this,name]{displayCommand({{"command","history"},{"action","next"},{"output",name}});});
+        button(left,y+60,third,locked?"Allow rotation":"Lock rotation",[this,name,locked]{displayCommand({{"command",locked?"unlock":"lock"},{"output",name}});},locked);
+        button(left+third+8,y+60,third,"Previous wallpaper",[this,name]{displayCommand({{"command","history"},{"action","previous"},{"output",name}});});
+        button(left+2*(third+8),y+60,third,"Next in history",[this,name]{displayCommand({{"command","history"},{"action","next"},{"output",name}});});
         const auto ids=bucketIds();std::vector<std::string> names{"Use active bucket"};for(const auto& id:ids)names.push_back(bucketConfig["buckets"][id]["name"]);
         const auto assigned=bucketConfig.value("outputs",Json::object()).value(name,"");const auto at=std::ranges::find(ids,assigned);
         dropdownButton(left,y+108,area,names,at==ids.end()?0:1+at-ids.begin(),[this,name,ids](int i){try{bucketConfig=changeBuckets(i?Json{{"action","assign-output"},{"bucket",ids[i-1]},{"output",name}}:Json{{"action","unassign-output"},{"output",name}});status="Display bucket saved.";}catch(const std::exception& e){status=e.what();}invalidate();});
@@ -103,7 +110,10 @@
           button(left+(area+8)/2,y+184,(area-8)/2,"Favourite & keep",[this,item,bucket]{keepWallhaven(item,true,bucket);});
         }
         const auto history=automationHistory.value(name,Json::object());
-        text(*root,left,y+236,std::to_string(history.value("entries",Json::array()).size())+" wallpapers in history · Rule: "+row.value("schedule_rule",std::string("")),12,muted,area);
+        const auto historyCount=history.value("entries",Json::array()).size();
+        const auto rule=row.value("schedule_rule",std::string{});
+        text(*root,left,y+236,std::to_string(historyCount)+(historyCount==1?" wallpaper in history":" wallpapers in history")+
+             (rule.empty()?"":" · Rule: "+rule),12,muted,area);
         text(*root,left,y+266,row.value("error",""),12,accent,area);y+=320;
       }
       text(*root,left,y,"Video playback policy",18,ink,area);y+=36;
@@ -115,7 +125,8 @@
       endScroll();
     }else if(automationPage=="rules") {
       button(left+300,80,area-300,"New rule",[this]{editRule(-1);});
-      beginScroll(130,h-70,350+scheduleSettings["rules"].size()*130);
+      const auto ruleCount=scheduleSettings["rules"].size();
+      beginScroll(130,h-70,350+ruleCount*130);
       text(*root,left,144,"First matching rule wins for each display. Locks and pauses take priority.",12,muted,area);
       button(left,172,area,scheduleSettings.value("enabled",true)?"Conditional schedules enabled":"Conditional schedules disabled",[this]{try{scheduleSettings["enabled"]=!scheduleSettings.value("enabled",true);saveSchedules(scheduleSettings);}catch(const std::exception& e){status=e.what();}invalidate();});
       const auto location=scheduleSettings.value("location",Json::object());
@@ -123,7 +134,8 @@
       button(left,220,area-98,automationEdit=="@location"?automationDraft+"│":locationText,[this,location]{automationEdit="@location";automationDraft=location.empty()?"":location["latitude"].dump()+", "+location["longitude"].dump();conditionKind.clear();replaceInput=true;invalidate();});
       button(left+area-90,220,90,"Clear",[this]{try{auto next=scheduleSettings;next.erase("location");saveSchedules(next);scheduleSettings=next;automationEdit.clear();}catch(const std::exception& e){status=e.what();}invalidate();});
       text(*root,left,270,"Decimal latitude, longitude · Enter to save. Weather rules use Open-Meteo.",12,muted,area);
-      float y=320;for(std::size_t i=0;i<scheduleSettings["rules"].size();++i) {
+      if(!ruleCount)text(*root,left,320,"No rules yet. Choose New rule to add one.",14,muted,area);
+      float y=320;for(std::size_t i=0;i<ruleCount;++i) {
         const auto& rule=scheduleSettings["rules"][i];
         button(left,y,area-108,rule.at("id").get<std::string>()+(rule.value("enabled",true)?"":" · disabled"),[this,i]{editRule(i);});
         button(left+area-98,y,98,"Remove",[this,i]{try{auto next=scheduleSettings;next["rules"].erase(i);saveSchedules(next);scheduleSettings=next;}catch(const std::exception& e){status=e.what();}invalidate();});
@@ -133,7 +145,7 @@
       }
       endScroll();
     }else {
-      button(left+300,80,area-300,"Save rule",[this]{commitAutomationField();if(!automationEdit.empty())return;try{auto next=scheduleSettings;if(ruleIndex<0)next["rules"].push_back(ruleDraft);else next["rules"][ruleIndex]=ruleDraft;saveSchedules(next);scheduleSettings=next;automationPage="rules";startAutomation();status="Rule saved.";}catch(const std::exception& e){status=e.what();}invalidate();},true);
+      primaryButton(left+300,80,area-300,"Save rule",[this]{commitAutomationField();if(!automationEdit.empty())return;try{auto next=scheduleSettings;if(ruleIndex<0)next["rules"].push_back(ruleDraft);else next["rules"][ruleIndex]=ruleDraft;saveSchedules(next);scheduleSettings=next;automationPage="rules";startAutomation();status="Rule saved.";}catch(const std::exception& e){status=e.what();}invalidate();});
       int nodes=0;std::function<void(const Json&)> count=[&](const Json& node){++nodes;const auto key=node.begin().key();if(key=="all" || key=="any")for(const auto& child:node.begin().value())count(child);else if(key=="not")count(node.begin().value());};count(ruleDraft["when"]);
       beginScroll(130,h-70,500+nodes*120);
       automationInput(left,140,area,"/id","Rule name");

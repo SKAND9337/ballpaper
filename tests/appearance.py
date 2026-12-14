@@ -6,7 +6,7 @@ import os
 import subprocess as sp
 import time
 from pathlib import Path
-from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, ROOT, png, start, stop, wait_for, processes, logs
+from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, ROOT, png, start, start_keyboard, stop, wait_for, processes, logs
 
 env = dict(os.environ, XDG_RUNTIME_DIR=str(RUNTIME), XDG_STATE_HOME=str(ARTIFACTS/'state'),
            XDG_CONFIG_HOME=str(ARTIFACTS/'config'), XDG_CACHE_HOME=str(ARTIFACTS/'cache'),
@@ -37,7 +37,8 @@ def pixel(pixels,x,y):
 
 def opacity_matches(percent):
     pixels = screen()
-    for x,color in ((500,(21,25,31)),(50,(16,19,25))):
+    # Sample the margin beside the settings so controls never cover the panel.
+    for x,color in ((200,(21,25,31)),(50,(16,19,25))):
         expected = tuple(round(c*percent/100+b*(1-percent/100)) for c,b in zip(color,background))
         if any(abs(a-b)>2 for a,b in zip(pixel(pixels,x,850),expected)):
             return False
@@ -50,6 +51,7 @@ try:
     start(['sway','-c',str(config)],env,'sway')
     env['WAYLAND_DISPLAY'] = wait_for(lambda: next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()),None),'Sway did not start')
     env['SWAYSOCK'] = str(wait_for(lambda: next(RUNTIME.glob('sway-ipc.*.sock'), None), 'Sway IPC did not start'))
+    start_keyboard(env)
     start([str(BIN/'ballpaperd')],env,'daemon')
     wait_for(lambda: (RUNTIME/'ballpaper.sock').exists(),'Daemon did not start')
     sp.run([str(BIN/'ballpaperctl'),'apply',str(LIBRARY/'blue.png')],env=env,check=True,stdout=sp.DEVNULL)
@@ -103,7 +105,7 @@ try:
     keys(*sum((['-k','Down'] for _ in range(20)),[]));clear_fallback=screen()
     keys(*sum((['-k','Up'] for _ in range(20)),[]));tinted_fallback=screen()
     assert sum(pixel(tinted_fallback,1380,300)) < sum(pixel(clear_fallback,1380,300)), 'Missing blur did not enable tinted controls'
-    assert pixel(tinted_fallback,500,850)==pixel(clear_fallback,500,850), 'Fallback changed body opacity'
+    assert pixel(tinted_fallback,200,850)==pixel(clear_fallback,200,850), 'Fallback changed body opacity'
     screenshot('desktop-tint-fallback')
     keys(*sum((['-k','Down'] for _ in range(10)),[]))
     pointer('move 1212 955 1440 1000');pointer('click')
@@ -127,7 +129,7 @@ try:
 except Exception:
     try:
         pixels=screen()
-        print('Observed body/sidebar:',pixel(pixels,500,850),pixel(pixels,50,600),flush=True)
+        print('Observed body/sidebar:',pixel(pixels,200,850),pixel(pixels,50,850),flush=True)
         screenshot('failure')
     except Exception:
         pass
