@@ -43,7 +43,7 @@ in place. Video now uses Ballpaper's own background surfaces and shared GLES ren
 2. Open **Displays → Display controls**. Assign different buckets, lock one
    display, manually apply another wallpaper, then navigate its history. Locks
    block new automatic changes. A change already loading can finish.
-3. Open **Schedule → Conditional rules**, create a rule and edit its condition tree. Rules
+3. Open **Automation → Conditional rules**, create a rule and edit its condition tree. Rules
    evaluate top to bottom. A missing sensor, polar sunrise or stale weather is
    unknown, including under Not, so it does not accidentally activate a rule.
 4. Open **Image adjustments** on an image, add effects, reorder them, and export.

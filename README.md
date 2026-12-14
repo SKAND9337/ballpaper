@@ -40,7 +40,7 @@ nix run path:. -- --directory "$HOME/Pictures/Wallpapers"
 and **YouTube**. **Displays** opens **Now showing**, with a preview of the wallpaper
 on each display. Its **Display controls** tab has wallpaper history, rotation locks
 and video playback settings. **Theme colours**, **Picker Styles**,
-**Transitions** and **App Settings** are in the sidebar. Use **Back** or
+**Transition & Effects** and **App Settings** are in the sidebar. Use **Back** or
 **Alt+Left** to leave a settings page or editor.
 Choose **Folder…** to browse folders, or press **Ctrl+L** to enter a path and choose
 **Open**. This saves the default folder for both the app and `ballpaper --layer`.
@@ -52,7 +52,7 @@ Picker Styles opens a library of eight illustrated layouts. Choose one to drag i
 position, band height, card size or angle on a miniature screen. Explanations
 accompany the remaining controls; **Fine controls** exposes exact numeric values.
 Theme colours has **Palette**, **Theme updates** and **Image adjustments** tabs.
-Transitions has **My effects** and **Preview & timing** tabs.
+**Transition & Effects** has **My effects** and **Preview & timing** tabs.
 
 In **Library → YouTube**, search or paste a video URL, select a result,
 and choose **Download + set**. New downloads default to 1080p; the resolution
@@ -188,7 +188,7 @@ colour**, then **Save** the layout.
 | Collection | Card width/height, spacing, tilt, corners |
 | Fan | Spread, aim angle, wallpaper count, gap, screen edge, four focus distances, centre opening |
 
-Choose the effect, duration and direction under **Schedule → Swap transition**
+Choose the effect, duration and direction under **Automation → Swap transition**
 to configure scheduled wallpaper rotation. **Transition settings…** in the Library
 chooses a separate transition for selections made in the app, including built-in
 and imported wallpaper effects. Its effect, duration, direction and window-reveal
@@ -320,7 +320,7 @@ default** to follow the Picker Styles page. Layout shortcuts inside the picker s
 to the bucket being displayed, including workspace-assigned buckets. Layout sizes
 and appearance remain shared.
 
-The separate **Schedule** page configures each bucket, including All wallpapers.
+The separate **Automation** page configures each bucket, including All wallpapers.
 Turn on **Same wallpaper on all displays** to use one wallpaper choice and one
 timer across monitors, including shuffle and random intervals. It uses the active
 bucket and temporarily suspends per-workspace assignments, preserving them for
@@ -544,7 +544,7 @@ the existing desktop test VM.
 
 ### Wallpaper transition effects
 
-Open **Transitions**, press **F4** in the app or selector, or run
+Open **Transition & Effects**, press **F4** in the app or selector, or run
 `ballpaper --effects`. Choose a card from **My effects** to open its editor.
 Its preview cycles through images in your current local library (and current
 local search), starting with the selected image. Empty libraries use two bundled
@@ -585,7 +585,7 @@ references migrate to Crossfade; the duplicate Workspace wipe migrates to Wipe.
 Their saved timing is retained. All effects render within Ballpaper.
 
 **Save** (Ctrl+S) stores the desktop default in
-`$XDG_CONFIG_HOME/ballpaper/transitions.toml`. Schedule also offers a random effect
+`$XDG_CONFIG_HOME/ballpaper/transitions.toml`. Automation also offers a random effect
 from all enabled wallpaper effects or a custom set. Random choices use each effect’s
 default timing and direction; shared displays receive the same effect. **Revert** restores the last save;
 **Reset** previews the original 300 ms crossfade. Previewing and saving never
@@ -621,7 +621,7 @@ preview, and image/video handoffs retain their existing cut behaviour.
   keyring-backed accounts. Collections and searches can supply linked buckets,
   refreshed hourly with offline retention. SFW is the default. Results use the
   existing gallery, effects and bucket controls; Details offers tags, related
-  wallpapers and uploader browsing. **Schedule → Add Wallhaven search / tags…**
+  wallpapers and uploader browsing. **Automation → Add Wallhaven search / tags…**
   sets up rotation from the app cache. **Download** or **Favourite & keep** saves
   a permanent copy directly into the bucket's linked folder. Choose a different
   destination in **Buckets → Choose download folder…** or a global default in

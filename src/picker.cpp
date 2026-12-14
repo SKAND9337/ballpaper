@@ -350,6 +350,7 @@ private:
   Gallery gallery{runtime.textures};
   GalleryNode* galleryNode=nullptr;
   static constexpr float contentLeft=216, galleryTop=164, galleryFooter=140;
+  static constexpr auto automationTitle="Automation", effectsTitle="Transition & Effects";
   bool galleryRepeating=false;
   std::uint32_t galleryHeldKey=0;
   float hoverAnchorX=-1000,hoverAnchorY=-1000;
@@ -2950,7 +2951,7 @@ private:
     const auto& settings=libraryTransition;
     text(*root,left,y+16,"Transition settings",22,ink,area-104,TextEllipsize::End,FontWeight::SemiBold);
     button(left+area-86,y+14,86,"← Back",[this]{goBack();},false,32);
-    text(*root,left,y+50,"Changes save as you edit. Schedule has its own wallpaper transition.",12,muted,area);
+    text(*root,left,y+50,"Changes save as you edit. Set the rotation transition under Automation.",12,muted,area);
     renderScheduleTransition(left,area,y+74,TransitionUse::Library);
     text(*root,left,y+224,"Window reveal starts",13,ink,area-126);
     text(*root,left+area-100,y+224,std::to_string(settings.revealStart)+"%",13,ink,100);
@@ -3135,9 +3136,10 @@ private:
     else if (pointerInside && px >= 14 && px < 174 && py >= y && py < y + 34)
       surface(*root, 14, y, 160, 34, rgbHex(appColours.palette.container), 8);
     if (active) rect(*root, 14, y + 10, 3, 18, accent, 1);
-    static const std::map<std::string,std::string> symbols{{"Library","photo"},{"Displays","device-desktop"},{"Buckets","folders"},{"Workspaces","layout-grid"},{"Schedule","clock"},{"Theme colours","palette"},{"Picker Styles","stack-2"},{"Transitions","sparkles"},{"App Settings","adjustments"},{"About","info-circle"}};
+    static const std::map<std::string,std::string> symbols{{"Library","photo"},{"Displays","device-desktop"},{"Buckets","folders"},{"Workspaces","layout-grid"},{automationTitle,"clock"},{"Theme colours","palette"},{"Picker Styles","stack-2"},{effectsTitle,"sparkles"},{"App Settings","adjustments"},{"About","info-circle"}};
     icon(27,y+7,symbols.at(label),20,active?ink:muted);
-    text(*root,56,y+8,label,13,active?ink:muted,110,TextEllipsize::End,active?FontWeight::SemiBold:FontWeight::Normal);
+    const float size=label==effectsTitle?11.5F:13.F;
+    text(*root,56,y+8+(13.F-size)*.5F,label,size,active?ink:muted,116,TextEllipsize::End,active?FontWeight::SemiBold:FontWeight::Normal);
     hit(14, y, 160, 34, [this, action=std::move(action)] {
       resetNavigation();action();
     });
@@ -3187,19 +3189,19 @@ private:
     navigation(144,"Displays",[this]{openCurrentWallpapers();},displays);
     navigation(180,"Buckets",[this]{openBuckets();},bucketsPage&&!workspacePage&&!schedulePage);
     navigation(216,"Workspaces",[this]{openBuckets();refreshWorkspaces();},bucketsPage&&workspacePage);
-    navigation(252,"Schedule",[this]{openSchedule();},schedule);
+    navigation(252,automationTitle,[this]{openSchedule();},schedule);
     text(*root,26,300,"CUSTOMISE",10,muted,150);
     navigation(322,"Theme colours",[this]{theme();},colors);
     navigation(358,"Picker Styles",[this]{openLayerSettings();},layerSettings&&!appearanceTab&&(!effectsTab||effectAssignment.has_value()));
-    navigation(394,"Transitions",[this]{openEffects();},layerSettings&&effectsTab&&!effectAssignment);
+    navigation(394,effectsTitle,[this]{openEffects();},layerSettings&&effectsTab&&!effectAssignment);
     navigation(430,"App Settings",[this]{openLayerSettings();appearanceTab=true;invalidate();},layerSettings&&appearanceTab);
     navigation(h-54,"About",[this]{about=true;colors=layerSettings=editingBorder=false;editingRole.clear();invalidate();},about);
     const bool showSources=browsing && !libraryTools && (!remote || whPage!="details");
     const std::string title=libraryTools?(libraryItem?"Wallpaper details":"Library filters"):
         displays?(currentWallpapersPage || automationPage=="displays"?"Displays":"Wallpaper details"):
-        schedule?(automationPage=="rule"?"Edit schedule rule":automationPage=="rules"?"Conditional schedules":"Schedule"):
+        schedule?(automationPage=="rule"?"Edit schedule rule":automationPage=="rules"?"Conditional schedules":automationTitle):
         bucketsPage?(workspacePage?"Workspaces":"Buckets"):colors?(imageAdjustmentsPage?"Image adjustments":"Theme colours"):
-        about?"About Ballpaper":layerSettings?(appearanceTab?"App Settings":effectsTab?(effectAssignment?"Choose a transition":"Transitions"):
+        about?"About Ballpaper":layerSettings?(appearanceTab?"App Settings":effectsTab?(effectAssignment?"Choose a transition":effectsTitle):
         editingBorder?"Border colour":"Picker Styles"):showSources?"Library":"Wallpaper details";
     text(*root,left,25,title,25,ink,showSources?98:area-185,TextEllipsize::End,FontWeight::SemiBold);
     if(showSources) {

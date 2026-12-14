@@ -62,14 +62,14 @@ Pressing the shortcut again while the picker is open leaves that picker in place
 
 ## Make it yours
 
-Use the sidebar to open **Picker Styles**, **App Settings**, **Transitions**,
+Use the sidebar to open **Picker Styles**, **App Settings**, **Transition & Effects**,
 or **Theme colours**. The same pages have keyboard shortcuts.
 
 | Shortcut | Page | What it changes |
 | --- | --- | --- |
 | F2 | Picker Styles | Layout and per-layout styling |
 | F3 | App Settings | Glass, frosting and app background opacity |
-| F4 | Transitions | Browse, import and preview transitions |
+| F4 | Transition & Effects | Browse, import and preview transitions |
 | C | Theme colours | Hellwal palette generation and editing |
 | B | Buckets | Wallpaper collections and membership |
 | W | Wallhaven | Discovery, searches, collections and account settings |
@@ -103,7 +103,7 @@ application palette and light/dark mode. Use **Connect / refresh Noctalia** if t
 shell was unavailable. **Built-in** restores Ballpaper's original colours.
 Theme-linked borders follow the saved source.
 
-**Transitions** shows searchable preview cards. Hover to play a preview, select a card
+**Transition & Effects** shows searchable preview cards. Hover to play a preview, select a card
 to edit it, or use **Hide** and **Add effects** to organise your library.
 Role tags distinguish Departure, Expansion and Automatic swap.
 In a layer picker, choose departure and expansion independently and use
@@ -113,7 +113,7 @@ transitions play behind windows for automated swaps, and above the app for
 Library and Wallhaven selections before revealing your windows again.
 Open **Transition settings…** in the Library to choose the app’s effect. Its duration,
 direction and window-reveal timing save immediately, separately from
-**Schedule → Swap transition**. Each scheduled bucket supports
+**Automation → Swap transition**. Each scheduled bucket supports
 a fixed interval or random range, entered as hours, minutes and seconds.
 **Import effect…** accepts custom JSON/GLSL files; see [custom effects](custom-effects.md).
 
@@ -157,7 +157,7 @@ editor. Select how many wallpapers to keep (120 by default); the daemon refreshe
 the source hourly. Bucket cards show cached counts, refresh status, **Refresh**,
 **Edit filters…** and **Unlink**.
 
-To start from **Schedule**, choose **Add Wallhaven search / tags…**, set your
+To start from **Automation**, choose **Add Wallhaven search / tags…**, set your
 filters and choose **Use in schedule**. Choose or create a bucket if prompted,
 then set its interval and turn rotation on. A bucket rotates on displays using
 that bucket; choose it in **Displays** or activate it in **Buckets**.
@@ -195,7 +195,7 @@ Library's **Select** mode has visible checkboxes, Select all and Add to bucket c
 The same wallpaper can be in several buckets. Activate a bucket to filter Library
 and the layer picker. **All wallpapers** is always available.
 
-Open **Schedule** to set each bucket's interval and shuffle or sorting order.
+Open **Automation** to set each bucket's interval and shuffle or sorting order.
 Choose seconds, minutes, hours or days. Zero means off. Open **Workspaces** to
 assign a bucket or choose a fixed image for each Umbriel workspace. Assignments
 follow workspace moves between displays. Use named workspaces, including globally
