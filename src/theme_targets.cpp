@@ -13,6 +13,93 @@
 
 namespace ballpaper {
 namespace {
+std::string noctaliaMessage(const std::vector<std::string>& arguments, const std::atomic_bool* alive) {
+  if (alive && !*alive) throw std::runtime_error("Noctalia application cancelled");
+  std::vector<std::string> command{"noctalia", "msg"};
+  command.insert(command.end(), arguments.begin(), arguments.end());
+  const auto reply = runTool(command, std::chrono::seconds(5), alive);
+  if (reply.code || reply.output.starts_with("error:"))
+    throw std::runtime_error("Noctalia " + arguments.front() + " failed: " + (reply.error + reply.output).substr(0, 220));
+  const auto first = reply.output.find_first_not_of(" \t\r\n");
+  if (first == std::string::npos) return {};
+  return reply.output.substr(first, reply.output.find_last_not_of(" \t\r\n") - first + 1);
+}
+
+// Imported, unedited presets can be selected by their original Noctalia identity.
+// In newer Noctalia, the favourite for wallpaper.last overrides the global theme.
+// Keep that palette reference in sync without changing favourites or display paths.
+std::optional<std::pair<std::string, std::string>> importedNoctaliaSelection(const Json& palette) {
+  if (!palette.contains("theme") || themeEdited(palette)) return {};
+  const auto& theme = palette.at("theme");
+  const auto favorite = theme.value("extensions", Json::object()).value("noctalia", Json::object())
+                            .value("favorite", Json::object());
+  if (favorite.contains("theme_mode") && favorite.at("theme_mode") != theme.value("mode_policy", "dark")) return {};
+  const auto kind = favorite.value("palette_source", "");
+  const auto& source = theme.at("source");
+  const auto& recipe = theme.at("recipe");
+  const auto parameters = recipe.value("parameters", Json::object());
+  if (parameters.value("pure_black_dark", false) || parameters.value("high_contrast", false) ||
+      parameters.value("terminal_colors", "") == "standard") return {};
+  if (kind == "wallpaper") {
+    const auto scheme = favorite.value("wallpaper_scheme", recipe.value("scheme", ""));
+    if (source.value("kind", "") != "wallpaper-generated" || recipe.value("backend", "") != "noctalia-core" ||
+        scheme.empty() || scheme != recipe.value("scheme", "")) return {};
+    // A theme rebound to another image must still use its original sampled colours.
+    std::error_code error;
+    if (!fs::equivalent(source.value("wallpaper", ""), palette.value("wallpaper", ""), error)) return {};
+    return std::pair{kind, scheme};
+  }
+  if (kind != "builtin" && kind != "community" && kind != "custom") return {};
+  const auto name = favorite.value(kind + "_palette", "");
+  if (name.empty() || source.value("kind", "") != kind || source.value("identity", "") != name) return {};
+  return std::pair{kind, name};
+}
+
+void applyNoctaliaTheme(const Json& palette, const std::atomic_bool* alive) {
+  const auto wallpaper = palette.value("wallpaper", "");
+  if (!wallpaper.empty())
+    noctaliaMessage({"config-set", "wallpaper.last.path", Json(wallpaper).dump()}, alive);
+  auto selection = importedNoctaliaSelection(palette);
+  // Reuse a matching live preset only. Offline imports and missing/changed presets
+  // still use the portable copy, rather than silently selecting unrelated assets.
+  if (selection && noctaliaMessage({"color-scheme-get"}, alive) != selection->first + " " + selection->second)
+    selection.reset();
+  if (!selection) {
+    const auto data = noctaliaPalette(palette);
+    const auto name = palette.contains("theme") ? "ballpaper-" + themeIdentity(data.dump()) : "ballpaper";
+    const auto path = noctaliaPalettePath().parent_path() / (name + ".json");
+    if (fs::exists(path) && Json::parse(std::ifstream(path)) != data)
+      throw std::runtime_error("Existing Noctalia palette differs: " + path.string());
+    writeState(path, data);
+    selection = std::pair{std::string("custom"), name};
+  }
+  noctaliaMessage({"color-scheme-set", selection->first, selection->second}, alive);
+  const auto expected = selection->first + " " + selection->second;
+  auto verify = [&] {
+    const auto active = noctaliaMessage({"color-scheme-get"}, alive);
+    if (active != expected)
+      throw std::runtime_error("Noctalia kept '" + active.substr(0, 160) + "' active instead of '" + expected +
+                               "'. A saved wallpaper theme may be overriding it; existing favourites were kept.");
+  };
+  verify();
+  if (palette.contains("theme")) {
+    const auto policy = palette.at("theme").value("mode_policy", "dark");
+    noctaliaMessage({"theme-mode-set", policy}, alive);
+    verify();
+    if (policy != "auto") {
+      // Wallpaper generation is asynchronous; the resolved mode can briefly
+      // describe the preceding palette even after the new scheme is selected.
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+      while (noctaliaMessage({"theme-mode-get"}, alive) != policy) {
+        if (std::chrono::steady_clock::now() >= deadline)
+          throw std::runtime_error("Noctalia's active light/dark mode differs from the requested mode; its saved wallpaper theme may override it.");
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      }
+      verify();
+    }
+  }
+}
+
 void validateSettings(const ThemeSettings& settings) {
   for (const auto& target : settings.targets)
     if (target != "ballpaper" && target != "noctalia" && target != "hellwal") throw std::runtime_error("Unknown theme target: " + target);
@@ -182,17 +269,7 @@ void applyThemeTargets(const Json& palette, const std::vector<std::string>& targ
       if(target=="ballpaper"){writeState(palettePath(),upgradeTheme(palette));auto appearance=loadAppearance();appearance.colourSource="ballpaper";saveAppearance(appearance);}
       else if (target == "hellwal") applyPalette(palette, alive);
       else if (target == "noctalia") {
-        auto data=noctaliaPalette(palette);const auto name=palette.contains("theme")?"ballpaper-"+themeIdentity(data.dump()):"ballpaper";
-        auto path=noctaliaPalettePath().parent_path()/(name+".json");
-        if(fs::exists(path) && Json::parse(std::ifstream(path))!=data)throw std::runtime_error("Existing Noctalia palette differs: "+path.string());
-        writeState(path,data);
-        const auto reply = runTool({"noctalia", "msg", "color-scheme-set", "custom", name}, std::chrono::seconds(5), alive);
-        if (reply.code || reply.output.starts_with("error:"))
-          throw std::runtime_error("Palette saved; Noctalia refresh failed. Is Noctalia running? " + (reply.error + reply.output).substr(0, 160));
-        if(palette.contains("theme")){
-          const auto mode=runTool({"noctalia","msg","theme-mode-set",palette["theme"].value("mode_policy","dark")},std::chrono::seconds(5),alive);
-          if(mode.code || mode.output.starts_with("error:"))throw std::runtime_error("Palette activated; Noctalia mode policy failed: "+(mode.error+mode.output).substr(0,160));
-        }
+        applyNoctaliaTheme(palette, alive);
       }
     } catch (const std::exception& e) { if (!errors.empty()) errors += "; "; errors += target + ": " + e.what(); }
   }

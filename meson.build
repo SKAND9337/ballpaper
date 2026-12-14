@@ -73,8 +73,10 @@ executable('ballpaper', ['src/picker.cpp', 'src/file_chooser.cpp', 'src/layout_e
 media_deps = [dependency('libavformat'), dependency('libavcodec'), dependency('libavutil'), dependency('libswscale'), dependency('libswresample'), dependency('libpulse')]
 executable('ballpaperd', ['src/daemon.cpp', 'src/background.cpp', 'src/video.cpp', 'src/media_stream.cpp', 'src/audio_output.cpp', layer_h, layer_c],
   dependencies: [native_dep, media_deps], install: true)
-executable('ballpaperctl', 'src/control.cpp', dependencies: native_dep, install: true)
-executable('ballpaper-helper', 'src/helper.cpp', install: true)
+ballpaper_ctl = executable('ballpaperctl', 'src/control.cpp', dependencies: native_dep, install: true)
+ballpaper_helper = executable('ballpaper-helper', 'src/helper.cpp', install: true)
+test('noctalia-application', find_program('python3'), args: files('tests/noctalia_apply.py'),
+  env: ['BALLPAPER_TEST_BIN=' + meson.current_build_dir()], depends: [ballpaper_ctl, ballpaper_helper], timeout: 60)
 test('model-and-ipc', executable('model-test', 'tests/model_test.cpp', dependencies: common_dep))
 test('settings-migration', executable('settings-test', 'tests/settings_test.cpp', dependencies: common_dep))
 test('wallhaven', executable('wallhaven-test', 'tests/wallhaven_test.cpp', dependencies: common_dep))

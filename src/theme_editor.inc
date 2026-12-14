@@ -412,7 +412,8 @@ void importThemeUI(ThemeImportOptions options) {
         invalidate();
       }
     });
-    return "Import: " + std::to_string(report["imported"].get<int>()) + " associations; " +
+    return "Import: " + std::to_string(report["imported"].get<int>()) + " new/updated; " +
+           std::to_string(report["repeated"].get<int>()) + " already imported; " +
            std::to_string(report["issues"].size()) + " issues. Details: theme-import-report.json";
   });
 }

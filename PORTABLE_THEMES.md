@@ -108,7 +108,8 @@ Relocation updates the current/export path while retaining the original source
 path, and refuses destination collisions before moving associations.
 
 CLI imports print the full report. UI imports show issues in the Import / save page
-and save `theme-import-report.json` in Ballpaper's configuration directory.
+and save `theme-import-report.json` in Ballpaper's configuration directory. The
+summary distinguishes new/updated associations from themes already imported.
 Wallpaper files themselves are not copied. A missing community asset must be
 provided before a fresh import can resolve it; import does not download it.
 
@@ -145,8 +146,22 @@ constraint for edited custom associations. The portable bundle retains every
 colour exactly. Do not use Noctalia's derived output as a lossless replacement
 for the portable bundle. Generator revisions can also differ between installs.
 
-Only **Apply to Noctalia** uses IPC, to select a collision-checked,
-content-addressed custom palette. Offline export does not activate it. The old
+Only **Apply to Noctalia** uses IPC. It first synchronises Noctalia's
+`wallpaper.last.path` palette reference with the theme's linked wallpaper, without
+editing favourites or per-display wallpaper assignments. When an unedited import
+matches Noctalia's active saved preset, it selects that original source and scheme;
+Noctalia resolves the colours using its installed generator or palette asset.
+Imports with edits, extra colour transforms, or no matching active preset use a
+collision-checked, content-addressed custom palette instead.
+
+Ballpaper reads back the active scheme and explicit light/dark mode before reporting
+success. Noctalia versions that give favourites priority over global settings can
+still override an edited custom palette; this is reported as an application error
+and the favourite is preserved. Selecting a native preset is not a lossless replay
+of an old imported copy if Noctalia's generator or palette asset has since changed.
+The portable copy remains intact in Ballpaper.
+
+Offline export does not activate themes. The old
 opt-in `colors noctalia-saved on` live-favourite target remains available for
 compatibility; it is separate from one-time imports and requires running Noctalia.
 Hellwal exports retain its 16-slot template syntax and legacy aliases.
