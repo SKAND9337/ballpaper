@@ -991,6 +991,11 @@ private:
         importingEffect=false;editingEffectSearch=true;
       }else if(remote && !galleryActive() && onlineProvider=="Wallhaven" && !currentWallpapersPage &&
                automationPage.empty() && !layerSettings && !colors && !bucketsPage && !about){
+        if(libraryTools){
+          commitLibraryField();
+          if(!libraryEdit.empty())return;
+          libraryTools=false;
+        }
         openWallhaven("search");whEdit="q";whDraft=query;
       }else{
         resetNavigation();showLibrary();

@@ -20,6 +20,9 @@ def shot(name):sp.run(['grim','-o','HEADLESS-1',str(ARTIFACTS/(name+'.png'))],en
 def settings():return tomllib.loads((prefs/'wallhaven.toml').read_text())
 try:
     png(LIBRARY/'green.png',120,80,lambda x,y:(30,190,70))
+    write_data(LIBRARY/'green.png.source.json',dict(provider='Wallhaven',cache=False,
+        download='https://w.wallhaven.cc/full/ab/wallhaven-abc123.png',
+        page='https://wallhaven.cc/w/abc123',wallpaper=dict(id='abc123',provider='Wallhaven')))
     conf=ARTIFACTS/'sway.conf';conf.write_text('output HEADLESS-1 mode 1280x900\nseat seat0 fallback true\nfocus_follows_mouse no\nfor_window [app_id="ballpaper"] border none\n')
     start(['sway','-c',str(conf)],env,'sway')
     env['WAYLAND_DISPLAY']=wait_for(lambda:next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()),None),'No compositor')
@@ -75,6 +78,18 @@ try:
     click(700,145);field(400,280,'test-user')
     field(400,358,'exampleKeyForMaskingOnly');shot('account-key-masked')
     assert 'exampleKeyForMaskingOnly' not in (prefs/'wallhaven.toml').read_text()
+    # Ctrl+F must leave local annotations and focus the Wallhaven query field.
+    click(350,36);time.sleep(.4) # Local library.
+    click(250,850);time.sleep(.4) # Wallhaven details (offline metadata).
+    click(1000,322) # Edit local tags & notes.
+    click(300,490);keys('Keep this note')
+    keys('-M','ctrl','f','-m','ctrl','forest shortcut','-k','Return')
+    field(400,710,'Shortcut search');click(400,766)
+    wait_for(lambda:any(s['name']=='Shortcut search' and s['filters']['q']=='forest shortcut'
+                        for s in settings()['searches']),
+             'Ctrl+F from annotations did not focus Wallhaven search')
+    assert read_data(prefs/'library.toml')['items'][str(LIBRARY/'green.png')]['notes']=='Keep this note'
+    shot('annotation-search-shortcut')
     click(1050,100);shot('collections')
     # Compact layout uses the same controls and scroll behavior as other pages.
     sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
