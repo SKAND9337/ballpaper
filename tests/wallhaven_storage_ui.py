@@ -97,6 +97,9 @@ try:
     selection=sp.Popen(['wl-copy','--foreground'],stdin=sp.PIPE,text=True,env=env,start_new_session=True)
     processes.append(selection)
     with selection.stdin as pipe:pipe.write(clipboard)
+    wait_for(lambda:sp.run(['wl-paste','--no-newline','--type','text'],env=env,
+                          capture_output=True,text=True).stdout==clipboard,
+             'Clipboard owner did not publish the multiline note')
     keys('-M','ctrl','v','-m','ctrl');time.sleep(.3)
     click(1110,40)
     wait_for(lambda:annotation().get('notes')==clipboard,'Pasting notes collapsed the line break')
