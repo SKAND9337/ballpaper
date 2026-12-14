@@ -28,7 +28,7 @@ precision highp float;
 uniform sampler2D image;
 uniform vec2 size, capture_origin, capture_size, pixel_scale;
 uniform float frost, glass, selected, hovered, pressed, opacity, tint_fallback;
-uniform float surface, surface_opacity, corner_radius, prominent;
+uniform float surface, surface_opacity, corner_radius, prominent, secondary;
 uniform vec3 tint, base, sheen;
 varying vec2 local;
 float roundedDistance(vec2 p) {
@@ -89,6 +89,10 @@ void main() {
     vec3 fill = mix(tint, sheen, hovered * 0.12);
     fill *= 1.0 - pressed * 0.14;
     material = mix(vec4(fill, 1.0), material, glass * 0.16);
+  } else if (secondary > 0.5) {
+    float strength = mix(0.29, 0.21, glass) + hovered * 0.06 + selected * 0.12;
+    vec3 fill = tint * (1.0 - pressed * 0.14);
+    material = vec4(fill * strength, strength) + material * (1.0 - strength);
   }
   // Replace the sampled pixels: source-over would count the backdrop alpha twice.
   gl_FragColor = mix(original, material, coverage * opacity);
@@ -133,6 +137,7 @@ void GlassNode::draw(RenderBackend& backend, const CustomDrawContext& c) const {
   glUniform1f(loc("surface_opacity"), std::clamp(surfaceOpacity, 0.0F, 1.0F));
   glUniform1f(loc("corner_radius"), cornerRadius);
   glUniform1f(loc("prominent"), prominent);
+  glUniform1f(loc("secondary"), secondary);
   const auto tint=destructive?error:accent;
   glUniform3f(loc("tint"), tint.r,tint.g,tint.b);
   glUniform3f(loc("base"),base.r,base.g,base.b);

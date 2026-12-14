@@ -1,13 +1,28 @@
   std::string automationPage,automationEdit,automationDraft,conditionKind;
   Json automationStatus=Json::object(),automationHistory=Json::object(),scheduleSettings=defaultSchedules(),ruleDraft;
   Json automationPlayback=defaultPlaybackPolicy();
+  std::vector<CurrentWallpaper> automationWallpapers;
+  std::optional<float> batteryDrag;
+  bool displayRefreshPending=false;
   int ruleIndex=-1;
   void openSchedule(){
     automationPage.clear();automationEdit.clear();openBuckets();schedulePage=true;invalidate();
   }
-  void displayTabs(float left,bool current){
-    button(left,80,140,"Now showing",[this]{if(!currentWallpapersPage)openCurrentWallpapers();},current);
-    button(left+150,80,140,"Display controls",[this]{if(automationPage!="displays")openAutomation("displays");},!current);
+  void displayTabs(float left,float area) {
+    const float cell=std::min(144.F,(area-108)/3);
+    const std::array<std::string,3> labels{"Current Displays","Display Controls","Video Wallpaper"};
+    const std::array<std::string,3> pages{"","displays","video"};
+    for(std::size_t i=0;i<labels.size();++i){
+      const bool current=i==0?currentWallpapersPage:automationPage==pages[i];
+      button(left+i*(cell+8),80,cell,labels[i],[this,page=pages[i],current]{
+        if(current)return;
+        if(automationPage=="video"){
+          commitAutomationField();
+          if(!automationEdit.empty())return;
+        }
+        if(page.empty())openCurrentWallpapers();else openAutomation(page);
+      },current);
+    }
   }
   void openAutomation(const std::string& page) {
     currentWallpapersPage=false;
@@ -19,12 +34,33 @@
     invalidate();
   }
   void displayCommand(Json command) {
-    work([this,command]{
+    if(busy && command.empty()){displayRefreshPending=true;return;}
+    work([this,command,library=directory]{
       ensureDaemon(alive);
       if(!command.empty()){const auto result=request(command);if(!result.value("ok",false))throw std::runtime_error(result.value("error","Display command failed"));}
-      const auto state=request({{"command","status"}}),history=request({{"command","history"}});
-      DeferredCall::callLater([this,state,history]{if(!alive)return;automationStatus=state;automationHistory=history.value("history",Json::object());invalidate();});
-      return std::string("Display controls updated. Refresh after a wallpaper finishes loading.");
+      auto state=request({{"command","status"}});
+      if(command.value("command","")=="history"){
+        const auto target=command.value("output","");
+        const auto pending=[&]{
+          return std::ranges::any_of(state.at("outputs"),[&](const auto& row){
+            return row.value("name","")==target && !row.value("pending",Json()).is_null();
+          });
+        };
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(2);
+        while(alive && pending() && std::chrono::steady_clock::now()<deadline){
+          std::this_thread::sleep_for(std::chrono::milliseconds(80));
+          state=request({{"command","status"}});
+        }
+      }
+      auto wallpapers=currentWallpapers(state);
+      try{loadDisplayAnnotations(wallpapers,library);}catch(const std::exception& e){std::cerr<<"Cannot read display favourites: "<<e.what()<<'\n';}
+      const auto history=request({{"command","history"}});
+      DeferredCall::callLater([this,state,history,wallpapers=std::move(wallpapers)]() mutable {
+        if(!alive)return;
+        automationStatus=state;automationHistory=history.value("history",Json::object());
+        automationWallpapers=std::move(wallpapers);invalidate();
+      });
+      return std::string("Display controls updated.");
     });
   }
   void editRule(int index) {
@@ -34,8 +70,42 @@
     if(!ruleDraft.contains("interval_seconds"))ruleDraft["interval_seconds"]=ruleDraft.contains("bucket")?bucketConfig["buckets"].value(ruleDraft["bucket"].get<std::string>(),Json::object()).value("interval_seconds",0):0;
     pageScroll=0;invalidate();
   }
+  bool savePlaybackSetting(const std::string& key,const Json& value) {
+    try{
+      auto next=loadPlaybackPolicy();
+      next[key]=value;
+      savePlaybackPolicy(next);
+      automationPlayback=std::move(next);
+      status="Playback policy saved.";
+      invalidate();
+      return true;
+    }catch(const std::exception& e){status=e.what();invalidate();return false;}
+  }
+  static std::optional<int> batteryPercent(std::string_view text) {
+    if(text.ends_with('%'))text.remove_suffix(1);
+    if(text.empty())return {};
+    int value=0;
+    const auto [end,error]=std::from_chars(text.data(),text.data()+text.size(),value);
+    if(error!=std::errc{} || end!=text.data()+text.size() || value<0 || value>100)return {};
+    return value;
+  }
+  void finishPlaybackSlider() {
+    if(!batteryDrag)return;
+    const int percent=std::lround(*batteryDrag);
+    batteryDrag.reset();
+    if(percent!=automationPlayback.value("pause_below_percent",0))
+      savePlaybackSetting("pause_below_percent",percent);
+    invalidate();
+  }
   void commitAutomationField() {
     if(automationEdit.empty())return;
+    if(automationEdit=="@battery"){
+      const auto value=batteryPercent(automationDraft);
+      if(!value)status="Enter a whole percentage from 0 to 100.";
+      else if(savePlaybackSetting("pause_below_percent",*value))automationEdit.clear();
+      invalidate();
+      return;
+    }
     try {
       if(automationEdit=="@location") {
         const auto comma=automationDraft.find(',');if(comma==std::string::npos)throw std::runtime_error("Enter latitude, longitude in decimal degrees");
@@ -79,50 +149,118 @@
     text(*root,x,y,label,12,muted,width);
     button(x,y+22,width,automationEdit==pointer?automationDraft+"│":display,[this,pointer,display,kind]{commitAutomationField();if(!automationEdit.empty())return;automationEdit=pointer;automationDraft=display;conditionKind=kind;replaceInput=true;invalidate();},automationEdit==pointer);
   }
+  void renderVideoWallpaper(float left,float area,float h) {
+    displayTabs(left,area);
+    beginScroll(132,h-66,420);
+    const float x=left+16,right=left+area-16;
+    surface(*root,left,140,area,166,rgbHex(appColours.palette.container),12);
+    const std::array<std::pair<const char*,const char*>,3> rows{{
+      {"deduplicate_audio","Audio plays from only one source"},
+      {"pause_on_battery","Pause wallpaper video when on battery"},
+      {"mute_on_battery","Mute wallpaper audio when on battery"}
+    }};
+    float y=152;
+    for(const auto& [key,label]:rows){
+      const bool on=automationPlayback.value(key,false);
+      text(*root,x,y+10,label,14,ink,area-156);
+      button(right-112,y,52,"On",[this,key]{savePlaybackSetting(key,true);},on,34);
+      button(right-52,y,52,"Off",[this,key]{savePlaybackSetting(key,false);},!on,34);
+      y+=52;
+    }
+    surface(*root,left,322,area,94,rgbHex(appColours.palette.container),12);
+    text(*root,x,333,"Pause below battery level",14,ink,area-32);
+    const int saved=automationPlayback.value("pause_below_percent",0);
+    const bool editing=automationEdit=="@battery";
+    const float value=batteryDrag.value_or(editing?batteryPercent(automationDraft).value_or(saved):saved);
+    slider(x,354,area-110,value,0,100,0,[this](float percent){
+      automationEdit.clear();
+      batteryDrag=percent;
+    });
+    button(right-68,352,68,editing?automationDraft+"│":std::to_string(std::lround(value))+"%",
+           [this,saved,editing]{
+             if(editing)return;
+             automationEdit="@battery";automationDraft=std::to_string(saved);replaceInput=true;invalidate();
+           },editing,32);
+    text(*root,x,392,editing?"Enter to save · 0 disables the limit":"0 disables the limit",11,muted,area-32);
+    endScroll();
+  }
   void renderAutomation(float left,float area,float h) {
     if(automationPage=="displays") {
-      displayTabs(left,false);
-      button(left+300,80,area-300,"Refresh",[this]{displayCommand(Json::object());});
-      const auto outputs=automationStatus.value("outputs",Json::array());
-      beginScroll(130,h-70,470+outputs.size()*320);
-      float y=142;for(const auto& row:outputs) {
-        const auto name=row.at("name").get<std::string>();const bool locked=row.value("locked",false);
+      displayTabs(left,area);
+      button(left+area-84,80,84,"Refresh",[this]{displayCommand(Json::object());});
+      auto outputs=automationStatus.value("outputs",Json::array_t{});
+      std::ranges::sort(outputs,[](const auto& a,const auto& b){return a.at("name")<b.at("name");});
+      constexpr float stride=236;
+      beginScroll(130,h-70,142+outputs.size()*stride);
+      const float previewWidth=std::min(360.F,area*.43F);
+      const float previewX=left+area-previewWidth-14,bodyX=left+14,bodyWidth=previewX-bodyX-16;
+      const auto ids=bucketIds();
+      std::vector<std::string> names{"Use active bucket"};
+      for(const auto& id:ids)names.push_back(bucketConfig["buckets"][id]["name"]);
+      float y=142;
+      for(const auto& row:outputs) {
+        const float top=y;
+        y+=stride;
+        if(top+224<scrollTop+pageScroll || top>scrollBottom+pageScroll)continue;
+        const auto name=row.at("name").get<std::string>();
+        const bool locked=row.value("locked",false);
         const auto current=row.value("current",Json());
-        text(*root,left,y,name+" · "+std::to_string(row.value("width",0))+" × "+std::to_string(row.value("height",0)),18,ink,area);
-        text(*root,left,y+32,current.is_object()?current.value("path",""):"No wallpaper",11,muted,area);
-        const float third=(area-16)/3;
-        button(left,y+60,third,locked?"Allow rotation":"Lock rotation",[this,name,locked]{displayCommand({{"command",locked?"unlock":"lock"},{"output",name}});},locked);
-        button(left+third+8,y+60,third,"Previous wallpaper",[this,name]{displayCommand({{"command","history"},{"action","previous"},{"output",name}});});
-        button(left+2*(third+8),y+60,third,"Next in history",[this,name]{displayCommand({{"command","history"},{"action","next"},{"output",name}});});
-        const auto ids=bucketIds();std::vector<std::string> names{"Use active bucket"};for(const auto& id:ids)names.push_back(bucketConfig["buckets"][id]["name"]);
-        const auto assigned=bucketConfig.value("outputs",Json::object()).value(name,"");const auto at=std::ranges::find(ids,assigned);
-        dropdownButton(left,y+108,area,names,at==ids.end()?0:1+at-ids.begin(),[this,name,ids](int i){try{bucketConfig=changeBuckets(i?Json{{"action","assign-output"},{"bucket",ids[i-1]},{"output",name}}:Json{{"action","unassign-output"},{"output",name}});status="Display bucket saved.";}catch(const std::exception& e){status=e.what();}invalidate();});
-        text(*root,left,y+154,locked?"Automatic changes are locked. Manual choices still work.":"Automatic changes are allowed.",12,muted,area);
-        if(current.is_object() && isVideo(current.value("path",""))) {
-          button(left,y+184,110,current.value("paused",false)?"Resume":"Pause",[this,name,current]{displayCommand({{"command","playback"},{"output",name},{"property","pause"},{"value",!current.value("paused",false)}});});
-          button(left+120,y+184,110,current.value("muted",true)?"Unmute":"Mute",[this,name,current]{displayCommand({{"command","playback"},{"output",name},{"property","mute"},{"value",!current.value("muted",true)}});});
-          slider(left+245,y+202,area-245,current.value("volume",50),0,100,1,[this,name](float value){displayCommand({{"command","playback"},{"output",name},{"property","volume"},{"value",static_cast<int>(value)}});});
-        }
-        if(current.is_object() && isCachedWallhaven(current.value("path",""))) {
-          Item item;item.path=current.at("path");item.name=fs::path(item.path).stem().string();
-          const auto bucket=current.value("bucket",row.value("bucket",bucketConfig.at("active_bucket").get<std::string>()));
-          button(left,y+184,(area-8)/2,"Download current wallpaper",[this,item,bucket]{keepWallhaven(item,false,bucket);});
-          button(left+(area+8)/2,y+184,(area-8)/2,"Favourite & keep",[this,item,bucket]{keepWallhaven(item,true,bucket);});
-        }
-        const auto history=automationHistory.value(name,Json::object());
-        const auto historyCount=history.value("entries",Json::array()).size();
+        const auto path=current.is_object()?current.value("path",""):std::string{};
+        const auto item=std::ranges::find_if(automationWallpapers,[&](const auto& image){return image.output==name;});
+        surface(*root,left,top,area,224,rgbHex(appColours.palette.container),12);
+        text(*root,bodyX,top+13,name,23,ink,bodyWidth,TextEllipsize::End,FontWeight::SemiBold);
+        const auto assigned=bucketConfig.value("outputs",Json::object()).value(name,"");
+        const auto at=std::ranges::find(ids,assigned);
+        dropdownButton(bodyX,top+49,bodyWidth,names,at==ids.end()?0:1+at-ids.begin(),[this,name,ids](int i){
+          try{
+            bucketConfig=changeBuckets(i?Json{{"action","assign-output"},{"bucket",ids[i-1]},{"output",name}}:
+                Json{{"action","unassign-output"},{"output",name}});
+            status="Display bucket saved.";
+          }catch(const std::exception& e){status=e.what();}
+          invalidate();
+        },{},true);
+        text(*root,bodyX,top+89,std::to_string(row.value("width",0))+" × "+std::to_string(row.value("height",0)),
+             13,muted,bodyWidth);
+        text(*root,bodyX,top+111,path.empty()?"No wallpaper":fs::path(path).filename().string(),13,ink,bodyWidth);
+        const auto historyCount=automationHistory.value(name,Json::object()).value("entries",Json::array()).size();
         const auto rule=row.value("schedule_rule",std::string{});
-        text(*root,left,y+236,std::to_string(historyCount)+(historyCount==1?" wallpaper in history":" wallpapers in history")+
-             (rule.empty()?"":" · Rule: "+rule),12,muted,area);
-        text(*root,left,y+266,row.value("error",""),12,accent,area);y+=320;
+        const auto error=row.value("error",std::string{});
+        text(*root,bodyX,top+137,error.empty()?std::to_string(historyCount)+" in history"+(rule.empty()?"":" · Rule: "+rule):error,
+             12,error.empty()?muted:accent,bodyWidth);
+
+        surface(*root,previewX,top+14,previewWidth,146,rgbHex(appColours.palette.surface),9);
+        if(path.empty() || !thumbnail(path,previewX,top+14,previewWidth,146,9,512,true))
+          icon(previewX+(previewWidth-28)/2,top+73,path.empty() || !isVideo(path)?"photo":"player-play",28,muted);
+        const float controlsX=previewX+(previewWidth-136)/2;
+        squareIconButton(controlsX,top+171,"player-skip-back","Previous wallpaper",[this,name]{
+          displayCommand({{"command","history"},{"action","previous"},{"output",name}});
+        });
+        squareIconButton(controlsX+48,top+171,"player-skip-forward","Next wallpaper",[this,name]{
+          displayCommand({{"command","history"},{"action","next"},{"output",name}});
+        });
+        squareIconButton(controlsX+96,top+171,locked?"lock":"lock-open",locked?"Allow rotation":"Lock rotation",[this,name,locked]{
+          displayCommand({{"command",locked?"unlock":"lock"},{"output",name}});
+        },locked);
+        if(isVideo(path)) {
+          button(bodyX,top+172,66,current.value("paused",false)?"Resume":"Pause",[this,name,current]{displayCommand({{"command","playback"},{"output",name},{"property","pause"},{"value",!current.value("paused",false)}});},false,36);
+          button(bodyX+74,top+172,68,current.value("muted",true)?"Unmute":"Mute",[this,name,current]{displayCommand({{"command","playback"},{"output",name},{"property","mute"},{"value",!current.value("muted",true)}});},false,36);
+          slider(bodyX+152,top+176,bodyWidth-152,current.value("volume",50),0,100,1,[this,name](float value){
+            if(busy)return;
+            for(auto& output:automationStatus.at("outputs"))if(output.at("name")==name)
+              output["current"]["volume"]=static_cast<int>(value);
+          },[this,name](float value){
+            displayCommand({{"command","playback"},{"output",name},{"property","volume"},{"value",static_cast<int>(value)}});
+          });
+        }else if(item!=automationWallpapers.end() && item->item.metadata.value("provider","")=="Wallhaven"){
+          button(bodyX,top+172,bodyWidth-48,"Download",[this,row=*item]{keepCurrentWallpaper(row);},false,38);
+          displayFavouriteButton(bodyX+bodyWidth-40,top+171,*item);
+        }else if(item!=automationWallpapers.end()){
+          displayFavouriteButton(bodyX,top+171,*item);
+        }
       }
-      text(*root,left,y,"Video playback policy",18,ink,area);y+=36;
-      const std::vector<std::pair<std::string,std::string>> switches{{"deduplicate_audio","One audio source for duplicate videos"},{"pause_on_battery","Pause videos on battery"},{"mute_on_battery","Mute videos on battery"}};
-      for(const auto& [key,label]:switches){const bool on=automationPlayback.value(key,false);
-        button(left,y,area,label+(on?": On":": Off"),[this,key]{try{auto next=automationPlayback;next[key]=!next.value(key,false);savePlaybackPolicy(next);automationPlayback=next;status="Playback policy saved.";}catch(const std::exception& e){status=e.what();}invalidate();},on);y+=48;}
-      text(*root,left,y,"Pause below battery level (0 = off): "+std::to_string(automationPlayback.value("pause_below_percent",0))+"%",13,ink,area);
-      slider(left,y+36,area,automationPlayback.value("pause_below_percent",0),0,100,1,[this](float value){try{auto next=automationPlayback;next["pause_below_percent"]=static_cast<int>(value);savePlaybackPolicy(next);automationPlayback=next;}catch(const std::exception& e){status=e.what();}});
       endScroll();
+    }else if(automationPage=="video") {
+      renderVideoWallpaper(left,area,h);
     }else if(automationPage=="rules") {
       button(left+300,80,area-300,"New rule",[this]{editRule(-1);});
       const auto ruleCount=scheduleSettings["rules"].size();

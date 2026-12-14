@@ -37,9 +37,10 @@ nix run path:. -- --directory "$HOME/Pictures/Wallpapers"
 ### Main wallpaper picker
 
 `ballpaper` opens **Library**, with tabs for **Local**, **Wallhaven**, **Bing Daily**
-and **YouTube**. **Displays** opens **Now showing**, with a preview of the wallpaper
-on each display. Its **Display controls** tab has wallpaper history, rotation locks
-and video playback settings. **Theme colours**, **Picker Styles**,
+and **YouTube**. **Displays** opens **Current Displays**, with a preview and
+**Additional Settings** for each wallpaper. **Display Controls** has previews,
+wallpaper history and rotation locks, while **Video Wallpaper** holds audio and
+battery preferences. **Theme colours**, **Picker Styles**,
 **Transition & Effects** and **App Settings** are in the sidebar. Use **Back** or
 **Alt+Left** to leave a settings page or editor.
 Choose **Folder…** to browse folders, or press **Ctrl+L** to enter a path and choose
@@ -60,7 +61,7 @@ menu also offers 720p and 4K. Existing downloads are reused. Downloaded videos
 loop automatically and expose pause, mute and volume controls on the same page.
 Your wallpaper schedule can replace a video before it finishes. **Set & lock rotation**
 applies the selected video and locks automatic changes on the selected displays;
-use **Displays → Display controls → Allow rotation** to allow scheduled changes again.
+use the lock button in **Displays → Display Controls** to allow scheduled changes again.
 **Transition settings…** opens a dialog over the gallery for the effect, duration
 and window timing used when you apply a wallpaper. Scheduled changes have their
 own transition settings.
@@ -71,10 +72,12 @@ custom JSON/GLSL transitions. See [custom effects](docs/custom-effects.md).
 Use **Filters** to narrow the local gallery and **Details** to inspect a selected
 wallpaper. Right-click a gallery image for details and favourite/download actions.
 The menu keeps that image selected while you move the pointer. **Displays →
-Now showing** opens small previews and save actions for each
+Current Displays** opens previews and save actions for each
 display, including cached images supplied by schedules. It uses the displayed
 image's bucket folder, independently of the Library's active bucket. Refresh
-the view to see subsequent wallpaper changes.
+the view to see subsequent wallpaper changes. The heart adds or removes a
+favourite. In **Additional Settings**, edit tags and notes and use **Shift+Enter**
+to add a line to notes.
 
 The library starts with **Wall** unless you have saved another view. It has eight
 interchangeable views:
