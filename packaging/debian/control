@@ -10,7 +10,7 @@ Rules-Requires-Root: no
 Package: ballpaper
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}
-Recommends: ffmpeg, yt-dlp, wl-clipboard, xdg-utils, fonts-dejavu-core, pkexec
+Recommends: ffmpeg, yt-dlp, wl-clipboard, xdg-utils, fonts-dejavu-core, sudo
 Suggests: hellwal
 Description: Native Wayland wallpaper browser and engine
  Browse eight wallpaper layouts, apply images and transitions, and follow

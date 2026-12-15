@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Explicit consumer setup and one-time permission UI in private Sway."""
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess as sp
+import time
+import sys
+from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, ROOT, png, start, start_keyboard, stop, wait_for, processes, logs
+
+env=dict(os.environ,XDG_RUNTIME_DIR=str(RUNTIME),XDG_CONFIG_HOME=str(ARTIFACTS/'config'),
+         XDG_STATE_HOME=str(ARTIFACTS/"state ' $ test"),XDG_CACHE_HOME=str(ARTIFACTS/'cache'),
+         WLR_BACKENDS='headless',WLR_HEADLESS_OUTPUTS='1',WLR_RENDERER='pixman',LIBGL_ALWAYS_SOFTWARE='1',
+         BALLPAPER_SOCKET=str(RUNTIME/'ballpaper.sock'),DBUS_SYSTEM_BUS_ADDRESS='unix:path=/nonexistent')
+for key in ('WAYLAND_DISPLAY','DISPLAY','SWAYSOCK','UMBRIEL_SOCKET','NIRI_SOCKET','HYPRLAND_INSTANCE_SIGNATURE','DBUS_SESSION_BUS_ADDRESS'):
+    env.pop(key,None)
+if (Path('/var/lib/ballpaper')/('user-'+str(os.getuid()))).exists():
+    sys.exit('Refusing to exercise publication after live setup; use isolated unit tests.')
+helpers=ARTIFACTS/'helpers';helpers.mkdir()
+marker=ARTIFACTS/'authentication-started'
+for name in ('sudo','pkexec','noctalia'):
+    fake=helpers/name
+    fake.write_text('#!'+shutil.which('sh')+'\necho unexpected > '+shlex.quote(str(marker))+'\nexit 1\n')
+    fake.chmod(0o700)
+env['PATH']=str(helpers)+':'+env['PATH']
+def keys(*args):sp.run(['wtype','-s','150',*args,'-s','150'],env=env,check=True)
+def ctl(*args):return json.loads(sp.check_output([str(BIN/'ballpaperctl'),*args],env=env))
+def shot(name):sp.run(['grim',str(ARTIFACTS/(name+'.png'))],env=env,check=True)
+try:
+    config=ARTIFACTS/'sway.conf'
+    config.write_text('output HEADLESS-1 mode 1280x900\nseat seat0 fallback true\nfocus_follows_mouse no\ndefault_border none\n')
+    start(['sway','-c',str(config)],env,'sway')
+    env['WAYLAND_DISPLAY']=wait_for(lambda:next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()),None),'No compositor')
+    env['SWAYSOCK']=str(next(RUNTIME.glob('sway-ipc.*.sock')));start_keyboard(env)
+    image=LIBRARY/'login image.png';png(image,120,80,lambda x,y:(40,110,170))
+    app=start([str(BIN/'ballpaper'),'--windowed','--directory',str(LIBRARY)],env,'picker');time.sleep(1)
+    sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
+    pointer=sp.Popen([str(ROOT/'build/pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True)
+    processes.append(pointer);assert pointer.stdout.readline().strip()=='ready'
+    def point(command):
+        pointer.stdin.write(command+'\n');pointer.stdin.flush();assert pointer.stdout.readline().strip()=='ok';time.sleep(.15)
+    def click(x,y):point(f'move {x} {y} 1280 900');point('click')
+    def clipboard():
+        result=sp.run(['wl-paste','--no-newline'],env=env,text=True,capture_output=True,timeout=3)
+        return result.stdout if result.returncode==0 else ''
+    def choose(index):keys('-k','Home',*sum((['-k','Down'] for _ in range(index)),[]),'-k','Return')
+    click(70,160);click(552,99);shot('setup-choose-locker')
+    assert ctl('backgrounds','status')['lockscreen']['consumer']==''
+    click(450,212);choose(3) # Explicit Noctalia selection.
+    assert ctl('backgrounds','status')['lockscreen']['consumer']=='noctalia'
+    assert not ctl('backgrounds','status')['lockscreen']['enabled']
+    click(450,428)
+    guide=wait_for(lambda:clipboard() if 'noctalia msg config-set' in clipboard() else None,'No copied Noctalia instructions')
+    assert 'lockscreen.wallpaper' in guide and 'blurred_desktop false' in guide and 'refresh-command' in guide
+    assert not marker.exists(), 'Selecting or copying instructions changed the external consumer'
+    failed=sp.run([str(BIN/'ballpaperctl'),'backgrounds','enable','lockscreen'],env=env,capture_output=True,text=True)
+    assert failed.returncode and 'setup commands' in failed.stderr
+    shot('setup-noctalia-locker')
+    click(580,153);shot('setup-choose-greeter')
+    assert ctl('backgrounds','status')['greeter']['consumer']==''
+    click(450,212);choose(1) # ReGreet, not a distribution or Noctalia default.
+    assert ctl('backgrounds','status')['greeter']['consumer']=='regreet'
+    click(450,428)
+    wait_for(lambda:'[background]' in clipboard(),'ReGreet configuration was not copied')
+    assert '/user-'+str(os.getuid())+'/greeter.png' in clipboard()
+    ctl('backgrounds','enable','greeter') # Simulate explicit user confirmation of their configuration.
+    click(70,125)
+    keys('-k','Menu','-k','End','-k','Return','-k','Home','-k','Down','-k','Return')
+    state=Path(env['XDG_STATE_HOME'])/'ballpaper/backgrounds'
+    wait_for(lambda:(state/'greeter.png').exists(),'No prepared image')
+    time.sleep(.5);shot('one-time-permission-command')
+    click(450,298)
+    command=wait_for(lambda:clipboard() if clipboard().startswith('sudo -- ') else None,'No copied setup command')
+    args=shlex.split(command)
+    assert args[:2]==['sudo','--'] and Path(args[2]).name=='ballpaper-greeter-publish' and args[3:]==['--setup']
+    assert not marker.exists(), 'UI launched authentication'
+    click(70,160);click(552,99);click(580,153)
+    assert ctl('backgrounds','status')['greeter']['consumer']=='regreet'
+    click(450,212);choose(3)
+    assert not ctl('backgrounds','status')['greeter']['enabled']
+    click(450,428)
+    wait_for(lambda:'/var/lib/noctalia-greeter/greeter.toml' in clipboard(),'Noctalia Greeter file instructions missing')
+    assert 'services.displayManager' not in clipboard(), 'NixOS was assumed'
+    shot('setup-noctalia-greeter-file')
+    click(450,264);choose(1);click(450,428)
+    wait_for(lambda:'services.displayManager' in clipboard(),'Explicit NixOS instructions missing')
+    shot('setup-noctalia-greeter-nixos')
+    assert not marker.exists() and app.poll() is None
+    print(json.dumps({'result':'passed','checks':['explicit locker and greeter selection','Noctalia lock setup commands','configuration confirmation gate','one-time permission command','native and explicit NixOS guides','no automatic configuration or authentication'], 'artifacts':str(ARTIFACTS)}))
+
+finally:
+    for proc in reversed(processes):stop(proc)
+    for log in logs:log.close()
+    print('Artifacts:',ARTIFACTS,flush=True)

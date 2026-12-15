@@ -44,6 +44,7 @@ Recommends:     dejavu-sans-fonts
 Recommends:     ffmpeg
 Recommends:     yt-dlp
 Recommends:     polkit
+Recommends:     sudo
 Suggests:       hellwal
 
 %description

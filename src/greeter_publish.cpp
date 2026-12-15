@@ -33,7 +33,25 @@ void validatePng(const std::vector<unsigned char>& data) {
   require(pixels && ended,"Incomplete PNG image");
 }
 }
-void publishGreeterPng(const std::filesystem::path& source,const std::filesystem::path& directory,uid_t sourceOwner) {
+void setupGreeterDirectory(const std::filesystem::path& base,uid_t user) {
+  struct stat info{};
+  Fd parent{open(base.parent_path().c_str(),O_DIRECTORY|O_RDONLY|O_CLOEXEC|O_NOFOLLOW)};
+  require(parent.value>=0 && !fstat(parent.value,&info) && info.st_uid==geteuid() && !(info.st_mode&0022),"Unsafe background parent directory");
+  const auto name=base.filename().string();
+  require(!mkdirat(parent.value,name.c_str(),0755) || errno==EEXIST,"Cannot create background directory");
+  Fd root{openat(parent.value,name.c_str(),O_DIRECTORY|O_RDONLY|O_CLOEXEC|O_NOFOLLOW)};
+  require(root.value>=0 && !fstat(root.value,&info) && info.st_uid==geteuid() && !(info.st_mode&0022),"Unsafe background directory");
+  require(!fchmod(root.value,0755),"Cannot make background directory readable");
+  const auto child="user-"+std::to_string(user);
+  require(!mkdirat(root.value,child.c_str(),0755) || errno==EEXIST,"Cannot create user background directory");
+  Fd directory{openat(root.value,child.c_str(),O_DIRECTORY|O_RDONLY|O_CLOEXEC|O_NOFOLLOW)};
+  require(directory.value>=0 && !fstat(directory.value,&info) &&
+    (info.st_uid==geteuid() || info.st_uid==user) && !(info.st_mode&0022),"Unsafe user background directory");
+  // Only this dedicated directory becomes writable. Its parent remains owned
+  // by the administrator, so it cannot be replaced with a symlink on a rerun.
+  require(!fchown(directory.value,user,static_cast<gid_t>(-1)) && !fchmod(directory.value,0755),"Cannot grant background directory access");
+}
+void publishGreeterPng(const std::filesystem::path& source,const std::filesystem::path& directory,uid_t sourceOwner,uid_t parentOwner) {
   Fd input{open(source.c_str(),O_RDONLY|O_CLOEXEC|O_NONBLOCK|O_NOFOLLOW)};
   require(input.value>=0,"Cannot open background image (symlinks are not accepted)");
   struct stat info{};
@@ -47,12 +65,13 @@ void publishGreeterPng(const std::filesystem::path& source,const std::filesystem
     require(n>0,"Cannot read complete background image");at+=n;
   }
   validatePng(data);
-  // Never follow a user-controlled destination directory or file. In production
-  // this is /var/lib/ballpaper and the process owner is root.
+  // Never follow a destination symlink. Routine updates run as the user in
+  // their dedicated directory; legacy one-off publication runs as root.
   Fd parent{open(directory.parent_path().c_str(),O_DIRECTORY|O_RDONLY|O_CLOEXEC|O_NOFOLLOW)};
-  require(parent.value>=0 && !fstat(parent.value,&info) && info.st_uid==geteuid() && !(info.st_mode&0022),"Unsafe background parent directory");
+  require(parent.value>=0 && !fstat(parent.value,&info) && info.st_uid==parentOwner && !(info.st_mode&0022),"Unsafe background parent directory");
   const auto name=directory.filename().string();
-  require(!mkdirat(parent.value,name.c_str(),0755) || errno==EEXIST,"Cannot create background directory");
+  if(fstatat(parent.value,name.c_str(),&info,AT_SYMLINK_NOFOLLOW))
+    require(errno==ENOENT && !mkdirat(parent.value,name.c_str(),0755),"Cannot create background directory");
   Fd dest{openat(parent.value,name.c_str(),O_DIRECTORY|O_RDONLY|O_CLOEXEC|O_NOFOLLOW)};
   require(dest.value>=0 && !fstat(dest.value,&info) && info.st_uid==geteuid() && !(info.st_mode&0022),"Unsafe background destination directory");
   Fd lock{openat(dest.value,".publish.lock",O_CREAT|O_RDWR|O_CLOEXEC|O_NOFOLLOW,0600)};

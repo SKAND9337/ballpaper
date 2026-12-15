@@ -38,6 +38,7 @@ try:
     env['WAYLAND_DISPLAY']=display.name
     env['SWAYSOCK']=str(wait_for(lambda:next(RUNTIME.glob('sway-ipc.*.sock'),None),'No private IPC'))
     image=LIBRARY/'background.png';png(image,128,80,lambda x,y:(24,110,175))
+    ctl('backgrounds','select','lockscreen','swaylock')
     ctl('backgrounds','enable','lockscreen')
     lock=Path(ctl('backgrounds','set','lockscreen',image)['image'])
     greeter=Path(ctl('backgrounds','export','greeter',image)['exported_image'])

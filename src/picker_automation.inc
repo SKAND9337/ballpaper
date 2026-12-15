@@ -40,12 +40,14 @@
     button(left+120,80,112,"Rules",[this,rules]{if(!rules && settleTimer())openAutomation("rules");},rules);
   }
   void displayTabs(float left,float area) {
-    const float cell=std::min(144.F,(area-108)/3);
-    const std::array<std::string,3> labels{"Current Displays","Display Controls","Video Wallpaper"};
-    const std::array<std::string,3> pages{"","displays","video"};
+    const float cell=std::min(144.F,(area-226)/3);
+    const std::array<std::string,4> labels=area<700?
+        std::array<std::string,4>{"Current","Controls","Video","Lock & Login"}:
+        std::array<std::string,4>{"Current Displays","Display Controls","Video Wallpaper","Lock & Login"};
+    const std::array<std::string,4> pages{"","displays","video","backgrounds"};
     for(std::size_t i=0;i<labels.size();++i){
       const bool current=i==0?currentWallpapersPage:automationPage==pages[i];
-      button(left+i*(cell+8),80,cell,labels[i],[this,page=pages[i],current]{
+      button(left+i*(cell+8),80,i==3?std::max(110.F,cell):cell,labels[i],[this,page=pages[i],current]{
         if(current)return;
         if(automationPage=="video"){
           commitAutomationField();
@@ -205,6 +207,8 @@
     endScroll();
   }
   void renderAutomation(float left,float area,float h) {
+    if(automationPage=="backgrounds"){renderBackgroundSettings(left,area,h);return;}
+    if(automationPage=="greeter-command"){renderGreeterCommand(left,area,h);return;}
     if(automationPage=="displays") {
       displayTabs(left,area);
       button(left+area-84,80,84,"Refresh",[this]{displayCommand(Json::object());});

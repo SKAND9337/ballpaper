@@ -2,6 +2,7 @@
 #include "decoder.h"
 #include "process.h"
 #include "settings.h"
+#include "greeter_publish.h"
 #include <gio/gio.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -14,6 +15,11 @@ void validateTarget(const std::string& target) {
 }
 fs::path preferences(){return settingsPath("backgrounds.toml");}
 Json load(){return readSettings(preferences());}
+std::string shellQuote(const std::string& value) {
+  if(value.find_first_of("\r\n")!=std::string::npos)throw std::runtime_error("Command paths cannot contain a line break");
+  std::string result="'";for(const auto c:value)result+=c=='\''?"'\\''":std::string(1,c);
+  return result+"'";
+}
 fs::path trustedPublisher() {
   // Resolve the sibling of the running installed binary, never an executable
   // supplied by a wallpaper, a portal requester, or a writable PATH entry.
@@ -36,17 +42,43 @@ fs::path backgroundImagePath(const std::string& target) {
   validateTarget(target);
   return statePath().parent_path()/"backgrounds"/(target+".png");
 }
+fs::path publicGreeterImage(){return fs::path("/var/lib/ballpaper")/("user-"+std::to_string(getuid()))/"greeter.png";}
+bool greeterUpdatesReady() {
+  const auto directory=publicGreeterImage().parent_path();struct stat info{};
+  if(lstat(directory.parent_path().c_str(),&info) || !S_ISDIR(info.st_mode) || info.st_uid!=0 || (info.st_mode&0022))return false;
+  return !lstat(directory.c_str(),&info) && S_ISDIR(info.st_mode) && info.st_uid==getuid() &&
+    !(info.st_mode&0022) && (info.st_mode&0005)==0005 && !access(directory.c_str(),W_OK|X_OK);
+}
 Json backgroundTargetsStatus() {
   const auto config=load();Json result=Json::object();
   for(const auto* target:{"lockscreen","greeter"}) {
     const auto path=backgroundImagePath(target);
-    result[target]={{"enabled",config.value(target,Json::object()).value("enabled",false)},
+    const auto entry=config.value(target,Json::object());
+    result[target]={{"enabled",entry.value("enabled",false) && !entry.value("consumer",std::string{}).empty()},
+      {"consumer",entry.value("consumer",std::string{})},{"format",entry.value("format","file")},
       {"image",path.string()},{"exported",fs::is_regular_file(path)}};
   }
-  result["greeter"]["published_image"]="/var/lib/ballpaper/greeter.png";
-  result["greeter"]["authorization_required"]=true;
+  result["greeter"]["published_image"]=publicGreeterImage().string();
+  result["greeter"]["updates_ready"]=greeterUpdatesReady();
+  result["greeter"]["authorization_required"]=!greeterUpdatesReady();
   result["lockscreen"]["refresh_argv"]=config.value("lockscreen",Json::object()).value("refresh_argv",Json::array());
   return result;
+}
+void configureBackgroundConsumer(const std::string& target,const std::string& consumer,const std::string& format) {
+  validateTarget(target);
+  const std::vector<std::string> supported=target=="lockscreen"?
+    std::vector<std::string>{"swaylock","hyprlock","noctalia","custom"}:
+    std::vector<std::string>{"regreet","sddm","noctalia-greeter","custom"};
+  if(std::ranges::find(supported,consumer)==supported.end() || (format!="file" && format!="nixos"))
+    throw std::runtime_error("Unsupported background consumer or configuration format");
+  fs::create_directories(preferences().parent_path());SessionLock lock(preferences().string()+".lock");
+  if(!lock.acquired())throw std::runtime_error("Background settings are being changed by another process");
+  auto config=load();if(!config.contains(target))config[target]=Json::object();auto& entry=config[target];
+  if(entry.value("consumer",std::string{})!=consumer || entry.value("format","file")!=format) {
+    entry["enabled"]=false;
+    if(target=="lockscreen")entry["refresh_argv"]=Json::array();
+  }
+  entry["consumer"]=consumer;entry["format"]=format;writeSettings(preferences(),config);
 }
 void configureBackgroundRefresh(const std::vector<std::string>& argv) {
   if(argv.size()>64)throw std::runtime_error("Too many refresh arguments");
@@ -59,11 +91,16 @@ void configureBackgroundRefresh(const std::vector<std::string>& argv) {
 void configureBackgroundTarget(const std::string& target,bool enabled) {
   validateTarget(target);fs::create_directories(preferences().parent_path());SessionLock lock(preferences().string()+".lock");
   if(!lock.acquired())throw std::runtime_error("Background settings are being changed by another process");
-  auto config=load();config[target]["enabled"]=enabled;writeSettings(preferences(),config);
+  auto config=load();
+  if(enabled && config.value(target,Json::object()).value("consumer",std::string{}).empty())
+    throw std::runtime_error("Choose your locker or greeter in Displays > Lock & Login before enabling exports");
+  if(enabled && target=="lockscreen" && config[target].value("consumer","")=="noctalia" && config[target].value("refresh_argv",Json::array()).empty())
+    throw std::runtime_error("Run the Noctalia setup commands shown in Displays > Lock & Login before enabling exports");
+  config[target]["enabled"]=enabled;writeSettings(preferences(),config);
 }
 void requireBackgroundTarget(const std::string& target) {
   validateTarget(target);
-  if(!load().value(target,Json::object()).value("enabled",false))
+  if(!backgroundTargetsStatus()[target].value("enabled",false))
     throw std::runtime_error("Configure your "+target+" to read Ballpaper's image, then enable that background target");
 }
 PreparedBackground::PreparedBackground(const fs::path& source,const std::string& target,const std::atomic_bool& alive,bool adjustments) {
@@ -89,7 +126,7 @@ fs::path PreparedBackground::snapshot() {
   std::ifstream input(directory/"image.png",std::ios::binary);char bytes[65536];
   while(input.read(bytes,sizeof(bytes)) || input.gcount())g_checksum_update(hash,reinterpret_cast<const guchar*>(bytes),input.gcount());
   if(!input.eof())throw std::runtime_error("Cannot read background snapshot");
-  const auto path=destination.parent_path()/("lockscreen-"+std::string(g_checksum_get_string(hash))+".png");
+  const auto path=destination.parent_path()/(destination.stem().string()+"-"+std::string(g_checksum_get_string(hash))+".png");
   if(link((directory/"image.png").c_str(),path.c_str()) && errno!=EEXIST)throw std::runtime_error("Cannot preserve background snapshot");
   return path;
 }
@@ -112,30 +149,41 @@ void PreparedBackground::refreshConsumer(const std::atomic_bool& alive) {
 fs::path exportBackgroundImage(const fs::path& source,const std::string& target,const std::atomic_bool& alive,bool adjustments) {
   PreparedBackground prepared(source,target,alive,adjustments);return prepared.commit();
 }
-void publishGreeterBackground(const fs::path& image,const std::atomic_bool& alive) {
+std::string greeterSetupCommand() {
   const auto publisher=trustedPublisher();
-  const auto result=runTool({"pkexec",publisher.string(),"--publish",image.string()},std::chrono::seconds(120),&alive);
-  if(result.code==126)throw std::runtime_error("Login background authorization was cancelled; the previous login background is unchanged");
-  if(result.code)throw std::runtime_error("Could not publish login background: "+(result.error+result.output).substr(0,300));
+  return "sudo -- "+shellQuote(publisher.string())+" --setup";
 }
 Json setBackgroundImage(const fs::path& source,const std::string& target,const std::atomic_bool& alive,bool adjustments) {
   requireBackgroundTarget(target);
   PreparedBackground prepared(source,target,alive,adjustments);
+  if(target=="greeter") {
+    const auto path=prepared.commit();
+    if(greeterUpdatesReady()) {
+      publishGreeterPng(path,publicGreeterImage().parent_path(),getuid(),0);
+      return {{"ok",true},{"target",target},{"published",true},{"image",publicGreeterImage().string()}};
+    }
+    return {{"ok",true},{"target",target},{"published",false},{"exported_image",path.string()},
+      {"published_image",publicGreeterImage().string()},{"command",greeterSetupCommand()},
+      {"next_step","Run this one-time setup command, then apply the prepared image. Later changes need no terminal command."}};
+  }
   prepared.refreshConsumer(alive);
   const auto path=prepared.commit();
-  if(target=="greeter")publishGreeterBackground(path,alive);
-  return {{"ok",true},{"target",target},{"image",target=="greeter"?"/var/lib/ballpaper/greeter.png":path.string()},
+  return {{"ok",true},{"target",target},{"image",path.string()},
     {"takes_effect","when the consumer reloads its background; running programs may cache images"}};
 }
 std::string backgroundSetup(const std::string& app) {
   const auto lock=backgroundImagePath("lockscreen").string();
+  const auto greeter=publicGreeterImage().string();
   if(lock.find_first_of("\r\n")!=std::string::npos)throw std::runtime_error("Background path cannot contain a line break");
   if(app=="swaylock")return "# Merge into ~/.config/swaylock/config\nimage="+lock+"\nscaling=fill\n";
   if(app=="hyprlock")return "# Set path in your existing background block; retain your authentication widgets.\nbackground {\n    path = "+lock+"\n}\n";
-  if(app=="regreet")return "# Merge into /etc/greetd/regreet.toml\n[background]\npath = \"/var/lib/ballpaper/greeter.png\"\nfit = \"Cover\"\n";
-  if(app=="sddm")return "# For themes supporting the background key, merge into theme.conf.user\n[General]\nbackground=/var/lib/ballpaper/greeter.png\n";
-  if(app=="noctalia")return "# Merge into Noctalia's configuration\n[lockscreen]\nwallpaper = "+Json(lock).dump()+"\nblurred_desktop = false\n";
-  if(app=="noctalia-greeter")return "# Merge into the greeter's declarative configuration\n[appearance.wallpaper]\npath = \"/var/lib/ballpaper/greeter.png\"\nfill_mode = \"crop\"\n";
+  if(app=="regreet")return "# Merge into /etc/greetd/regreet.toml (or your configured --config file).\n[background]\npath = "+Json(greeter).dump()+"\nfit = \"Cover\"\n";
+  if(app=="sddm")return "# Merge into your active SDDM theme's theme.conf.user.\n# Requires a theme supporting the background key.\n[General]\nbackground="+greeter+"\n";
+  if(app=="noctalia")return "# Run once in a terminal with Noctalia running.\nnoctalia msg config-set lockscreen.wallpaper "+shellQuote(Json(lock).dump())+"\nnoctalia msg config-set lockscreen.blurred_desktop false\nballpaperctl backgrounds refresh-command noctalia msg config-set lockscreen.wallpaper '{image:toml}'\n";
+  if(app=="noctalia-greeter")return "# Merge into /var/lib/noctalia-greeter/greeter.toml.\n# If managed by NixOS, select NixOS configuration instead.\n[appearance.wallpaper]\npath = "+Json(greeter).dump()+"\nfill_mode = \"crop\"\n";
+  if(app=="noctalia-greeter-nixos")return "# Merge into your NixOS configuration.\nservices.displayManager.noctalia-greeter.settings.appearance.wallpaper = {\n  path = "+Json(greeter).dump()+";\n  fill_mode = \"crop\";\n};\n# Rebuild for the next boot and reboot when convenient.\n";
+  if(app=="custom-lockscreen")return "# Configure your locker's background image setting to use:\n"+lock+"\n# Configure its reload command if it caches image paths.\n";
+  if(app=="custom-greeter")return "# Configure your greeter's background image setting to use:\n"+greeter+"\n# Keep its existing login and authentication settings.\n";
   throw std::runtime_error("Setup supports swaylock, hyprlock, regreet, sddm, noctalia and noctalia-greeter");
 }
 }

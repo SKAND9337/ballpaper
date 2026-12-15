@@ -28,6 +28,8 @@ int main(int argc,char** argv) {
     std::atomic_bool alive=true;
     check(!backgroundTargetsStatus()["lockscreen"]["enabled"],"Targets must be opt-in");
     fails([&]{setBackgroundImage(source,"lockscreen",alive);});
+    fails([&]{configureBackgroundTarget("lockscreen",true);});
+    configureBackgroundConsumer("lockscreen","custom");
     configureBackgroundTarget("lockscreen",true);
     saveImageAdjustments(source,{120});
     const auto result=setBackgroundImage(source,"lockscreen",alive);
@@ -60,9 +62,28 @@ int main(int argc,char** argv) {
     fails([&]{setBackgroundImage(source,"lockscreen",alive);});
     check(bytes(image)==beforeRefreshFailure,"Failed refresh replaced stable image");
     configureBackgroundRefresh({});
+    configureBackgroundConsumer("lockscreen","noctalia");
+    check(!backgroundTargetsStatus()["lockscreen"]["enabled"],"Changing consumers must require setup confirmation");
+    fails([&]{configureBackgroundTarget("lockscreen",true);});
+    check(backgroundSetup("noctalia").find("blurred_desktop false")!=std::string::npos &&
+          backgroundSetup("noctalia").find("refresh-command")!=std::string::npos,"Noctalia guide lacks setup steps");
+    configureBackgroundConsumer("lockscreen","custom");configureBackgroundTarget("lockscreen",true);
     for(const auto* name:{"swaylock","hyprlock","regreet","sddm","noctalia","noctalia-greeter"})check(!backgroundSetup(name).empty(),"Missing setup adapter");
     fails([&]{backgroundSetup("unknown");});fails([&]{configureBackgroundTarget("desktop",true);});
     const auto system=root/"system";fs::create_directory(system);fs::permissions(system,fs::perms::owner_all);
+    const auto shared=system/"shared";
+    setupGreeterDirectory(shared,getuid());
+    setupGreeterDirectory(shared,getuid()); // Setup is repeatable without broadening access.
+    const auto userDirectory=shared/("user-"+std::to_string(getuid()));
+    publishGreeterPng(image,userDirectory,getuid());
+    check(bytes(userDirectory/"greeter.png")==bytes(image),"Unprivileged publication after setup failed");
+    exportBackgroundImage(source,"lockscreen",alive,true);
+    publishGreeterPng(image,userDirectory,getuid());
+    check(bytes(userDirectory/"greeter.png")==bytes(image),"Repeated publication after setup failed");
+    fs::remove(userDirectory/"greeter.png");fs::remove(userDirectory/".publish.lock");fs::remove(userDirectory);
+    fs::create_directory_symlink(root,userDirectory);
+    fails([&]{setupGreeterDirectory(shared,getuid());});
+    check(fs::is_symlink(userDirectory),"Setup followed or replaced an unsafe directory");
     const auto destination=system/"ballpaper";
     publishGreeterPng(image,destination,getuid());
     const auto published=bytes(destination/"greeter.png");check(published==bytes(image),"Published image differs");
