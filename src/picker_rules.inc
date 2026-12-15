@@ -79,6 +79,10 @@
     if(value.is_string())for(const std::string name:{"sunrise","sunset"})if(value.get_ref<const std::string&>().starts_with(name))return name;
     return {};
   }
+  static std::string solarFieldBase(std::string_view id,const Json& value) {
+    if(id.starts_with("/when/") && (id.ends_with("/time/0") || id.ends_with("/time/1")))return solarBase(value);
+    return {};
+  }
   std::string ruleFieldValue(const std::string& id) const {
     if(id=="@location"){
       const auto location=scheduleSettings.value("location",Json::object());
@@ -89,7 +93,7 @@
     if(id=="@minutes")return std::to_string(seconds/60%60);
     if(id=="@seconds")return std::to_string(seconds%60);
     const auto& value=ruleDraft.at(Json::json_pointer(id));
-    if(const auto base=solarBase(value);!base.empty()){
+    if(const auto base=solarFieldBase(id,value);!base.empty()){
       const auto offset=value.get<std::string>().substr(base.size());
       return offset.empty()?"0":offset;
     }
@@ -129,7 +133,7 @@
     }
     const Json::json_pointer pointer(id);
     auto& value=next[pointer];
-    if(const auto base=solarBase(value);!base.empty()){
+    if(const auto base=solarFieldBase(id,value);!base.empty()){
       const auto offset=ruleNumber(draft,-720,720,"Use minutes before (-) or after "+base+", up to 720.");
       value=base+(offset?(offset>0?"+":"")+std::to_string(offset):"");
       return next;

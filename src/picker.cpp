@@ -2719,7 +2719,14 @@ private:
     auto percent=[&](float y,const std::string& label,const std::string& id,float value,float Appearance::* member) {
       const bool editing=automationEdit==id;
       text(*root,x,y+10,label,14,ink,150);
-      slider(x+158,y+4,inner-158-84,value,0,100,1,[this,member](float v){automationEdit.clear();appearance.*member=v;previewAppearance();});
+      slider(x+158,y+4,inner-158-84,value,0,100,1,[this,member,id](float v){
+        if(automationEdit==id)automationEdit.clear();
+        else {
+          commitAutomationField();
+          if(!automationEdit.empty())return;
+        }
+        appearance.*member=v;previewAppearance();
+      });
       const auto shown=std::to_string(static_cast<int>(std::round(value)));
       button(right-68,y+3,68,editing?automationDraft+"│":shown+"%",[this,id,shown,editing]{
         if(editing)return;

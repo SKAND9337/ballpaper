@@ -75,6 +75,12 @@ try:
     shot('rule-sunset')
     click(690,306);keys('-k','minus','45','-k','Return')
     click(1015,99);wait_for(lambda:rules()[1]['when']=={'all':[{'time':['sunset-45','00:00']}]},'Solar offset did not save')
+    # Solar words in names remain plain text, including when confirming an unchanged field.
+    for name in ('sunrise','sunset rule','Second screen'):
+        click(979,514);click(400,99);keys(name,'-k','Return');click(1015,99)
+        assert rules()[1]['id']==name,'Solar-prefixed rule could not be renamed'
+        click(979,514);click(400,99);keys('-k','Return');click(1015,99)
+        assert rules()[1]['id']==name,'Rule name was displayed as a solar offset'
     # Names stay unique, and a failed save keeps the editor open.
     click(979,514);click(400,99);keys('Work week','-k','Return');click(1015,99)
     assert rules()[1]['id']=='Second screen';shot('duplicate-name')
@@ -113,6 +119,16 @@ try:
     click(1026,152);keys('55','-k','Return','-k','Escape');keys('-k','Escape')
     assert app.poll() is None;keys('-k','Escape');keys('-k','Return')
     wait_for(lambda:opacity()==55,'Enter did not save from the dialog')
+    # Moving to the other slider commits typed percentages; invalid input stays editable.
+    settings();click(1026,152);keys('40');click(700,200);click(1000,840)
+    assert opacity()==40,'Frosting slider discarded typed opacity'
+    click(1026,196);keys('35');click(700,156);click(1000,840)
+    assert read_data(appearance)['frosting']==35,'Opacity slider discarded typed frosting'
+    before=read_data(appearance)
+    click(1026,152);keys('101');click(700,200);click(1000,840)
+    assert read_data(appearance)==before,'Another slider discarded an invalid percentage'
+    keys('-M','ctrl','a','-m','ctrl','55');click(700,200);click(1000,840)
+    assert opacity()==55,'Invalid percentage did not remain editable'
     # Closing from the app or compositor asks first, and the window keeps working.
     settings();click(1026,152);keys('65','-k','Return');click(1051,41);time.sleep(.3)
     assert app.poll() is None,'Close button dropped unsaved changes'
