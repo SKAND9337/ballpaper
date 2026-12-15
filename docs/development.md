@@ -130,8 +130,11 @@ Spinning slats uses the existing Studio shader with the selected image on both
 faces and transparency between slats. Do not add reduced imitations of existing
 effects for new roles. Wallpaper swap shaders are not picker transitions.
 
-`tests/schedule_ui.py` verifies Automation effect controls, mixed durations, random
+`tests/schedule_ui.py` verifies Automation effect controls, timers in seconds, random
 ranges, invalid-range rejection, enable/disable retention and compact editing.
+`tests/automation_ui.py` verifies the Automation tabs, live pause state, guided rule
+editing, delete confirmation, and the unsaved changes dialog for rules and App Settings,
+including window close requests.
 `tests/random_schedule.py` verifies persisted random waits across service restarts,
 actual timed swaps and disabling rotation. Bucket unit tests cover legacy fixed
 intervals, range validation and sampling once per cycle.

@@ -22,47 +22,55 @@ try:
     app=start([str(BIN/'ballpaper'),'--windowed','--directory',str(LIBRARY)],env,'app');time.sleep(.8)
     pointer=sp.Popen([str(BIN/'pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True);processes.append(pointer)
     assert pointer.stdout.readline().strip()=='ready'
-    schedule_offset=64
     def click(x,y):
-        if x>190:y+=schedule_offset
         for command in (f'move {x} {y} 1024 768','click'):
             pointer.stdin.write(command+'\n');pointer.stdin.flush();assert pointer.stdout.readline().strip()=='ok'
         time.sleep(.15)
-    click(75,269);shot('schedule-initial')
-    click(500,258);keys('-k','Home','-k','Down','-k','Down','-k','Down','-k','Return')
+    click(75,269);time.sleep(1);shot('schedule-initial')
+    click(500,603);keys('-k','Home','-k','Down','-k','Down','-k','Down','-k','Return')
     wait_for(lambda:effect()['effect']=='wipe','Schedule effect did not save')
-    click(583,300);assert effect()['duration_ms']==2500,effect()
-    click(900,258);keys('-k','End','-k','Return');assert effect()['direction']=='down'
-    # Editing fields stays on Schedule, with both effect and bucket controls visible.
-    click(412,418);keys('1','-k','Tab','30','-k','Tab','5');shot('fixed-duration-inline')
-    click(948,418);wait_for(lambda:bucket()['interval_seconds']==5405,'Mixed duration did not save')
-    assert bucket()['interval_max_seconds']==5405 and bucket()['rotation_enabled']
-    click(280,418);keys('-k','End','-k','Return')
-    click(412,418);keys('0','-k','Tab','15','-k','Tab','0')
-    click(412,458);keys('2','-k','Tab','0','-k','Tab','0');shot('random-range-inline')
-    click(948,418);wait_for(lambda:bucket()['interval_max_seconds']==7200,'Random range did not save')
-    assert bucket()['interval_seconds']==900
-    click(600,502);keys('-k','End','-k','Up','-k','Return');assert bucket()['order']=='oldest' and bucket()['interval_max_seconds']==7200
-    click(940,378);assert not bucket()['rotation_enabled'] and bucket()['interval_seconds']==900
-    click(940,378);assert bucket()['rotation_enabled'] and bucket()['interval_max_seconds']==7200
-    shot('schedule-saved')
-    # Reversed range preserves the saved configuration; Escape cancels inline edits.
-    before=bucket();click(412,458);keys('0');click(948,418)
+    click(580,646);assert effect()['duration_ms']==2500,effect()
+    click(900,603);keys('-k','End','-k','Return');assert effect()['direction']=='down'
+    def timer():return bucket()['interval_seconds'],bucket()['interval_max_seconds'],bucket()['rotation_enabled']
+    MODE,MINUS,SECONDS,PLUS=[(x,249) for x in (490,596,676,756)]
+    SHORTEST,LONGEST=(620,249),(732,249)
+    ON,OFF=(892,201),(952,201)
+    # Every: typed seconds and one-second steps. Setting a time does not switch the timer on.
+    click(*SECONDS);keys('80');shot('seconds-draft');keys('-k','KP_Enter')
+    wait_for(lambda:bucket()['interval_seconds']==80,'Seconds did not save');assert not bucket()['rotation_enabled']
+    click(*PLUS);assert timer()[:2]==(81,81)
+    click(*MINUS);click(*MINUS);assert timer()[:2]==(79,79);shot('every-79')
+    click(*ON);assert timer()==(79,79,True)
+    # Choosing the other mode swaps the controls beside it and leaves the timer running.
+    click(*MODE);shot('timer-modes');keys('-k','Home','-k','Return');assert timer()==(39,118,True),timer()
+    click(*SHORTEST);keys('900','-k','Tab','7200','-k','Return');shot('random-range')
+    wait_for(lambda:timer()==(900,7200,True),'Random range did not save')
+    # Each mode gets its own times back.
+    click(*MODE);keys('-k','End','-k','Return');assert timer()==(79,79,True),timer()
+    click(*MODE);keys('-k','Home','-k','Return');assert timer()==(900,7200,True),timer()
+    # Bucket Added Order is last, and unavailable without chosen wallpapers.
+    click(400,317);shot('shuffle-styles');keys('-k','End','-k','Return');assert bucket()['order']=='oldest',bucket()
+    click(*OFF);assert timer()==(900,7200,False)
+    click(*ON);assert timer()==(900,7200,True);shot('schedule-saved')
+    # Invalid input keeps the saved timer, and Escape cancels it.
+    before=bucket();click(*LONGEST);keys('0','-k','Return')
     assert bucket()==before,'Invalid range replaced saved timing'
     shot('invalid-range');keys('-k','Escape')
     sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
     time.sleep(.3);shot('schedule-compact')
-    # Scroll the fixed-effect card upward to keep the interval fields visible.
-    for command in ('move 600 300 1024 768','smooth 64'):
-        pointer.stdin.write(command+'\n');pointer.stdin.flush();assert pointer.stdout.readline().strip()=='ok'
-    time.sleep(.2);schedule_offset=0
-    click(412,458);keys('3');shot('random-range-compact-inline');click(644,418)
-    wait_for(lambda:bucket()['interval_max_seconds']==10800,'Compact maximum input did not save')
+    # Leaving the page saves a finished value that was not confirmed with Enter.
+    click(386,295);keys('10800');shot('random-range-compact-inline');click(75,197)
+    wait_for(lambda:bucket()['interval_max_seconds']==10800,'Leaving the page dropped the typed time')
+    click(75,269)
     keys('-k','Page_Down');shot('schedule-compact-scrolled')
     click(75,197);shot('buckets-without-library-folder')
     click(75,128);shot('library-without-swap-controls')
     assert effect()['effect']=='wipe' and effect()['duration_ms']==2500 and effect()['direction']=='down'
     assert app.poll() is None,'Schedule editor crashed'
+    # Closing from the compositor also keeps a typed time.
+    click(75,269);click(386,295);keys('9000');sp.run(['swaymsg','[app_id="ballpaper"] kill'],env=env,check=True,stdout=sp.DEVNULL)
+    wait_for(lambda:app.poll() is not None,'Window did not close')
+    assert timer()==(900,9000,True),'Closing dropped the typed time'
     print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS))),flush=True)
 except Exception:
     shot('failure');raise

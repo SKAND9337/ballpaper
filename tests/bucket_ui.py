@@ -38,19 +38,21 @@ try:
     wait_for(lambda:bucket('Nature').get('picker_view')=='fan','Bucket style dropdown failed')
     shot('buckets-wide')
     keys('n');keys('Shared','-k','Return');click(1000,316)
-    time.sleep(.8);click(270,752);click(800,752) # Add directly to the retained Shared destination.
+    time.sleep(.8);click(484,292);click(484,532);click(995,292);shot('selection-order')
+    click(800,752) # Add directly to the retained Shared destination.
     wait_for(lambda:len(bucket('Shared')['members'])==3,'Overlapping bucket membership failed')
+    names=sorted(bucket('Nature')['members'])
+    assert bucket('Shared')['members']==[names[0],names[2],names[1]],'Wallpapers were not added in the order they were selected'
     click(1100,264);keys('-k','Home','-k','Down','-k','Down','-k','Down','-k','Return')
     wait_for(lambda:bucket('Shared').get('picker_view')=='wall','Second bucket style failed')
     assert bucket('Nature')['picker_view']=='fan'
     click(350,210);wait_for(lambda:config()['buckets'][config()['active_bucket']]['name']=='Shared','Active bucket did not save')
-    click(75,269);shot('schedule-wide')
-    # All, Nature, Shared: scroll to the third card and edit its inline fields.
-    keys('-k','Page_Down','-k','Page_Down')
-    click(412,598);keys('1','-k','Tab','0','-k','Tab','0','-k','Return')
+    click(75,269);time.sleep(1);shot('schedule-wide')
+    # All, Nature, Shared: edit the third card.
+    click(932,625);keys('3600','-k','Return')
     wait_for(lambda:bucket('Shared')['interval_seconds']==3600,'Inline timer fields failed')
-    click(600,642);keys('-k','Down','-k','Return')
-    wait_for(lambda:bucket('Shared')['order']=='name','Order dropdown failed')
+    click(400,693);keys('-k','End','-k','Return')
+    wait_for(lambda:bucket('Shared')['order']=='manual','Bucket Added Order was unavailable')
     shot('schedule-edited')
     click(75,233);time.sleep(.3);shot('workspaces-empty')
     click(75,197);click(1190,582)

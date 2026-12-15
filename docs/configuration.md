@@ -112,7 +112,7 @@ Removed effects migrate to Crossfade; the former Workspace Wipe migrates to Wipe
 To use Noctalia's colours inside Ballpaper, start native Noctalia and choose
 **App Settings → Colour source → Noctalia → Save**. The app registers its template
 through Noctalia's IPC and follows palette and application light/dark changes
-while open. **Connect / refresh Noctalia** retries setup. **Built-in** restores
+while open. **Connect / refresh** retries setup. **Built-in** restores
 Ballpaper's own colours. Noctalia's selected theme is unchanged by connecting.
 Missing or invalid updates retain the last valid palette, with built-in colours
 used until the first valid export. Theme-linked borders also use this source;
@@ -186,11 +186,26 @@ excluded until resumed. The shared wallpaper and random wait survive service
 restarts. Use `ballpaperctl buckets same-wallpaper on` or `off` to script the switch.
 
 **Automation → Swap transition** controls the effect, duration and direction for
-all scheduled changes. Each bucket card offers an **Every / Random** dropdown
-and inline hours, minutes and seconds fields. Random mode adds a maximum row;
-Enter or the small **Save** button saves the timing without leaving Automation. Wallpaper order (including
-shuffle without repeats) is independent of random timing. Turning a schedule off
-preserves its timing settings.
+all scheduled changes. Choose **Fixed**, **Random** or **My set** in
+the card heading.
+
+**Bucket Timers** sit at the top of the page. The **Shuffle Rules** dropdown chooses
+**Every** for a fixed wait or **Randomised time** for a random one, and the controls
+beside it change to match. Times are entered in seconds, with the same time shown
+alongside as hours, minutes and seconds. **−** and **+** change a fixed wait by one
+second; Randomised time takes a shortest and a longest wait. Press Enter to save a typed
+time; using another control or leaving the page also saves it. **On** and **Off** keep
+the saved times, and changing the mode or times does not start or stop the timer.
+
+**Set shuffle style** is independent of the timer. **Bucket Added Order** follows the
+order in which wallpapers were selected for the bucket. It is unavailable for All
+wallpapers and other buckets without individually added wallpapers.
+
+The **Now** card shows each display's bucket, active rule and rotation state from the
+running service, with one button to pause or resume every display. **Automation → Rules**
+lists conditional rules in the order they are checked. Set **Location** there before using
+sunrise, sunset or weather. Leaving an edited rule asks whether to save it, and deleting
+a rule asks first. Rules are stored in `schedules.toml`.
 
 The file stores `interval_seconds` as the fixed wait or minimum, with optional
 `interval_max_seconds` as the maximum. Both are whole seconds, up to 31536000;

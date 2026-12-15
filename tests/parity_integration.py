@@ -93,16 +93,16 @@ try:
     sp.run(['swaymsg','[app_id="ballpaper"] move to output HEADLESS-1'],env=env,check=True,stdout=sp.DEVNULL)
     driver=sp.Popen([str(BIN/'pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True);processes.append(driver);assert driver.stdout.readline().strip()=='ready'
     click(1000,96);shot('library-filters');keys('-k','Page_Down');shot('library-details')
-    click(600,96);time.sleep(.4);shot('display-history')
-    click(450,96);click(700,96);shot('conditional-rule-editor')
+    click(75,161);click(435,99);time.sleep(.4);shot('display-history')
+    click(75,269);click(395,99);click(1195,99);shot('conditional-rule-editor')
     keys('-k','Page_Down');shot('conditional-rule-tree')
     sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
     time.sleep(.3);shot('conditional-rule-compact')
     assert app.poll() is None
     sp.run(['swaymsg','[app_id="ballpaper"] resize set width 1280 px height 800 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
-    time.sleep(.3);click(450,96);click(400,338);shot('imported-rule-editor')
-    click(400,180);keys('Edited from UI','-k','Return')
-    click(400,680);keys('08:00, 18:00','-k','Return');click(700,96)
+    time.sleep(.3);click(1114,41);click(1153,388);shot('imported-rule-editor')
+    click(400,99);keys('Edited from UI','-k','Return')
+    click(680,374);keys('08:00','-k','Tab','18:00','-k','Return');click(1195,99)
     saved_rules=read_data(ARTIFACTS/'config/ballpaper/schedules.toml')
     assert saved_rules['rules'][0]['id']=='Edited from UI'
     assert saved_rules['rules'][0]['when']['all'][1]['time']==['08:00','18:00']

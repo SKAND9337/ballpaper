@@ -1,6 +1,8 @@
 #include "schedule.h"
 #include "settings.h"
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cmath>
 #include <fstream>
 #include <set>
@@ -79,10 +81,79 @@ std::optional<bool> match(const Json& c,const ScheduleContext& ctx) {
   if(key=="weather")return ctx.weather.empty()?std::nullopt:std::optional<bool>{std::find(v.begin(),v.end(),Json(ctx.weather))!=v.end()};
   return false;
 }
+std::string joined(const std::vector<std::string>& parts,const std::string& separator) {
+  std::string result;
+  for(const auto& part:parts)result+=(result.empty()?"":separator)+part;
+  return result;
+}
+std::string timeText(const std::string& value) {
+  for(const std::string name:{"sunrise","sunset"})if(value.starts_with(name)) {
+    const int offset=value.size()==name.size()?0:std::stoi(value.substr(name.size()));
+    return offset?std::to_string(std::abs(offset))+" min "+(offset<0?"before ":"after ")+name:name;
+  }
+  return value;
+}
+std::string dateText(const std::string& value) {
+  static constexpr std::array months{"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
+  const bool dated=value.size()==10;
+  const auto day=dated?value.substr(5):value;
+  return std::to_string(std::stoi(day.substr(3)))+" "+months[std::stoi(day.substr(0,2))-1]+(dated?" "+value.substr(0,4):"");
+}
+std::string weekdayText(const Json& value) {
+  static constexpr std::array names{"Mon","Tue","Wed","Thu","Fri","Sat","Sun"};
+  const auto days=value.get<std::set<int>>();
+  if(days.size()==7)return "every day";
+  if(days==std::set{1,2,3,4,5})return "weekdays";
+  if(days==std::set{6,7})return "weekends";
+  std::vector<std::string> parts;
+  for(const int day:days)parts.push_back(names[day-1]);
+  return joined(parts,", ");
+}
+std::string rangeText(const Json& value,const std::string& unit={}) {
+  const auto low=value[0].dump(),high=value[1].dump();
+  return (low==high?low:low+"–"+high)+unit;
+}
+// Nested groups with several parts need brackets to keep their meaning.
+std::string conditionText(const Json& c,bool nested=false) {
+  const auto key=c.begin().key();const auto& v=c.begin().value();
+  if(key=="all" || key=="any") {
+    if(v.empty())return key=="all"?"always":"never";
+    if(v.size()==1)return conditionText(v[0],nested);
+    std::vector<std::string> parts;
+    for(const auto& child:v)parts.push_back(conditionText(child,true));
+    const auto text=joined(parts,key=="all"?(nested?" and ":" · "):" or ");
+    return nested?"("+text+")":text;
+  }
+  if(key=="not")return "not "+conditionText(v,true);
+  if(key=="time")return v[0]==v[1]?"all day":timeText(v[0])+"–"+timeText(v[1]);
+  if(key=="weekdays")return weekdayText(v);
+  if(key=="date")return v[0]==v[1]?dateText(v[0]):dateText(v[0])+"–"+dateText(v[1]);
+  if(key=="year")return rangeText(v);
+  if(key=="power")return v=="battery"?"on battery":"plugged in";
+  if(key=="battery")return "battery "+rangeText(v,"%");
+  if(key=="output")return v.get<std::string>()+" connected";
+  if(key=="output_count")return rangeText(v,v[1]==1?" display":" displays");
+  return joined(v.get<std::vector<std::string>>()," or ")+" weather";
+}
 std::string read(const fs::path& path){std::ifstream input(path);std::string value;std::getline(input,value);return value;}
 }
 void validateScheduleCondition(const Json& c){int count=0;condition(c,0,count);}
 bool matchesSchedule(const Json& c,const ScheduleContext& ctx){validateScheduleCondition(c);return match(c,ctx).value_or(false);}
+std::string describeSchedule(const Json& c) {
+  validateScheduleCondition(c);
+  auto text=conditionText(c);
+  text[0]=std::toupper(static_cast<unsigned char>(text[0]));
+  return text;
+}
+std::string describeDuration(long long seconds) {
+  std::vector<std::string> parts;
+  for(const auto& [size,unit]:{std::pair{3600LL,"h"},std::pair{60LL,"m"},std::pair{1LL,"s"}}) {
+    if(seconds>=size)parts.push_back(std::to_string(seconds/size)+unit);
+    seconds%=size;
+  }
+  return parts.empty()?"0s":joined(parts," ");
+}
+std::string describeInterval(long long seconds) { return seconds?"every "+describeDuration(seconds):"once"; }
 Json defaultSchedules(){return {{"version",1},{"enabled",true},{"rules",Json::array()}};}
 void validateSchedules(const Json& config) {
   require(config.value("version",0)==1 && config.at("enabled").is_boolean() && config.at("rules").is_array() && config["rules"].size()<=128,"Invalid schedules");

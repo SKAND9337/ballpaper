@@ -75,9 +75,9 @@ try:
     assert save()['height_percent'] != before['height_percent'], 'Scrollbar drag or scrolled hit geometry failed'
     # The same sidebar reaches each screen at the minimum supported size.
     click(75, 445); shot('compact-appearance-top')
-    move(450, 330); pointer('smooth 120'); shot('compact-appearance-bottom')
+    move(450, 330); pointer('smooth 60'); shot('compact-appearance-bottom')
     # Frosting moves with its content; Save remains at the same screen position.
-    click(477, 251); click(620, 500)
+    click(500, 140); click(620, 500)
     appearance = read_data(ARTIFACTS/'config/ballpaper/appearance.toml')
     assert appearance['frosting']==55, 'Scrolled appearance control was not clickable'
     click(75, 410); click(580, 250); shot('compact-effects')

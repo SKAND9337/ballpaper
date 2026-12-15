@@ -124,6 +124,7 @@ window-rule {
     key('-k','F3')
     key(*sum((['-k','Down'] for _ in range(10)),[]));time.sleep(.2)
     off=screen('desktop-clear')
+    key('-M','ctrl','s','-m','ctrl') # Leaving App Settings with unsaved changes asks first.
     assert contrast(off,*inside)>on_inside*1.5,(on_inside,contrast(off,*inside),'Desktop blur missing')
     assert contrast(off,*body)>contrast(on,*body)*1.5,'Window background stayed sharp'
     assert [pixel(on,x,outside[1]) for x in range(outside[0],outside[0]+70)]==[pixel(off,x,outside[1]) for x in range(outside[0],outside[0]+70)],'Blur leaked outside window'
