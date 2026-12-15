@@ -17,6 +17,55 @@
     }
   }
   bool currentWallpapersPage=false,currentWallpapersLoading=false;
+  bool backgroundSettingsPage=false;
+  int backgroundSetupChoice=0;
+  void openBackgroundSettings() {
+    openLayerSettings();appearanceTab=true;backgroundSettingsPage=true;pageScroll=0;invalidate();
+  }
+  void renderBackgroundSettings(float left,float area,float h) {
+    button(left,116,area,"Back to App Settings",[this]{backgroundSettingsPage=false;pageScroll=0;invalidate();});
+    beginScroll(172,h-64,900);
+    paragraph(left,184,"Connect your locker or greeter once using the settings below, then enable its target. Library image menus can set each background independently.",area,13,4);
+    Json state;
+    try{state=backgroundTargetsStatus();}catch(const std::exception& e){status=e.what();}
+    for(int i=0;i<2;++i) {
+      const std::string target=i?"greeter":"lockscreen";
+      const float y=278+i*132;
+      const bool enabled=state.value(target,Json::object()).value("enabled",false);
+      text(*root,left,y,i?"Login screen · shared by all users":"Lock screen · your account",15,ink,area);
+      button(left,y+32,area,enabled?"Connected · disable":"I configured this target · enable",[this,target,enabled]{
+        try{configureBackgroundTarget(target,!enabled);status=enabled?"Background target disabled.":"Background target enabled.";}
+        catch(const std::exception& e){status=e.what();}invalidate();
+      },enabled);
+      paragraph(left,y+80,i?"Changing the login image requires administrator authentication.":"Changes appear when your locker next loads its background.",area,11,2);
+    }
+    const std::vector<std::string> names{"swaylock","hyprlock","ReGreet","SDDM","Noctalia","Noctalia Greeter"};
+    const std::vector<std::string> ids{"swaylock","hyprlock","regreet","sddm","noctalia","noctalia-greeter"};
+    dropdownButton(left,556,area,names,backgroundSetupChoice,[this](int at){backgroundSetupChoice=at;invalidate();});
+    const bool refreshConfigured=!state.value("lockscreen",Json::object()).value("refresh_argv",Json::array()).empty();
+    if(refreshConfigured)button(left,800,area,"Disconnect optional refresh command",[this]{
+      try{configureBackgroundRefresh({});status="Optional refresh disconnected. File exports remain available.";}
+      catch(const std::exception& e){status=e.what();}invalidate();
+    });
+    else if(backgroundSetupChoice==4)button(left,800,area,"Refresh Noctalia when the image changes",[this]{
+      try{configureBackgroundRefresh({"noctalia","msg","config-set","lockscreen.wallpaper","{image:toml}"});status="Optional Noctalia refresh connected.";}
+      catch(const std::exception& e){status=e.what();}invalidate();
+    });
+    try {
+      std::istringstream lines(backgroundSetup(ids[backgroundSetupChoice]));std::string line;float y=614;
+      while(std::getline(lines,line)){text(*root,left,y,line,12,muted,area);y+=24;}
+    }catch(const std::exception& e){status=e.what();}
+    endScroll();text(*root,left,h-38,status,11,muted,area);
+  }
+  void setExternalBackground(Item item,const std::string& target) {
+    work([this,item,target]{
+      requireBackgroundTarget(target);
+      const auto path=downloadOnlineItem(item,&alive);
+      setBackgroundImage(path,target,alive);
+      return target=="greeter"?std::string("Login background published. It appears next time the greeter loads.")
+                             :std::string("Lock screen background saved for the next background reload.");
+    });
+  }
   std::uint64_t currentGeneration=0;
   std::vector<CurrentWallpaper> currentRows;
   void refreshCurrentWallpapers() {
@@ -105,7 +154,25 @@
     std::vector<std::string> labels{"Details"};
     if(wallhaven)labels.push_back("Download");
     if(wallhaven || fs::is_regular_file(item.path))labels.push_back(isCachedWallhaven(item.path)?"Favourite & keep":annotation.value("favorite",false)?"Remove favourite":"Favourite");
-    dropdown=Dropdown{{x,y,240,0,{}},labels,[this,item,bucket,wallhaven,annotation](int at){
+    const int portalAt=labels.size();
+    const bool portalAvailable=!isVideo(item.path) && item.metadata.value("provider","")!="YouTube";
+    if(portalAvailable)labels.push_back("Set via desktop portal…");
+    const int backgroundsAt=labels.size();labels.push_back("Lock screen / login background…");
+    dropdown=Dropdown{{x,y,280,0,{}},labels,[this,item,bucket,wallhaven,annotation,portalAt,portalAvailable,backgroundsAt,x,y](int at){
+      if(at==backgroundsAt) {
+        dropdown=Dropdown{{x,y,280,0,{}},{"Set lock screen background","Set login background…","Configure backgrounds…"},[this,item](int target){
+          if(target==2)openBackgroundSettings();else setExternalBackground(item,target?"greeter":"lockscreen");
+        }};dropdown->actions=true;invalidate();return;
+      }
+      if(portalAvailable && at==portalAt){
+        dropdown=Dropdown{{x,y,240,0,{}},{"Desktop background","Lock screen","Both"},[this,item](int target){
+          const std::string destination=target==0?"background":target==1?"lockscreen":"both";
+          work([this,item,destination]{
+            const auto path=downloadOnlineItem(item,&alive);
+            return std::string(setPortalWallpaper(path,destination,alive)?"Wallpaper set through the desktop portal.":"Portal request cancelled.");
+          });
+        }};dropdown->actions=true;invalidate();return;
+      }
       if(at==0){wallpaperDetails(item,bucket);return;}
       if(wallhaven && at==1){keepWallhaven(item,false,bucket);return;}
       if(isCachedWallhaven(item.path)){keepWallhaven(item,true,bucket);return;}

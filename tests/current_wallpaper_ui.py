@@ -69,7 +69,7 @@ try:
     sp.run(['swaymsg','[app_id="ballpaper"] floating disable'],env=env,check=True,stdout=sp.DEVNULL);time.sleep(.3)
     click(75,125);time.sleep(.8);shot('gallery-before-menu')
     before=assignments();click(450,350,'right-click');shot('context-menu')
-    point('move 1050 350 1280 900');shot('context-target-held');keys('-k','End','-k','Return')
+    point('move 1050 350 1280 900');shot('context-target-held');keys('-k','End','-k','Up','-k','Up','-k','Return')
     wait_for(lambda:(folders[2]/paths[0].name).exists(),'Context menu lost its captured image')
     assert favorite(folders[2]/paths[0].name) and not (folders[2]/paths[1].name).exists()
     assert assignments()==before,'Right-click or saving changed the displayed wallpaper'

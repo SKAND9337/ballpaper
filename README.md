@@ -676,6 +676,7 @@ ballpaperctl colors apply
 ```
 
 Playback commands target all current displays when the output is omitted.
+
 For `current favorite` and `current download`, omit the output only when one
 display has a wallpaper; specify an output or a quoted `'*'` when several do.
 These commands keep cached Wallhaven images in the assigned bucket's download
@@ -692,6 +693,62 @@ Hellwal remains optional. Native themes export their terminal ANSI slots using
 this syntax; legacy ANSI edits stay linked to the corresponding terminal roles.
 Additional Hellwal comfort-mode variables and Matugen template syntax are not
 supported. Applications must be configured to consume the exported files.
+
+### XDG wallpaper portal
+
+To send a still image to your desktop's wallpaper portal, right-click it in the
+Library and choose **Set via desktop portal…**, then **Desktop background**,
+**Lock screen**, or **Both**. Online images are downloaded first. The desktop's
+portal controls confirmation, display placement and supported targets; Ballpaper's
+display selector, fit mode, effects and image adjustments do not affect this action.
+An XDG wallpaper portal backend must be installed and selected for your session.
+Keep an Access backend (such as `xdg-desktop-portal-gtk`) enabled too: the portal
+frontend requires it for wallpaper permissions. Ballpaper supplies only Wallpaper.
+
+```sh
+ballpaperctl portal /path/to/image.jpg
+ballpaperctl portal /path/to/image.jpg --set-on lockscreen
+ballpaperctl portal /path/to/image.jpg --set-on both
+```
+
+Ballpaper also installs a D-Bus activated wallpaper backend, `ballpaper-portal`,
+so other applications can set your desktop background through Ballpaper. Add this
+entry to the `[preferred]` section of your session's portal configuration (usually
+`~/.config/xdg-desktop-portal/portals.conf`, or the desktop-specific
+`<desktop>-portals.conf` if your session uses one), preserving other entries:
+
+```ini
+[preferred]
+org.freedesktop.impl.portal.Wallpaper=ballpaper
+```
+
+Log out and back in, or restart `xdg-desktop-portal.service` after installing and
+configuring the backend. Its installed `share/dbus-1/services` and
+`share/xdg-desktop-portal/portals` directories must be discoverable by the session.
+On NixOS, add the Ballpaper package to `xdg.portal.extraPortals` and set
+`xdg.portal.config.common."org.freedesktop.impl.portal.Wallpaper" = "ballpaper"`
+(or the corresponding desktop-specific configuration). Ensure the session's
+D-Bus activation environment includes `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR`.
+
+The Ballpaper backend supports desktop backgrounds on all connected displays with
+cover fit, and lock screen images through the portable background export. Configure
+your locker and enable the lock screen target first; otherwise lock screen and both
+requests fail before changing the desktop. See [lock screen and login backgrounds](docs/backgrounds.md)
+for swaylock, Hyprlock, ReGreet, SDDM and optional Noctalia setup. Noctalia and Umbriel
+are not required. Requested previews open a separate native confirmation
+window; Cancel, Escape or closing it leaves the wallpaper unchanged. The window
+does not yet attach to the requesting application's window. Requests without a
+preview apply immediately. Concurrent requests receive a failure while the current
+request is active. Imported images (up to 128 MiB) are preserved under
+`$XDG_STATE_HOME/ballpaper/portal-wallpapers/` for restoration after the requesting
+app exits. Old imported images are retained for wallpaper history.
+
+The backend applies directly through `ballpaperd`, starting it when necessary.
+Selecting Ballpaper as the backend therefore also lets Ballpaper's own portal
+action work without recursively calling the portal. Native wallpaper application,
+videos and scheduling continue to use `ballpaperd` directly.
+The protocol follows the [XDG wallpaper portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Wallpaper.html)
+and [backend configuration](https://flatpak.github.io/xdg-desktop-portal/docs/configuration-file.html).
 
 ### Portable themes, Noctalia and automatic updates
 

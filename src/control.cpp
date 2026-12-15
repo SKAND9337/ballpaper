@@ -10,6 +10,8 @@
 #include "buckets.h"
 #include "wallhaven_storage.h"
 #include "wallpaper_actions.h"
+#include "wallpaper_portal.h"
+#include "background_targets.h"
 #include "theme.h"
 #include "theme_model.h"
 #include "noctalia_transfer.h"
@@ -23,6 +25,11 @@ int main(int argc, char** argv) {
   using namespace ballpaper;
   const std::string help = "Usage: ballpaperctl status | outputs | stop [OUTPUT]\n"
     "       ballpaperctl apply FILE [--output NAME] [--mode cover|contain|stretch|center]\n"
+    "       ballpaperctl portal FILE [--set-on background|lockscreen|both]\n"
+    "       ballpaperctl backgrounds status | setup swaylock|hyprlock|regreet|sddm|noctalia|noctalia-greeter\n"
+    "       ballpaperctl backgrounds enable|disable lockscreen|greeter\n"
+    "       ballpaperctl backgrounds set|export lockscreen|greeter FILE\n"
+    "       ballpaperctl backgrounds refresh-command [EXECUTABLE ARG...] (empty clears; {image} is the exported snapshot)\n"
     "       ballpaperctl current [show|download|favorite] [OUTPUT] (use '*' explicitly for all displays)\n"
     "       ballpaperctl look-pack export|check|import FILE.toml\n"
     "       ballpaperctl playback-policy show | set deduplicate_audio|pause_on_battery|mute_on_battery on|off | set pause_below_percent 0..100\n"
@@ -55,6 +62,32 @@ int main(int argc, char** argv) {
     if (argc < 2 || std::string(argv[1]) == "--help") { std::cout << help; return argc < 2 ? 1 : 0; }
     Json message{{"command", argv[1]}};
     const std::string command = argv[1];
+    if(command=="backgrounds") {
+      const std::string action=argc>=3?argv[2]:"status";
+      if(action=="refresh-command") {
+        std::vector<std::string> args;for(int i=3;i<argc;++i)args.push_back(argv[i]);
+        configureBackgroundRefresh(args);std::cout<<backgroundTargetsStatus().dump(2)<<'\n';return 0;
+      }
+      if(action=="status" && argc<=3){std::cout<<backgroundTargetsStatus().dump(2)<<'\n';return 0;}
+      if(action=="setup" && argc==4){std::cout<<backgroundSetup(argv[3]);return 0;}
+      if((action=="enable" || action=="disable") && argc==4) {
+        configureBackgroundTarget(argv[3],action=="enable");std::cout<<backgroundTargetsStatus().dump(2)<<'\n';return 0;
+      }
+      if((action=="set" || action=="export") && argc==5) {
+        std::atomic_bool alive=true;
+        if(action=="set")std::cout<<setBackgroundImage(fs::absolute(argv[4]),argv[3],alive).dump(2)<<'\n';
+        else std::cout<<Json{{"ok",true},{"exported_image",exportBackgroundImage(fs::absolute(argv[4]),argv[3],alive).string()},{"published",false}}.dump(2)<<'\n';
+        return 0;
+      }
+      throw std::runtime_error(help);
+    }
+    if(command=="portal") {
+      if(argc!=3 && !(argc==5 && std::string(argv[3])=="--set-on"))throw std::runtime_error(help);
+      if(isVideo(argv[2]))throw std::runtime_error("The wallpaper portal supports still images only");
+      std::atomic_bool alive=true;
+      const bool applied=setPortalWallpaper(fs::absolute(argv[2]),argc==5?argv[4]:"background",alive);
+      std::cout<<Json{{"ok",applied},{"cancelled",!applied}}.dump()<<'\n';return applied?0:1;
+    }
     if(command=="current") {
       const std::string action=argc>=3?argv[2]:"show",output=argc>=4?argv[3]:"";
       if(argc>4 || (action!="show" && action!="download" && action!="favorite"))throw std::runtime_error(help);

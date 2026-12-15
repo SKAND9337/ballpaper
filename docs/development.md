@@ -15,6 +15,26 @@ The project uses C++23 and Meson. The native UI library is vendored; no sibling
 checkout is required. `nix/package.nix` lists the build dependencies. Runtime
 helpers and their licences are described in [THIRD_PARTY.md](../THIRD_PARTY.md).
 
+`wallpaper-portal` tests both portal directions on a private D-Bus bus, including
+file-descriptor transfer, URI decoding, cancellation, errors, sender validation,
+alternate request handles and target forwarding. `nix develop path:.#ci --command
+python3 tests/wallpaper_portal_ui.py` checks the native preview, both desktop
+outputs, cancellation, picker menu and persisted imports in a private Wayland
+session. Its test frontend forwards to the real Ballpaper backend; it does not
+reconfigure or contact the user's session portal.
+Set `BALLPAPER_TEST_PORTAL` to an installed `xdg-desktop-portal` executable to test
+the real frontend and D-Bus activation instead; a private test-only Access backend
+grants permission while the real Ballpaper preview still requires confirmation.
+
+`background-targets` tests independent PNG exports, saved image adjustments,
+optional refresh arguments and cache snapshots, failure preservation,
+cancellation, malformed inputs, stable paths and the publisher's ownership,
+symlink and destination checks without root. `nix develop path:.#ci --command
+python3 tests/background_targets_ui.py` loads the exported images in real ReGreet
+and swaylock under private headless Sway: it checks greeter background pixels and
+locker readiness, with no Noctalia, Umbriel or real login session. The portal UI
+test also covers disabled targets, lock-only requests and combined requests.
+
 ## Check an installed package
 
 ```sh

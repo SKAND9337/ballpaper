@@ -24,6 +24,10 @@ slug = 'custom-effects'
 title = 'Custom effects'
 description = 'Import GLSL transitions and organise the effect library.'
 [[groups.items]]
+slug = 'backgrounds'
+title = 'Lock screen and login backgrounds'
+description = 'Connect independent lock screens and greeters to exported backgrounds.'
+[[groups.items]]
 slug = 'troubleshooting'
 title = 'Troubleshooting'
 description = 'Resolve launch, wallpaper, video and appearance problems.'

@@ -1,0 +1,84 @@
+#include "background_targets.h"
+#include "decoder.h"
+#include "greeter_publish.h"
+#include <cairo.h>
+#include <fstream>
+#include <iostream>
+#include <sys/stat.h>
+#include <unistd.h>
+using namespace ballpaper;
+void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+template<class F> void fails(F task){bool failed=false;try{task();}catch(const std::exception&){failed=true;}check(failed,"Expected failure");}
+std::string bytes(const fs::path& path){std::ifstream in(path,std::ios::binary);return {std::istreambuf_iterator<char>(in),{}};}
+int main(int argc,char** argv) {
+  if(argc==2 && std::string(argv[1])=="--fail-refresh")return 2;
+  if(argc==6 && std::string(argv[1])=="--capture-refresh") {
+    std::ofstream(argv[2])<<Json({argv[3],argv[4],argv[5]}).dump();return 0;
+  }
+  char temporary[]="/tmp/ballpaper-backgrounds-XXXXXX";const auto* dir=mkdtemp(temporary);if(!dir)return 1;
+  const fs::path root=dir;
+  struct Cleanup {fs::path path;~Cleanup(){fs::remove_all(path);}} cleanup{root};
+  try {
+    setenv("XDG_STATE_HOME",(root/"state").c_str(),1);setenv("XDG_CONFIG_HOME",(root/"config").c_str(),1);
+    setenv("XDG_CACHE_HOME",(root/"cache").c_str(),1);
+    const auto source=root/"image ' $ strange.png";
+    auto* surface=cairo_image_surface_create(CAIRO_FORMAT_RGB24,32,20);auto* cr=cairo_create(surface);
+    cairo_set_source_rgb(cr,1,0,0);cairo_paint(cr);check(cairo_surface_write_to_png(surface,source.c_str())==CAIRO_STATUS_SUCCESS,"Fixture failed");
+    cairo_destroy(cr);cairo_surface_destroy(surface);
+    std::atomic_bool alive=true;
+    check(!backgroundTargetsStatus()["lockscreen"]["enabled"],"Targets must be opt-in");
+    fails([&]{setBackgroundImage(source,"lockscreen",alive);});
+    configureBackgroundTarget("lockscreen",true);
+    saveImageAdjustments(source,{120});
+    const auto result=setBackgroundImage(source,"lockscreen",alive);
+    const fs::path image=result["image"].get<std::string>();
+    RasterDecoder decoder;auto loaded=decoder.loadFile(image.string(),0,false);
+    check(loaded && loaded->width==32 && loaded->height==20,"Export did not decode");
+    check(loaded->rgba[1]>240 && loaded->rgba[0]<10,"Saved adjustments were not exported");
+    const auto previous=bytes(image);
+    const auto bad=root/"bad.png";std::ofstream(bad)<<"not an image";
+    fails([&]{setBackgroundImage(bad,"lockscreen",alive);});
+    check(bytes(image)==previous,"Failed decode replaced lock wallpaper");
+    alive=false;fails([&]{setBackgroundImage(source,"lockscreen",alive);});alive=true;
+    check(bytes(image)==previous,"Cancellation changed lock wallpaper");
+    exportBackgroundImage(source,"lockscreen",alive,false);
+    loaded=decoder.loadFile(image.string(),0,false);
+    check(loaded && loaded->rgba[0]>240 && loaded->rgba[1]<10,"Portal export inherited saved image edits");
+    const auto executable=fs::read_symlink("/proc/self/exe").string();
+    const auto capture=root/"refresh.json";
+    configureBackgroundRefresh({executable,"--capture-refresh",capture.string(),"{image}","{image:toml}","' $ untouched"});
+    setBackgroundImage(source,"lockscreen",alive);
+    auto args=Json::parse(bytes(capture));const fs::path snapshot=args[0].get<std::string>();
+    check(snapshot!=image && bytes(snapshot)==bytes(image),"Refresh did not receive durable snapshot");
+    check(args[1]==Json(snapshot.string()).dump() && args[2]=="' $ untouched","Refresh argument substitution failed");
+    // Exercise the same prepared-image route used by portal requests.
+    {PreparedBackground prepared(source,"lockscreen",alive,false);prepared.refreshConsumer(alive);prepared.commit();}
+    args=Json::parse(bytes(capture));
+    check(args[0]!=snapshot.string() && fs::is_regular_file(snapshot),"New image did not get a new durable cache key");
+    const auto beforeRefreshFailure=bytes(image);
+    configureBackgroundRefresh({executable,"--fail-refresh"});
+    fails([&]{setBackgroundImage(source,"lockscreen",alive);});
+    check(bytes(image)==beforeRefreshFailure,"Failed refresh replaced stable image");
+    configureBackgroundRefresh({});
+    for(const auto* name:{"swaylock","hyprlock","regreet","sddm","noctalia","noctalia-greeter"})check(!backgroundSetup(name).empty(),"Missing setup adapter");
+    fails([&]{backgroundSetup("unknown");});fails([&]{configureBackgroundTarget("desktop",true);});
+    const auto system=root/"system";fs::create_directory(system);fs::permissions(system,fs::perms::owner_all);
+    const auto destination=system/"ballpaper";
+    publishGreeterPng(image,destination,getuid());
+    const auto published=bytes(destination/"greeter.png");check(published==bytes(image),"Published image differs");
+    struct stat info{};stat((destination/"greeter.png").c_str(),&info);check((info.st_mode&0777)==0644,"Greeter image is not readable before login");
+    fs::create_symlink(image,root/"link.png");
+    fails([&]{publishGreeterPng(root/"link.png",destination,getuid());});
+    fails([&]{publishGreeterPng(image,destination,getuid()+1);});
+    fails([&]{publishGreeterPng(bad,destination,getuid());});
+    auto truncated=published.substr(0,published.size()-3);std::ofstream(bad,std::ios::binary)<<truncated;
+    fails([&]{publishGreeterPng(bad,destination,getuid());});
+    check(bytes(destination/"greeter.png")==published,"Rejected publication changed existing background");
+    fs::create_directory_symlink(destination,system/"redirect");
+    fails([&]{publishGreeterPng(image,system/"redirect",getuid());});
+    fs::remove(destination/"greeter.png");fs::create_symlink(source,destination/"greeter.png");
+    fails([&]{publishGreeterPng(image,destination,getuid());});
+    configureBackgroundTarget("lockscreen",false);fails([&]{requireBackgroundTarget("lockscreen");});
+    std::cout<<"Portable background export and greeter publication checks passed\n";return 0;
+  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+}

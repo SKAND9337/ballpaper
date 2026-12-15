@@ -43,6 +43,7 @@ Recommends:     xdg-utils
 Recommends:     dejavu-sans-fonts
 Recommends:     ffmpeg
 Recommends:     yt-dlp
+Recommends:     polkit
 Suggests:       hellwal
 
 %description
@@ -68,6 +69,11 @@ is bundled and Hellwal is an optional backend. Noctalia palette following is opt
 %{_bindir}/ballpaperd
 %{_bindir}/ballpaperctl
 %{_bindir}/ballpaper-helper
+%{_bindir}/ballpaper-portal
+%{_bindir}/ballpaper-greeter-publish
+%{_datadir}/polkit-1/actions/dev.ballpaper.greeter.publish.policy
+%{_datadir}/dbus-1/services/org.freedesktop.impl.portal.desktop.ballpaper.service
+%{_datadir}/xdg-desktop-portal/portals/ballpaper.portal
 %{_datadir}/ballpaper/
 %{_datadir}/applications/ballpaper.desktop
 %{_datadir}/icons/hicolor/scalable/apps/ballpaper.svg

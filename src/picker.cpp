@@ -1,4 +1,5 @@
 #include "settings.h"
+#include <sstream>
 #include "asset_paths.h"
 #include "library.h"
 #include "schedule.h"
@@ -24,6 +25,9 @@
 #include "wallhaven_sync.h"
 #include "wallhaven_storage.h"
 #include "wallpaper_actions.h"
+#include "wallpaper_service.h"
+#include "wallpaper_portal.h"
+#include "background_targets.h"
 #include "slices.h"
 #include "slice_node.h"
 #include "selection_timing.h"
@@ -63,76 +67,15 @@
 #include <iomanip>
 #include <set>
 #include <linux/input-event-codes.h>
-#include <spawn.h>
-#include <sys/wait.h>
 #include <wayland-client-protocol.h>
 #include <thread>
 #include <unistd.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <xkbcommon/xkbcommon.h>
 
-extern char** environ;
 namespace ballpaper {
 namespace {
 struct Hit { float x, y, w, h; std::function<void()> action; };
-int spawn(const std::vector<std::string>& args, bool detached = false) {
-  std::vector<char*> argv;
-  for (const auto& arg : args) argv.push_back(const_cast<char*>(arg.c_str()));
-  argv.push_back(nullptr);
-  posix_spawn_file_actions_t actions;
-  posix_spawn_file_actions_init(&actions);
-  posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-  posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
-  posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-  posix_spawnattr_t attr;
-  posix_spawnattr_init(&attr);
-  sigset_t empty; sigemptyset(&empty);
-  posix_spawnattr_setsigmask(&attr, &empty);
-  posix_spawnattr_setpgroup(&attr, 0);
-  posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK | (detached ? POSIX_SPAWN_SETSID : POSIX_SPAWN_SETPGROUP));
-  pid_t pid = -1;
-  const int error = posix_spawnp(&pid, argv.front(), &actions, &attr, argv.data(), environ);
-  posix_spawnattr_destroy(&attr); posix_spawn_file_actions_destroy(&actions);
-  if (error) throw std::runtime_error("Cannot start " + args.front() + ": " + std::strerror(error));
-  return pid;
-}
-void ensureDaemon(const std::atomic_bool& alive) {
-  try { request({{"command", "status"}}); }
-  catch (...) {
-    auto daemon = fs::read_symlink("/proc/self/exe").parent_path() / "ballpaperd";
-    spawn({daemon.string()}, true);
-    bool ready = false;
-    for (int attempt = 0; attempt < 40; ++attempt) {
-      if (!alive) throw std::runtime_error("Cancelled");
-      std::this_thread::sleep_for(std::chrono::milliseconds(100));
-      try { request({{"command", "status"}}); ready = true; break; } catch (...) {}
-    }
-    if (!ready) throw std::runtime_error("Could not start ballpaperd; run it in a terminal for diagnostics");
-  }
-}
-Json applyWallpaper(const std::string& path, const std::string& output, const std::string& mode,
-                    const std::atomic_bool& alive, const std::string& picker = {}, bool present = true, int handoffDuration = 0) {
-  ensureDaemon(alive);
-  const auto queued = request({{"command", "apply"}, {"path", path}, {"output", output}, {"mode", mode}, {"picker",picker}, {"present",present}, {"handoff_ms",handoffDuration}});
-  if (!queued.value("ok", false)) throw std::runtime_error(queued.value("error", "Apply failed"));
-  for (int i = 0; i < 300; ++i) {
-    if (!alive) throw std::runtime_error("Cancelled");
-    const auto status = request({{"command", "status"}});
-    bool waiting = false, matched = false;
-    for (const auto& entry : status.at("outputs")) {
-      if (output != "*" && entry.at("name") != output) continue;
-      matched = true;
-      if (!entry.value("error", "").empty()) throw std::runtime_error(entry["error"].get<std::string>());
-      if (!entry.at("pending").is_null()) waiting = true;
-      else if (entry.at("current").is_null() || entry["current"].value("path", "") != path
-          || entry["current"].value("mode", "") != mode) throw std::runtime_error("Wallpaper assignment was superseded");
-    }
-    if (!matched) throw std::runtime_error("The selected display disconnected");
-    if (!waiting) return status;
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  }
-  throw std::runtime_error("Image is still loading; check ballpaperctl status");
-}
 }
 
 // A compositor close request stops the surface before its callback runs.
@@ -2705,6 +2648,7 @@ private:
     endScroll();text(*root,left,h-38,bucketStatus,12,muted,area);
   }
   void renderAppearance(float left, float area, float w, float h) {
+    if(backgroundSettingsPage){renderBackgroundSettings(left,area,h);return;}
     const float x=left+16,right=left+area-16,inner=area-32;
     const bool noctalia=appearance.colourSource=="noctalia";
     constexpr int logoChoices=Appearance::logoCount+1;
@@ -2713,7 +2657,7 @@ private:
     const float windowTop=92,windowHeight=184,coloursTop=windowTop+windowHeight+10,coloursHeight=noctalia?200:122;
     const float logoTop=coloursTop+coloursHeight+10,logoHeight=46+tileHeight+14,packsTop=logoTop+logoHeight+10,packsHeight=116;
     text(*root,left,59,tintGlassFallback?"Desktop blur unavailable · tinted glass keeps controls readable":"Background blur available · strength follows compositor settings",12,muted,area);
-    beginScroll(84,h-104,packsTop+packsHeight);
+    beginScroll(84,h-104,packsTop+packsHeight+58);
 
     sectionCard(left,windowTop,area,windowHeight,"Window & Buttons");
     auto percent=[&](float y,const std::string& label,const std::string& id,float value,float Appearance::* member) {
@@ -2784,6 +2728,7 @@ private:
         refreshAppColours();appearanceStatus="Look imported. Previous settings: "+backup.string();
       }catch(const std::exception& e){appearanceStatus=e.what();}invalidate();},FileKind::LookPack);
     });
+    button(left,packsTop+packsHeight+10,area,"Lock screen and login backgrounds…",[this]{commitAutomationField();backgroundSettingsPage=true;pageScroll=0;invalidate();});
     endScroll();
     text(*root, left, h - 96, appearanceStatus, 12, muted, area);
     button(left, h - 60, 100, "Defaults", [this] { automationEdit.clear(); appearance = {}; previewAppearance(); });

@@ -34,8 +34,9 @@ blur_h = custom_target('background-effect-header', input: blur_xml, output: 'ext
 blur_c = custom_target('background-effect-code', input: blur_xml, output: 'ext-background-effect-code.c', depends: blur_h,
   command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
-common_deps = [noctalia_theme_dep, dependency('nlohmann_json'), dependency('tomlplusplus'), dependency('threads'), dependency('libcurl'), dependency('libsecret-1')]
+common_deps = [noctalia_theme_dep, dependency('nlohmann_json'), dependency('tomlplusplus'), dependency('threads'), dependency('libcurl'), dependency('libsecret-1'), dependency('gio-unix-2.0')]
 common = static_library('ballpaper-common', 'src/model.cpp', 'src/asset_paths.cpp', 'src/library.cpp', 'src/history.cpp', 'src/event_hooks.cpp', 'src/schedule.cpp', 'src/providers.cpp', 'src/palette_library.cpp', 'src/playback_policy.cpp', 'src/bucket_loader.cpp', 'src/look_pack.cpp', 'src/ipc.cpp', 'src/process.cpp', 'src/theme.cpp', 'src/theme_model.cpp', 'src/native_theme.cpp', 'src/noctalia_transfer.cpp', 'src/theme_targets.cpp', 'src/noctalia_favorites.cpp', 'src/image_adjustments.cpp', 'src/app_palette.cpp', 'src/colour_picker.cpp', 'src/layer_config.cpp', 'src/appearance.cpp', 'src/buckets.cpp', 'src/workspaces.cpp', 'src/transition_config.cpp', 'src/effect_library.cpp', 'src/online.cpp', 'src/settings.cpp', 'src/wallhaven_api.cpp', 'src/wallhaven_sync.cpp', 'src/wallhaven_storage.cpp', 'src/wallpaper_actions.cpp', 'src/wallhaven_keyring.cpp',
+  'src/wallpaper_portal.cpp', 'src/wallpaper_service.cpp',
   dependencies: common_deps, include_directories: include_directories('src', 'vendor/noctalia-theme'))
 common_dep = declare_dependency(link_with: common, dependencies: common_deps,
   include_directories: include_directories('src'))
@@ -64,7 +65,7 @@ community_sources = files(
   'data/transitions/community/workspace-venetian-blinds.glsl')
 community_header = custom_target('community-shaders', input: community_sources, output: 'community_shaders.h',
   command: [find_program('python3'), files('scripts/embed_shaders.py'), '@OUTPUT@', '@INPUT@'])
-native = static_library('ballpaper-native', 'src/runtime.cpp', 'src/decoder.cpp', 'src/desktop_launcher.cpp', 'src/transition.cpp', 'src/custom_transition.cpp', 'src/selection_effect.cpp', 'src/studio_transition.cpp', studio_header, 'src/community_transition.cpp', community_header,
+native = static_library('ballpaper-native', 'src/runtime.cpp', 'src/decoder.cpp', 'src/background_targets.cpp', 'src/desktop_launcher.cpp', 'src/transition.cpp', 'src/custom_transition.cpp', 'src/selection_effect.cpp', 'src/studio_transition.cpp', studio_header, 'src/community_transition.cpp', community_header,
   dependencies: [noctalia_ui_dep, dependency('libwebp'), common_dep])
 native_dep = declare_dependency(link_with: native,
   dependencies: [noctalia_ui_dep, dependency('libwebp'), common_dep])
@@ -77,11 +78,24 @@ ballpaper_ctl = executable('ballpaperctl', 'src/control.cpp', dependencies: nati
 ballpaper_helper = executable('ballpaper-helper', 'src/helper.cpp', install: true)
 test('noctalia-application', find_program('python3'), args: files('tests/noctalia_apply.py'),
   env: ['BALLPAPER_TEST_BIN=' + meson.current_build_dir()], depends: [ballpaper_ctl, ballpaper_helper], timeout: 60)
+executable('ballpaper-portal', ['src/portal_main.cpp', 'src/portal_backend.cpp', 'src/portal_preview.cpp'], dependencies: native_dep, install: true)
+portal_config = configuration_data()
+portal_config.set('BINDIR', get_option('prefix') / get_option('bindir'))
+executable('ballpaper-greeter-publish', ['src/greeter_publish_main.cpp', 'src/greeter_publish.cpp'], install: true)
+configure_file(input: 'data/dev.ballpaper.greeter.publish.policy.in',
+  output: 'dev.ballpaper.greeter.publish.policy', configuration: portal_config,
+  install_dir: get_option('datadir') / 'polkit-1/actions')
+configure_file(input: 'data/org.freedesktop.impl.portal.desktop.ballpaper.service.in',
+  output: 'org.freedesktop.impl.portal.desktop.ballpaper.service', configuration: portal_config,
+  install_dir: get_option('datadir') / 'dbus-1/services')
+install_data('data/ballpaper.portal', install_dir: get_option('datadir') / 'xdg-desktop-portal/portals')
 test('model-and-ipc', executable('model-test', 'tests/model_test.cpp', dependencies: common_dep))
 test('settings-migration', executable('settings-test', 'tests/settings_test.cpp', dependencies: common_dep))
 test('wallhaven', executable('wallhaven-test', 'tests/wallhaven_test.cpp', dependencies: common_dep))
 test('current-wallpaper-actions', executable('wallpaper-actions-test', 'tests/wallpaper_actions_test.cpp', dependencies: common_dep))
 test('raster-decoder', executable('decoder-test', 'tests/decoder_test.cpp', dependencies: native_dep))
+test('background-targets', executable('background-targets-test', ['tests/background_targets_test.cpp', 'src/greeter_publish.cpp'], dependencies: native_dep), depends: ballpaper_helper)
+executable('greeter-accounts-fixture', 'tests/greeter_accounts_fixture.cpp', dependencies: [dependency('gio-2.0'), dependency('threads')])
 test('helpers-palettes-providers', executable('core-test', 'tests/core_test.cpp', dependencies: common_dep))
 test('theme-targets', executable('theme-targets-test', 'tests/theme_targets_test.cpp', dependencies: common_dep))
 test('noctalia-favorites', executable('noctalia-favorites-test', 'tests/noctalia_favorites_test.cpp', dependencies: common_dep))
@@ -102,6 +116,7 @@ install_data('data/ballpaper.desktop', install_dir: get_option('datadir') / 'app
 install_data('data/ballpaper.svg', install_dir: get_option('datadir') / 'icons/hicolor/scalable/apps')
 install_subdir('vendor/noctalia-ui/assets', install_dir: get_option('datadir') / 'ballpaper')
 install_data('README.md', 'THIRD_PARTY.md', 'PORTABLE_THEMES.md', install_dir: get_option('datadir') / 'doc/ballpaper')
+install_data('docs/backgrounds.md', install_dir: get_option('datadir') / 'doc/ballpaper/docs')
 install_data('LICENSE', 'data/wlr-layer-shell-LICENSE', 'data/notaker-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
 install_data('vendor/noctalia-ui/LICENSE', rename: 'noctalia-ui-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
 install_data('vendor/compat/stb-LICENSE', 'data/ext-background-effect-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
@@ -120,6 +135,8 @@ test('layout-editor', executable('layout-editor-test', 'tests/layout_editor_test
 test('buckets', executable('buckets-test', 'tests/buckets_test.cpp', dependencies: common_dep))
 test('native-file-chooser', executable('file-chooser-test', 'tests/file_chooser_test.cpp', 'src/file_chooser.cpp',
   include_directories: include_directories('src'), dependencies: [dependency('gio-2.0'), dependency('threads')]))
+test('wallpaper-portal', executable('wallpaper-portal-test', 'tests/wallpaper_portal_test.cpp', 'src/wallpaper_portal.cpp', 'src/portal_backend.cpp',
+  include_directories: include_directories('src'), dependencies: [dependency('gio-unix-2.0'), dependency('threads')]))
 
 test('library-history', executable('library-history-test', 'tests/library_history_test.cpp', dependencies: common_dep))
 test('conditional-schedules', executable('schedule-test', 'tests/schedule_test.cpp', dependencies: common_dep))

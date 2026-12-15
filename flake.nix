@@ -13,7 +13,7 @@
     checks = each (pkgs: {
       package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
       installed = pkgs.runCommand "ballpaper-installed-check" {} ''
-        for command in ballpaper ballpaperd ballpaperctl; do
+        for command in ballpaper ballpaperd ballpaperctl ballpaper-portal ballpaper-greeter-publish; do
           ${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/$command --help > /dev/null
         done
         # Legacy aliases collide with other applications, including GNOME Papers.
@@ -23,6 +23,10 @@
         done
         test -x ${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/ballpaper-helper
         test -f ${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/share/applications/ballpaper.desktop
+        test -f ${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/share/dbus-1/services/org.freedesktop.impl.portal.desktop.ballpaper.service
+        test -f ${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/share/xdg-desktop-portal/portals/ballpaper.portal
+        test -f ${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/share/polkit-1/actions/dev.ballpaper.greeter.publish.policy
+        ${pkgs.python3}/bin/python3 ${./tests/background_publish_cli.py} ${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/ballpaperctl
         touch "$out"
       '';
     });
@@ -35,7 +39,7 @@
       inputsFrom = [ (pkgs.callPackage ./nix/package.nix {}) ];
       # The test harness owns the headless session. Sway's desktop wrapper starts
       # D-Bus with /etc/dbus-1/session.conf, which a Nix-on-Ubuntu runner lacks.
-      packages = with pkgs; [ python3 sway-unwrapped grim wtype ffmpeg-headless yt-dlp pulseaudio hellwal wl-clipboard
+      packages = with pkgs; [ python3 sway-unwrapped swaylock regreet grim wtype ffmpeg-headless yt-dlp pulseaudio hellwal wl-clipboard
         actionlint shellcheck gitleaks ];
       LIBGL_ALWAYS_SOFTWARE = "1";
       __EGL_VENDOR_LIBRARY_FILENAMES = "${pkgs.mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
