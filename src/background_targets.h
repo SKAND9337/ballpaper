@@ -16,8 +16,8 @@ public:
   ~PreparedBackground();
   fs::path commit();
   void refreshConsumer(const std::atomic_bool& alive);
-private:
   fs::path snapshot();
+private:
   fs::path destination, directory;
   std::unique_ptr<SessionLock> lock;
 };
@@ -25,7 +25,7 @@ private:
 // administrator-authorized helper with one fixed system destination.
 fs::path exportBackgroundImage(const fs::path& source, const std::string& target,
                                const std::atomic_bool& alive, bool adjustments = true);
-void publishGreeterBackground(const fs::path& image, const std::atomic_bool& alive);
+std::string greeterPublishCommand(const fs::path& image);
 Json setBackgroundImage(const fs::path& source, const std::string& target,
                         const std::atomic_bool& alive, bool adjustments = true);
 std::string backgroundSetup(const std::string& application);

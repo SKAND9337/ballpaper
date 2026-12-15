@@ -89,7 +89,7 @@ fs::path PreparedBackground::snapshot() {
   std::ifstream input(directory/"image.png",std::ios::binary);char bytes[65536];
   while(input.read(bytes,sizeof(bytes)) || input.gcount())g_checksum_update(hash,reinterpret_cast<const guchar*>(bytes),input.gcount());
   if(!input.eof())throw std::runtime_error("Cannot read background snapshot");
-  const auto path=destination.parent_path()/("lockscreen-"+std::string(g_checksum_get_string(hash))+".png");
+  const auto path=destination.parent_path()/(destination.stem().string()+"-"+std::string(g_checksum_get_string(hash))+".png");
   if(link((directory/"image.png").c_str(),path.c_str()) && errno!=EEXIST)throw std::runtime_error("Cannot preserve background snapshot");
   return path;
 }
@@ -112,19 +112,32 @@ void PreparedBackground::refreshConsumer(const std::atomic_bool& alive) {
 fs::path exportBackgroundImage(const fs::path& source,const std::string& target,const std::atomic_bool& alive,bool adjustments) {
   PreparedBackground prepared(source,target,alive,adjustments);return prepared.commit();
 }
-void publishGreeterBackground(const fs::path& image,const std::atomic_bool& alive) {
+std::string greeterPublishCommand(const fs::path& image) {
   const auto publisher=trustedPublisher();
-  const auto result=runTool({"pkexec",publisher.string(),"--publish",image.string()},std::chrono::seconds(120),&alive);
-  if(result.code==126)throw std::runtime_error("Login background authorization was cancelled; the previous login background is unchanged");
-  if(result.code)throw std::runtime_error("Could not publish login background: "+(result.error+result.output).substr(0,300));
+  const auto quote=[](const std::string& value) {
+    // One shell word even when XDG paths contain quotes or shell metacharacters.
+    if(value.find_first_of("\r\n")!=std::string::npos)throw std::runtime_error("Command paths cannot contain a line break");
+    std::string result="'";for(const auto c:value)result+=c=='\''?"'\\''":std::string(1,c);
+    return result+"'";
+  };
+  return "sudo -- "+quote(publisher.string())+" --publish "+quote(fs::absolute(image).string());
 }
 Json setBackgroundImage(const fs::path& source,const std::string& target,const std::atomic_bool& alive,bool adjustments) {
   requireBackgroundTarget(target);
   PreparedBackground prepared(source,target,alive,adjustments);
+  if(target=="greeter") {
+    // Keep the reviewed image stable even if the user prepares another one
+    // before pasting this command into their terminal.
+    const auto snapshot=prepared.snapshot();
+    const auto command=greeterPublishCommand(snapshot);
+    prepared.commit();
+    return {{"ok",true},{"target",target},{"published",false},{"exported_image",snapshot.string()},
+      {"published_image","/var/lib/ballpaper/greeter.png"},{"command",command},
+      {"next_step","Run this command in a terminal to publish the login background."}};
+  }
   prepared.refreshConsumer(alive);
   const auto path=prepared.commit();
-  if(target=="greeter")publishGreeterBackground(path,alive);
-  return {{"ok",true},{"target",target},{"image",target=="greeter"?"/var/lib/ballpaper/greeter.png":path.string()},
+  return {{"ok",true},{"target",target},{"image",path.string()},
     {"takes_effect","when the consumer reloads its background; running programs may cache images"}};
 }
 std::string backgroundSetup(const std::string& app) {

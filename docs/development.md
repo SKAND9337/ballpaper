@@ -35,6 +35,14 @@ and swaylock under private headless Sway: it checks greeter background pixels an
 locker readiness, with no Noctalia, Umbriel or real login session. The portal UI
 test also covers disabled targets, lock-only requests and combined requests.
 
+`tests/background_publish_cli.py /path/to/installed/ballpaperctl` checks that
+preparing a login image never launches authentication, returns a shell-safe
+command, and preserves the selected snapshot across later preparations. Run it
+outside Nix's build user namespace to exercise system ownership validation.
+With `BALLPAPER_TEST_BIN` pointing to the installed package's `bin` directory,
+`tests/background_publish_ui.py` checks the manual-command page, copying to the
+clipboard, absence of automatic authentication, and navigation from Displays.
+
 ## Check an installed package
 
 ```sh

@@ -5,7 +5,7 @@ The exporter works without a running compositor, desktop shell or wallpaper
 daemon. Noctalia and Umbriel are not required. The locker continues to own locking
 and authentication; the display manager continues to own login sessions.
 
-In **App Settings → Lock screen and login backgrounds**, select your application
+In **Displays → Lock & Login**, select your application
 and merge the displayed settings into its configuration. Enable the corresponding
 target after connecting it. Then right-click a Library item and choose
 **Lock screen / login background…**. The two targets have independent selections.
@@ -77,13 +77,22 @@ ballpaperctl backgrounds setup regreet
 # After connecting your greeter:
 ballpaperctl backgrounds enable greeter
 ballpaperctl backgrounds set greeter /path/to/image.jpg
+# Review and run the command printed in the result.
 ```
 
 Install Ballpaper system-wide, with its `ballpaper-greeter-publish` executable
-and Polkit policy, and run a Polkit authentication agent in the desktop session.
-The UI asks for administrator authentication when publishing. No passwordless
-authorization is installed. Declining authorization retains the published image.
-An exported candidate may remain in the user's state directory for retrying.
+and `sudo`. Selecting **Set login background…** prepares the image and opens
+**Run this in a terminal**. Choose **Copy command**, review it, then paste it into
+your terminal and press Enter. `sudo` handles authentication there. Ballpaper
+does not launch authentication, open a terminal, or handle passwords.
+
+The command names the installed publisher and a saved snapshot of the image.
+Preparing another image does not change what an earlier copied command publishes.
+The UI and CLI report that the image is **prepared**, not published. Nothing
+changes on the login screen until the command succeeds. You can return to the
+prepared command from **Displays → Lock & Login** during the same app session.
+No graphical authentication agent is required. The helper also continues to accept
+manual `pkexec` invocation for systems that use Polkit.
 
 The small publisher has exactly one destination. It checks source ownership,
 regular-file type, PNG structure, dimensions and size; rejects symlink inputs and
@@ -128,7 +137,8 @@ ballpaperctl backgrounds disable lockscreen
 `export` creates the private PNG without publishing, requiring administrator
 access, or requiring the target to be enabled. It reports `published: false`.
 Use this to prepare an image or integrate another application. `set greeter`
-publishes through Polkit; `set lockscreen` replaces the connected locker's image.
+returns `published: false`, `exported_image`, and a shell-quoted `command` for
+manual execution; `set lockscreen` replaces the connected locker's image.
 
 The Ballpaper XDG portal backend accepts `lockscreen` and `both` once the lock
 screen target is enabled. It validates and prepares the lock image before changing

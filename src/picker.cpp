@@ -2648,7 +2648,6 @@ private:
     endScroll();text(*root,left,h-38,bucketStatus,12,muted,area);
   }
   void renderAppearance(float left, float area, float w, float h) {
-    if(backgroundSettingsPage){renderBackgroundSettings(left,area,h);return;}
     const float x=left+16,right=left+area-16,inner=area-32;
     const bool noctalia=appearance.colourSource=="noctalia";
     constexpr int logoChoices=Appearance::logoCount+1;
@@ -2657,7 +2656,7 @@ private:
     const float windowTop=92,windowHeight=184,coloursTop=windowTop+windowHeight+10,coloursHeight=noctalia?200:122;
     const float logoTop=coloursTop+coloursHeight+10,logoHeight=46+tileHeight+14,packsTop=logoTop+logoHeight+10,packsHeight=116;
     text(*root,left,59,tintGlassFallback?"Desktop blur unavailable · tinted glass keeps controls readable":"Background blur available · strength follows compositor settings",12,muted,area);
-    beginScroll(84,h-104,packsTop+packsHeight+58);
+    beginScroll(84,h-104,packsTop+packsHeight);
 
     sectionCard(left,windowTop,area,windowHeight,"Window & Buttons");
     auto percent=[&](float y,const std::string& label,const std::string& id,float value,float Appearance::* member) {
@@ -2728,7 +2727,6 @@ private:
         refreshAppColours();appearanceStatus="Look imported. Previous settings: "+backup.string();
       }catch(const std::exception& e){appearanceStatus=e.what();}invalidate();},FileKind::LookPack);
     });
-    button(left,packsTop+packsHeight+10,area,"Lock screen and login backgrounds…",[this]{commitAutomationField();backgroundSettingsPage=true;pageScroll=0;invalidate();});
     endScroll();
     text(*root, left, h - 96, appearanceStatus, 12, muted, area);
     button(left, h - 60, 100, "Defaults", [this] { automationEdit.clear(); appearance = {}; previewAppearance(); });
@@ -3468,7 +3466,7 @@ private:
     sidebarLogo(savedAppearance.sidebarLogo, 40 - logoSize / 2.0F, 42 - logoSize / 2.0F, logoSize);
     text(*root,68,30,"Ballpaper",22,ink,118,TextEllipsize::End,FontWeight::SemiBold);
     text(*root, 26, 88, "WALLPAPERS", 10, muted, 150);
-    const bool displays=currentWallpapersPage || automationPage=="displays" || automationPage=="video" ||
+    const bool displays=currentWallpapersPage || automationPage=="displays" || automationPage=="video" || automationPage=="backgrounds" || automationPage=="greeter-command" ||
         (remote && whPage=="details" && whDetailsReturn==2 && !bucketsPage && !layerSettings && !colors && !about);
     const bool schedule=(bucketsPage && schedulePage) || automationPage=="rules" || automationPage=="rule";
     const bool browsing=!displays && automationPage.empty()&&!bucketsPage&&!layerSettings&&!colors&&!about;

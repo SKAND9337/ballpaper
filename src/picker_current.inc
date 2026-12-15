@@ -17,13 +17,14 @@
     }
   }
   bool currentWallpapersPage=false,currentWallpapersLoading=false;
-  bool backgroundSettingsPage=false;
+  std::string greeterCommand;
   int backgroundSetupChoice=0;
   void openBackgroundSettings() {
-    openLayerSettings();appearanceTab=true;backgroundSettingsPage=true;pageScroll=0;invalidate();
+    openAutomation("backgrounds");
   }
   void renderBackgroundSettings(float left,float area,float h) {
-    button(left,116,area,"Back to App Settings",[this]{backgroundSettingsPage=false;pageScroll=0;invalidate();});
+    displayTabs(left,area);
+    text(*root,left,138,"Lock screen and login backgrounds",18,ink,area);
     beginScroll(172,h-64,900);
     paragraph(left,184,"Connect your locker or greeter once using the settings below, then enable its target. Library image menus can set each background independently.",area,13,4);
     Json state;
@@ -37,7 +38,7 @@
         try{configureBackgroundTarget(target,!enabled);status=enabled?"Background target disabled.":"Background target enabled.";}
         catch(const std::exception& e){status=e.what();}invalidate();
       },enabled);
-      paragraph(left,y+80,i?"Changing the login image requires administrator authentication.":"Changes appear when your locker next loads its background.",area,11,2);
+      paragraph(left,y+80,i?"Ballpaper prepares a command for you to run in a terminal.":"Changes appear when your locker next loads its background.",area,11,2);
     }
     const std::vector<std::string> names{"swaylock","hyprlock","ReGreet","SDDM","Noctalia","Noctalia Greeter"};
     const std::vector<std::string> ids{"swaylock","hyprlock","regreet","sddm","noctalia","noctalia-greeter"};
@@ -55,14 +56,34 @@
       std::istringstream lines(backgroundSetup(ids[backgroundSetupChoice]));std::string line;float y=614;
       while(std::getline(lines,line)){text(*root,left,y,line,12,muted,area);y+=24;}
     }catch(const std::exception& e){status=e.what();}
+    if(!greeterCommand.empty())button(left,850,area,"Show prepared login command…",[this]{openAutomation("greeter-command");});
+    endScroll();text(*root,left,h-38,status,11,muted,area);
+  }
+  void renderGreeterCommand(float left,float area,float h) {
+    displayTabs(left,area);
+    beginScroll(134,h-64,700);
+    text(*root,left,146,"Run this in a terminal",20,ink,area);
+    paragraph(left,184,"Your login image is prepared. Copy the command, review it, and paste it into a terminal. sudo may ask for your password there.",area,13,4);
+    button(left,280,area,"Copy command",[this]{
+      work([this,command=greeterCommand]{
+        const auto result=runTool({"wl-copy","--type","text/plain","--",command},std::chrono::seconds(3),&alive);
+        if(result.code)throw std::runtime_error("Could not copy the command: "+result.error.substr(0,180));
+        return std::string("Command copied. Paste it into your terminal and press Enter.");
+      });
+    });
+    paragraph(left,338,greeterCommand,area,12,12);
+    paragraph(left,590,"This publishes the selected image to /var/lib/ballpaper/greeter.png for all users. The login background changes only after the command succeeds.",area,12,4);
     endScroll();text(*root,left,h-38,status,11,muted,area);
   }
   void setExternalBackground(Item item,const std::string& target) {
     work([this,item,target]{
       requireBackgroundTarget(target);
       const auto path=downloadOnlineItem(item,&alive);
-      setBackgroundImage(path,target,alive);
-      return target=="greeter"?std::string("Login background published. It appears next time the greeter loads.")
+      const auto result=setBackgroundImage(path,target,alive);
+      if(target=="greeter")DeferredCall::callLater([this,command=result.at("command").get<std::string>()]{
+        if(!alive)return;greeterCommand=command;openAutomation("greeter-command");
+      });
+      return target=="greeter"?std::string("Login image prepared. Run the command in a terminal to publish it.")
                              :std::string("Lock screen background saved for the next background reload.");
     });
   }
