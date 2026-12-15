@@ -5,10 +5,19 @@ The exporter works without a running compositor, desktop shell or wallpaper
 daemon. Noctalia and Umbriel are not required. The locker continues to own locking
 and authentication; the display manager continues to own login sessions.
 
-In **Displays → Lock & Login**, select your application
-and merge the displayed settings into its configuration. Enable the corresponding
-target after connecting it. Then right-click a Library item and choose
-**Lock screen / login background…**. The two targets have independent selections.
+Open **Displays → Lock & Login**, then choose **Lock screen** or **Login
+screen**. Each has its own saved consumer selection; neither is assumed or
+inferred from your distribution. Select your application and follow its one-time
+instructions. Noctalia Greeter offers separate **Edit greeter.toml** and
+**Managed through NixOS** instructions; the native file is the default.
+
+The enable button confirms that **you applied the configuration**. It does not
+edit or verify another application's configuration. An exported image alone does
+not connect a locker or greeter. Legacy enabled targets without a consumer
+selection must be configured through this flow before further updates.
+
+After setup, right-click a Library item → **Lock screen / login background…**
+to change either image. Routine changes need no terminal command.
 
 Still images retain their saved Ballpaper image adjustments. Videos and animated
 images use a static poster frame. These exports do not reproduce desktop transition
@@ -28,99 +37,110 @@ Deleting or moving the original image does not break the lock screen.
 ballpaperctl backgrounds setup swaylock
 # Or: hyprlock, noctalia
 
-# After connecting your locker:
+# Select the consumer and apply its printed settings first:
+ballpaperctl backgrounds select lockscreen swaylock
 ballpaperctl backgrounds enable lockscreen
 ballpaperctl backgrounds set lockscreen /path/to/image.jpg
 ```
 
 For swaylock, merge the generated `image=` line into the existing config. For
 Hyprlock, set `path` in the existing background block, preserving authentication
-widgets. For Noctalia, the optional setup snippet uses its `lockscreen.wallpaper`
-setting and turns off desktop capture, which otherwise overrides the image.
-Configuration snippets are printed for review; Ballpaper does not rewrite another
-application's configuration or replace its authentication settings.
+widgets. For an unlisted locker, choose **Other locker** and use its documented
+background-image setting.
 
-For a persistent locker that caches image paths, you can optionally configure a
-refresh command. Ballpaper invokes the executable directly, without a shell.
-A whole argument equal to `{image}` becomes a durable, content-addressed PNG
-path; `{image:toml}` becomes that path quoted for a TOML string. New content gets
-a new path so the consumer can invalidate its cache. For example, after connecting
-Noctalia's locker as above:
+### Noctalia lock screen
+
+Select **Noctalia**, then **Copy setup commands**. With Noctalia running, review
+and run those commands in your own terminal. They configure:
+
+- `lockscreen.wallpaper` to Ballpaper's exported image path;
+- `lockscreen.blurred_desktop = false`, so desktop capture does not replace it;
+- Ballpaper's refresh command, so later image changes update Noctalia's cached
+  wallpaper using a new, durable snapshot path.
+
+The generated instructions include the actual XDG path for your account. They
+are also available with `ballpaperctl backgrounds setup noctalia`. Ballpaper
+prints these instructions; it does not silently edit Noctalia's configuration.
+Complete them before enabling exports. If you already exported an image, select
+it again after setup to apply it to the locker.
+
+A blank lock-screen wallpaper after exporting usually means the consumer has
+not been configured to read the exported file. For Noctalia, inspect it with:
 
 ```sh
-ballpaperctl backgrounds refresh-command noctalia msg config-set lockscreen.wallpaper '{image:toml}'
-# Clear the optional command:
-ballpaperctl backgrounds refresh-command
+noctalia msg config-get lockscreen.wallpaper
+noctalia msg config-get lockscreen.blurred_desktop
 ```
 
-The setup page also offers this optional Noctalia refresh command. Other lockers
-can use their own documented reload command. Refresh applies to `set lockscreen`
-and accepted lock-screen portal requests; plain `export` never runs it. A failed
-command leaves the stable image unchanged, but any external command's own side
-effects cannot be rolled back. Snapshots are retained so configured paths remain
-valid; unused snapshots can be removed after the consumer no longer references
-them. No refresh command or shell-specific service is required for file exports.
+The wallpaper must be a Ballpaper image path and desktop capture must be `false`.
+An empty wallpaper value is not a connection to Ballpaper.
+
+Other persistent lockers can use a refresh command through `ballpaperctl
+backgrounds refresh-command EXECUTABLE ARG...`. A whole `{image}` argument becomes
+the snapshot path; `{image:toml}` becomes that path quoted as a TOML string.
+Arguments are passed directly, without a shell. Plain `export` never runs the
+command. Failed refresh leaves the stable image unchanged; external side effects
+cannot be rolled back. Snapshots are retained while consumers may reference them.
 
 References: [swaylock](https://www.mankier.com/1/swaylock),
 [Hyprlock](https://wiki.hypr.land/hypr-ecosystem/user/hyprlock/).
 
 ## Login greeter
 
-Login images are published to **`/var/lib/ballpaper/greeter.png`**, readable before
-any user logs in, including when homes are encrypted. This is a machine-wide
-selection. A successful update replaces the previous image atomically.
+The greeter needs a public image outside your home directory so it can read it
+before login, including when homes are encrypted. Ballpaper shows your exact path:
+
+```text
+/var/lib/ballpaper/user-<your numeric UID>/greeter.png
+```
+
+Setup has two separate, one-time steps:
+
+1. **Configure your chosen greeter.** Copy the displayed settings into the named
+   configuration file, preserving login and authentication settings.
+2. **Allow image updates.** Choose **Show one-time permission command**, review it,
+   and run it in a terminal. `sudo` creates a dedicated image directory writable
+   by your account and readable by the greeter. Ballpaper never launches
+   authentication or handles passwords.
+
+Then confirm the configuration and enable exports. If an image is already
+prepared, choose **Apply prepared login image**. Future selections update the
+public image directly and atomically, without running another administrator
+command. The greeter displays it when it next loads its background; Ballpaper
+never restarts a login session.
+
+The setup helper has one fixed parent directory. It rejects unsafe ownership,
+permissions, and symlinks before granting access to `user-<UID>` for the invoking
+user. It does not grant write access to greeter configuration or install a
+passwordless authorization rule. Existing images at the legacy
+`/var/lib/ballpaper/greeter.png` are retained; update your consumer to the new,
+account-specific path when migrating from the per-image command flow.
+
+| Consumer | Where to apply the displayed settings |
+| --- | --- |
+| ReGreet | `/etc/greetd/regreet.toml`, or the file passed with `--config` |
+| SDDM | The active theme's `theme.conf.user`, if it supports the `background` key |
+| Noctalia Greeter | `/var/lib/noctalia-greeter/greeter.toml` |
+| Noctalia Greeter managed by NixOS | Explicitly select **Managed through NixOS**, merge the module snippet, and apply it at the next planned reboot |
+| Other greeters | The documented image-path setting for that greeter |
+
+Changing the login image affects everyone who uses that configured greeter.
+The exported image is publicly readable; only images you select are exported.
+The helper's legacy `--publish IMAGE.png` command remains available for explicit
+one-off administrator publication, but Ballpaper no longer uses it for routine
+changes.
+
+CLI setup follows the same model:
 
 ```sh
+ballpaperctl backgrounds select greeter regreet
 ballpaperctl backgrounds setup regreet
-# Or: sddm, noctalia-greeter
-
-# After connecting your greeter:
+# Apply those settings and confirm them:
 ballpaperctl backgrounds enable greeter
 ballpaperctl backgrounds set greeter /path/to/image.jpg
-# Review and run the command printed in the result.
+# If permissions are missing, review and run the returned one-time --setup command.
+# Run set again to publish the prepared image. Later set calls publish directly.
 ```
-
-Install Ballpaper system-wide, with its `ballpaper-greeter-publish` executable
-and `sudo`. Selecting **Set login background…** prepares the image and opens
-**Run this in a terminal**. Choose **Copy command**, review it, then paste it into
-your terminal and press Enter. `sudo` handles authentication there. Ballpaper
-does not launch authentication, open a terminal, or handle passwords.
-
-The command names the installed publisher and a saved snapshot of the image.
-Preparing another image does not change what an earlier copied command publishes.
-The UI and CLI report that the image is **prepared**, not published. Nothing
-changes on the login screen until the command succeeds. You can return to the
-prepared command from **Displays → Lock & Login** during the same app session.
-No graphical authentication agent is required. The helper also continues to accept
-manual `pkexec` invocation for systems that use Polkit.
-
-The small publisher has exactly one destination. It checks source ownership,
-regular-file type, PNG structure, dimensions and size; rejects symlink inputs and
-unsafe destination permissions; and stages data before replacing the image.
-Image decoding and adjustment happen in the unprivileged application. The helper
-does not edit display-manager configuration, start services, or change sessions.
-
-Adapters use existing image settings:
-
-| Consumer | Setting |
-| --- | --- |
-| ReGreet | `[background] path` and `fit` in `regreet.toml` |
-| SDDM | A `background` override in `theme.conf.user`, **if the selected theme supports it** |
-| Noctalia Greeter | `[appearance.wallpaper] path` and `fill_mode` in `greeter.toml` |
-| Other greeters | Their documented image-path setting, pointing at `/var/lib/ballpaper/greeter.png` |
-
-For a Noctalia Greeter managed through NixOS, merge this into the existing module:
-
-```nix
-services.displayManager.noctalia-greeter.settings.appearance.wallpaper = {
-  path = "/var/lib/ballpaper/greeter.png";
-  fill_mode = "crop";
-};
-```
-
-This optional adapter pins the greeter's image independently of Noctalia's
-appearance sync. Other greeters use the same published file. Do not configure a
-greeter to read the private copy inside your home directory.
 
 References: [ReGreet configuration](https://github.com/rharish101/ReGreet/blob/main/regreet.sample.toml),
 [SDDM theme overrides](https://github.com/sddm/sddm/wiki/Theming),
@@ -137,8 +157,9 @@ ballpaperctl backgrounds disable lockscreen
 `export` creates the private PNG without publishing, requiring administrator
 access, or requiring the target to be enabled. It reports `published: false`.
 Use this to prepare an image or integrate another application. `set greeter`
-returns `published: false`, `exported_image`, and a shell-quoted `command` for
-manual execution; `set lockscreen` replaces the connected locker's image.
+returns `published: true` when it updates the public image. Before permissions
+are set up, it returns `published: false`, `exported_image`, and a shell-quoted
+one-time setup `command`; `set lockscreen` replaces the configured locker's image.
 
 The Ballpaper XDG portal backend accepts `lockscreen` and `both` once the lock
 screen target is enabled. It validates and prepares the lock image before changing

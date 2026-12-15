@@ -94,6 +94,7 @@ try:
     for target in ('lockscreen', 'both'):
         request = portal(image, '--set-on', target); out, err = request.communicate(timeout=5)
         assert request.returncode != 0 and not preview() and paths() == assigned, (out, err)
+    ctl('backgrounds', 'select', 'lockscreen', 'custom')
     ctl('backgrounds', 'enable', 'lockscreen')
     lock_image = ARTIFACTS/'lock.png'; png(lock_image, 64, 64, lambda x,y:(90,180,30))
     lock_path = Path(ctl('backgrounds', 'status')['lockscreen']['image'])

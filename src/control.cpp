@@ -28,6 +28,7 @@ int main(int argc, char** argv) {
     "       ballpaperctl portal FILE [--set-on background|lockscreen|both]\n"
     "       ballpaperctl backgrounds status | setup swaylock|hyprlock|regreet|sddm|noctalia|noctalia-greeter\n"
     "       ballpaperctl backgrounds enable|disable lockscreen|greeter\n"
+    "       ballpaperctl backgrounds select lockscreen|greeter CONSUMER\n"
     "       ballpaperctl backgrounds set|export lockscreen|greeter FILE\n"
     "       ballpaperctl backgrounds refresh-command [EXECUTABLE ARG...] (empty clears; {image} is the exported snapshot)\n"
     "       ballpaperctl current [show|download|favorite] [OUTPUT] (use '*' explicitly for all displays)\n"
@@ -69,6 +70,7 @@ int main(int argc, char** argv) {
         configureBackgroundRefresh(args);std::cout<<backgroundTargetsStatus().dump(2)<<'\n';return 0;
       }
       if(action=="status" && argc<=3){std::cout<<backgroundTargetsStatus().dump(2)<<'\n';return 0;}
+      if(action=="select" && argc==5){configureBackgroundConsumer(argv[3],argv[4]);std::cout<<backgroundTargetsStatus().dump(2)<<'\n';return 0;}
       if(action=="setup" && argc==4){std::cout<<backgroundSetup(argv[3]);return 0;}
       if((action=="enable" || action=="disable") && argc==4) {
         configureBackgroundTarget(argv[3],action=="enable");std::cout<<backgroundTargetsStatus().dump(2)<<'\n';return 0;

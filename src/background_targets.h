@@ -7,6 +7,7 @@ namespace ballpaper {
 fs::path backgroundImagePath(const std::string& target);
 Json backgroundTargetsStatus();
 void configureBackgroundTarget(const std::string& target, bool enabled);
+void configureBackgroundConsumer(const std::string& target, const std::string& consumer, const std::string& format = "file");
 void configureBackgroundRefresh(const std::vector<std::string>& argv);
 void requireBackgroundTarget(const std::string& target);
 class PreparedBackground {
@@ -25,7 +26,9 @@ private:
 // administrator-authorized helper with one fixed system destination.
 fs::path exportBackgroundImage(const fs::path& source, const std::string& target,
                                const std::atomic_bool& alive, bool adjustments = true);
-std::string greeterPublishCommand(const fs::path& image);
+fs::path publicGreeterImage();
+bool greeterUpdatesReady();
+std::string greeterSetupCommand();
 Json setBackgroundImage(const fs::path& source, const std::string& target,
                         const std::atomic_bool& alive, bool adjustments = true);
 std::string backgroundSetup(const std::string& application);

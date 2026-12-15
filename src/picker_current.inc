@@ -18,73 +18,99 @@
   }
   bool currentWallpapersPage=false,currentWallpapersLoading=false;
   std::string greeterCommand;
-  int backgroundSetupChoice=0;
-  void openBackgroundSettings() {
-    openAutomation("backgrounds");
+  int backgroundTargetChoice=0;
+  void openBackgroundSettings() { openAutomation("backgrounds"); }
+  void copyBackgroundText(std::string content) {
+    work([this,content=std::move(content)]{
+      const auto result=runTool({"wl-copy","--type","text/plain","--",content},std::chrono::seconds(3),&alive);
+      if(result.code)throw std::runtime_error("Could not copy: "+result.error.substr(0,180));
+      return std::string("Copied. Review and apply the instructions outside Ballpaper.");
+    });
+  }
+  void applyPreparedGreeter() {
+    work([this]{
+      const auto result=setBackgroundImage(backgroundImagePath("greeter"),"greeter",alive);
+      if(!result.value("published",false))throw std::runtime_error("Run the one-time permission command first, then try again.");
+      return std::string("Login image updated. It appears when your configured greeter next loads it.");
+    });
   }
   void renderBackgroundSettings(float left,float area,float h) {
     displayTabs(left,area);
-    text(*root,left,138,"Lock screen and login backgrounds",18,ink,area);
-    beginScroll(172,h-64,900);
-    paragraph(left,184,"Connect your locker or greeter once using the settings below, then enable its target. Library image menus can set each background independently.",area,13,4);
-    Json state;
-    try{state=backgroundTargetsStatus();}catch(const std::exception& e){status=e.what();}
-    for(int i=0;i<2;++i) {
-      const std::string target=i?"greeter":"lockscreen";
-      const float y=278+i*132;
-      const bool enabled=state.value(target,Json::object()).value("enabled",false);
-      text(*root,left,y,i?"Login screen · shared by all users":"Lock screen · your account",15,ink,area);
-      button(left,y+32,area,enabled?"Connected · disable":"I configured this target · enable",[this,target,enabled]{
-        try{configureBackgroundTarget(target,!enabled);status=enabled?"Background target disabled.":"Background target enabled.";}
-        catch(const std::exception& e){status=e.what();}invalidate();
-      },enabled);
-      paragraph(left,y+80,i?"Ballpaper prepares a command for you to run in a terminal.":"Changes appear when your locker next loads its background.",area,11,2);
+    for(int i=0;i<2;++i)button(left+i*(area+8)/2,134,(area-8)/2,i?"Login screen":"Lock screen",[this,i]{backgroundTargetChoice=i;pageScroll=0;status.clear();invalidate();},backgroundTargetChoice==i);
+    const bool login=backgroundTargetChoice==1;
+    const std::string target=login?"greeter":"lockscreen";
+    Json entry;
+    try{entry=backgroundTargetsStatus().at(target);}catch(const std::exception& e){status=e.what();entry=Json::object();}
+    const auto consumer=entry.value("consumer",std::string{});
+    const std::vector<std::string> ids=login?std::vector<std::string>{"","regreet","sddm","noctalia-greeter","custom"}:std::vector<std::string>{"","swaylock","hyprlock","noctalia","custom"};
+    const std::vector<std::string> names=login?std::vector<std::string>{"Choose your greeter…","ReGreet","SDDM","Noctalia Greeter","Other greeter"}:std::vector<std::string>{"Choose your locker…","swaylock","Hyprlock","Noctalia","Other locker"};
+    const auto found=std::ranges::find(ids,consumer);const int selected=found==ids.end()?0:found-ids.begin();
+    const auto format=entry.value("format","file");
+    std::string guide;
+    if(selected)try{guide=backgroundSetup(consumer=="custom"?(login?"custom-greeter":"custom-lockscreen"):consumer=="noctalia-greeter" && format=="nixos"?"noctalia-greeter-nixos":consumer);}catch(const std::exception& e){status=e.what();}
+    const int lines=std::max(8,static_cast<int>(std::count(guide.begin(),guide.end(),'\n')+guide.size()/std::max(20.F,area/7)+2));
+    const float afterGuide=466+lines*18+24;
+    beginScroll(182,h-64,selected?afterGuide+(login?288:160):410);
+    dropdownButton(left,194,area,names,selected,[this,target,ids](int at){
+      if(!at)return;
+      try{configureBackgroundConsumer(target,ids[at]);status="Consumer selected. Apply the instructions below before enabling exports.";}
+      catch(const std::exception& e){status=e.what();}pageScroll=0;invalidate();
+    });
+    if(!selected) {
+      paragraph(left,258,login?"Choose the greeter that displays your login screen. Ballpaper does not assume your distribution or greeter.":"Choose the program that locks your session. Exporting an image alone does not configure that program to display it.",area,14,5);
+      endScroll();text(*root,left,h-38,status,11,muted,area);return;
     }
-    const std::vector<std::string> names{"swaylock","hyprlock","ReGreet","SDDM","Noctalia","Noctalia Greeter"};
-    const std::vector<std::string> ids{"swaylock","hyprlock","regreet","sddm","noctalia","noctalia-greeter"};
-    dropdownButton(left,556,area,names,backgroundSetupChoice,[this](int at){backgroundSetupChoice=at;invalidate();});
-    const bool refreshConfigured=!state.value("lockscreen",Json::object()).value("refresh_argv",Json::array()).empty();
-    if(refreshConfigured)button(left,800,area,"Disconnect optional refresh command",[this]{
-      try{configureBackgroundRefresh({});status="Optional refresh disconnected. File exports remain available.";}
-      catch(const std::exception& e){status=e.what();}invalidate();
+    if(consumer=="noctalia-greeter")dropdownButton(left,246,area,{"Edit greeter.toml","Managed through NixOS"},format=="nixos"?1:0,[this,target,consumer](int at){
+      try{configureBackgroundConsumer(target,consumer,at?"nixos":"file");}catch(const std::exception& e){status=e.what();}invalidate();
     });
-    else if(backgroundSetupChoice==4)button(left,800,area,"Refresh Noctalia when the image changes",[this]{
-      try{configureBackgroundRefresh({"noctalia","msg","config-set","lockscreen.wallpaper","{image:toml}"});status="Optional Noctalia refresh connected.";}
+    else text(*root,left,254,entry.value("enabled",false)?"Export enabled · configuration confirmed by you":"Setup has not been confirmed",12,muted,area);
+    text(*root,left,306,"1. Configure the background once",17,ink,area);
+    paragraph(left,344,consumer=="noctalia"?"Run these commands in your terminal with Noctalia running. They select Ballpaper's image, disable desktop capture, and refresh the image after future changes.":"Merge these settings into the file named below, keeping your existing authentication settings. Ballpaper does not edit your locker or greeter configuration.",area,12,4);
+    button(left,410,area,consumer=="noctalia"?"Copy setup commands":"Copy configuration",[this,guide]{copyBackgroundText(guide);});
+    paragraph(left,466,guide,area,12,lines);
+    float y=afterGuide;
+    if(login) {
+      text(*root,left,y,"2. Allow image updates once",17,ink,area);
+      paragraph(left,y+34,entry.value("updates_ready",false)?"The dedicated image directory is writable. Future wallpaper changes need no terminal command.":"A one-time administrator command creates a dedicated image directory for your account. After that, Ballpaper can update the login image directly.",area,12,4);
+      if(!entry.value("updates_ready",false))button(left,y+112,area,"Show one-time permission command…",[this]{
+        try{greeterCommand=greeterSetupCommand();openAutomation("greeter-command");}catch(const std::exception& e){status=e.what();invalidate();}
+      });
+      y+=164;
+    }
+    const bool enabled=entry.value("enabled",false);
+    button(left,y,area,enabled?"Disable image exports":"I applied the configuration · enable exports",[this,target,enabled]{
+      try{configureBackgroundTarget(target,!enabled);status=enabled?"Exports disabled.":"Exports enabled. External configuration is confirmed by you, not verified by Ballpaper.";}
       catch(const std::exception& e){status=e.what();}invalidate();
-    });
-    try {
-      std::istringstream lines(backgroundSetup(ids[backgroundSetupChoice]));std::string line;float y=614;
-      while(std::getline(lines,line)){text(*root,left,y,line,12,muted,area);y+=24;}
-    }catch(const std::exception& e){status=e.what();}
-    if(!greeterCommand.empty())button(left,850,area,"Show prepared login command…",[this]{openAutomation("greeter-command");});
+    },enabled);
+    paragraph(left,y+48,"Enabling confirms you applied the settings above. It does not verify or change another application's configuration.",area,11,3);
+    if(login && enabled && entry.value("exported",false) && entry.value("updates_ready",false))button(left,y+100,area,"Apply prepared login image",[this]{applyPreparedGreeter();});
     endScroll();text(*root,left,h-38,status,11,muted,area);
   }
   void renderGreeterCommand(float left,float area,float h) {
     displayTabs(left,area);
     beginScroll(134,h-64,700);
-    text(*root,left,146,"Run this in a terminal",20,ink,area);
-    paragraph(left,184,"Your login image is prepared. Copy the command, review it, and paste it into a terminal. sudo may ask for your password there.",area,13,4);
-    button(left,280,area,"Copy command",[this]{
-      work([this,command=greeterCommand]{
-        const auto result=runTool({"wl-copy","--type","text/plain","--",command},std::chrono::seconds(3),&alive);
-        if(result.code)throw std::runtime_error("Could not copy the command: "+result.error.substr(0,180));
-        return std::string("Command copied. Paste it into your terminal and press Enter.");
-      });
-    });
-    paragraph(left,338,greeterCommand,area,12,12);
-    paragraph(left,590,"This publishes the selected image to /var/lib/ballpaper/greeter.png for all users. The login background changes only after the command succeeds.",area,12,4);
+    text(*root,left,146,"One-time permission setup",20,ink,area);
+    paragraph(left,184,"Review and run this command in a terminal. It grants your account a dedicated, publicly readable image directory. Later image changes need no command or password prompt.",area,13,4);
+    button(left,280,area,"Copy setup command",[this]{copyBackgroundText(greeterCommand);});
+    paragraph(left,338,greeterCommand,area,12,8);
+    paragraph(left,506,"Configure your greeter to read: "+publicGreeterImage().string(),area,12,4);
+    button(left,602,area,"Return to login setup",[this]{backgroundTargetChoice=1;openBackgroundSettings();});
     endScroll();text(*root,left,h-38,status,11,muted,area);
   }
   void setExternalBackground(Item item,const std::string& target) {
+    try{
+      if(!backgroundTargetsStatus().at(target).value("enabled",false)) {
+        backgroundTargetChoice=target=="greeter"?1:0;openBackgroundSettings();status="Choose your consumer and complete its one-time configuration first.";return;
+      }
+    }catch(const std::exception& e){status=e.what();invalidate();return;}
     work([this,item,target]{
-      requireBackgroundTarget(target);
       const auto path=downloadOnlineItem(item,&alive);
       const auto result=setBackgroundImage(path,target,alive);
-      if(target=="greeter")DeferredCall::callLater([this,command=result.at("command").get<std::string>()]{
+      if(target=="greeter" && !result.value("published",false))DeferredCall::callLater([this,command=result.at("command").get<std::string>()]{
         if(!alive)return;greeterCommand=command;openAutomation("greeter-command");
       });
-      return target=="greeter"?std::string("Login image prepared. Run the command in a terminal to publish it.")
-                             :std::string("Lock screen background saved for the next background reload.");
+      return target=="greeter"?(result.value("published",false)?std::string("Login image updated for the configured greeter."):std::string("Image prepared. Complete the one-time permission setup."))
+                             :std::string("Lock screen image exported for the configured locker.");
     });
   }
   std::uint64_t currentGeneration=0;
