@@ -377,7 +377,7 @@ private:
   Gallery gallery{runtime.textures};
   GalleryNode* galleryNode=nullptr;
   static constexpr float contentLeft=216, galleryTop=164, galleryFooter=140;
-  static constexpr auto automationTitle="Automation", effectsTitle="Transition & Effects";
+  static constexpr auto automationTitle="Automation", effectsTitle="Transitions";
   bool galleryRepeating=false;
   std::uint32_t galleryHeldKey=0;
   float hoverAnchorX=-1000,hoverAnchorY=-1000;
@@ -3545,13 +3545,16 @@ private:
         bucketsPage?(workspacePage?"Workspaces":"Buckets"):colors?(imageAdjustmentsPage?"Image adjustments":"Theme colours"):
         about?"About Ballpaper":layerSettings?(appearanceTab?"App Settings":effectsTab?(effectAssignment?"Choose a transition":effectsTitle):
         editingBorder?"Border colour":"Picker Styles"):showSources?"Library":"Wallpaper details";
-    // Narrow windows give the Library title's space to the source tabs, leaving room for Back.
-    const bool sourcesOnly=showSources && w<810;
-    if(!sourcesOnly)text(*root,left,25,title,25,ink,showSources?98:area-185,TextEllipsize::End,FontWeight::SemiBold);
+    // Measure the title in its displayed font so the source tabs cannot truncate it.
+    const float titleWidth=std::ceil(window.renderTarget().renderer().measureText(title,25,TextFont{.weight=FontWeight::SemiBold}).width);
+    const float sourceStart=left+titleWidth+12;
+    // Narrow windows give the title's space to the source tabs, leaving room for Back.
+    const bool sourcesOnly=showSources && w<sourceStart+278+216;
+    if(!sourcesOnly)text(*root,left,25,title,25,ink,showSources?titleWidth:area-185,TextEllipsize::End,FontWeight::SemiBold);
     if(showSources) {
       const int source=!remote?0:onlineProvider=="Wallhaven"?1:onlineProvider=="Bing"?2:3;
       const std::array<std::string,4> sources{"Local","Wallhaven","Bing Daily","YouTube"};
-      const float start=sourcesOnly?left:left+100, space=std::min(348.F,w-216-start);
+      const float start=sourcesOnly?left:sourceStart, space=std::min(348.F,w-216-start);
       const std::array<float,4> shares{.18F,.285F,.28F,.255F};
       float x=start;
       for(int i=0;i<4;++i){

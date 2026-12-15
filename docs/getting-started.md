@@ -68,14 +68,14 @@ Pressing the shortcut again while the picker is open leaves that picker in place
 
 ## Make it yours
 
-Use the sidebar to open **Picker Styles**, **App Settings**, **Transition & Effects**,
+Use the sidebar to open **Picker Styles**, **App Settings**, **Transitions**,
 or **Theme colours**. The same pages have keyboard shortcuts.
 
 | Shortcut | Page | What it changes |
 | --- | --- | --- |
 | F2 | Picker Styles | Layout and per-layout styling |
 | F3 | App Settings | Glass, frosting and app background opacity |
-| F4 | Transition & Effects | Browse, import and preview transitions |
+| F4 | Transitions | Browse, import and preview transitions |
 | C | Theme colours | Hellwal palette generation and editing |
 | B | Buckets | Wallpaper collections and membership |
 | W | Wallhaven | Discovery, searches, collections and account settings |
@@ -113,7 +113,7 @@ application palette and light/dark mode. Use **Connect / refresh** if the
 shell was unavailable. **Built-in** restores Ballpaper's original colours.
 Theme-linked borders follow the saved source.
 
-**Transition & Effects** shows searchable preview cards. Hover to play a preview, select a card
+**Transitions** shows searchable preview cards. Hover to play a preview, select a card
 to edit it, or use **Hide** and **Add effects** to organise your library.
 Role tags distinguish Departure, Expansion and Automatic swap.
 In a layer picker, choose departure and expansion independently and use

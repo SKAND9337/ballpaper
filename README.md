@@ -41,7 +41,7 @@ and **YouTube**. **Displays** opens **Current Displays**, with a preview and
 **Additional Settings** for each wallpaper. **Display Controls** has previews,
 wallpaper history and rotation locks, while **Video Wallpaper** holds audio and
 battery preferences. **Theme colours**, **Picker Styles**,
-**Transition & Effects** and **App Settings** are in the sidebar. Use **Back** or
+**Transitions** and **App Settings** are in the sidebar. Use **Back** or
 **Alt+Left** to leave a settings page or editor.
 Choose **Folder…** to browse folders, or press **Ctrl+L** to enter a path and choose
 **Open**. This saves the default folder for both the app and `ballpaper --layer`.
@@ -53,7 +53,7 @@ Picker Styles opens a library of eight illustrated layouts. Choose one to drag i
 position, band height, card size or angle on a miniature screen. Explanations
 accompany the remaining controls; **Fine controls** exposes exact numeric values.
 Theme colours has **Palette**, **Theme updates** and **Image adjustments** tabs.
-**Transition & Effects** has **My effects** and **Preview & timing** tabs.
+**Transitions** has **My effects** and **Preview & timing** tabs.
 
 In **Library → YouTube**, search or paste a video URL, select a result,
 and choose **Download + set**. New downloads default to 1080p; the resolution
@@ -547,7 +547,7 @@ the existing desktop test VM.
 
 ### Wallpaper transition effects
 
-Open **Transition & Effects**, press **F4** in the app or selector, or run
+Open **Transitions**, press **F4** in the app or selector, or run
 `ballpaper --effects`. Choose a card from **My effects** to open its editor.
 Its preview cycles through images in your current local library (and current
 local search), starting with the selected image. Empty libraries use two bundled

@@ -90,10 +90,10 @@ direction, reveal start and fade duration save immediately in
 `library-transitions.toml`. Missing Library settings use the default Crossfade,
 independently of the schedule. Command-line choices install directly;
 workspace arrivals retain their separate background fade. Configure scheduled
-effects through **Automation**, with previews in **Transition & Effects**.
+effects through **Automation**, with previews in **Transitions**.
 
 - **Fixed effect** for one effect with your chosen duration and direction.
-- **Random effect · all enabled** to draw from enabled wallpaper effects in **Transition & Effects**.
+- **Random effect · all enabled** to draw from enabled wallpaper effects in **Transitions**.
 - **Random effect · my set** to check the effects you want in the rotation.
 
 Random choices use each effect's default duration and direction, exclude Instant,
