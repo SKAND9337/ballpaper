@@ -73,7 +73,7 @@ try:
             pointer.stdin.write(command+'\n'); pointer.stdin.flush()
             assert pointer.stdout.readline().strip() == 'ok'
         time.sleep(.15)
-    click(75, 269); click(1200, 92)
+    click(75, 269); time.sleep(1); click(1148, 526)
     wait_for(lambda: config().get('same_wallpaper_on_outputs'), 'Schedule switch did not save')
     wait_for(synchronized, 'Enabling shared scheduling did not align the monitors')
     shot('shared-schedule-wide')
@@ -128,7 +128,7 @@ try:
     time.sleep(.3); shot('shared-schedule-compact')
     sp.run(['swaymsg', '[app_id="ballpaper"] floating disable'], env=env, check=True, stdout=sp.DEVNULL)
     time.sleep(.3)
-    click(1200, 92)
+    click(1208, 526)
     wait_for(lambda: not config()['same_wallpaper_on_outputs'], 'Switch did not disable shared scheduling')
     ctl('buckets', 'rotation', 'all', 60, 'name')
     time.sleep(1.2)

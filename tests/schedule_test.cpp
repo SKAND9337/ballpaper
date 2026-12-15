@@ -22,6 +22,22 @@ int main() {
     ctx.sunrise=360;ctx.sunset=1080;ctx.local.tm_hour=5;ctx.local.tm_min=45;
     check(matchesSchedule({{"time",{"sunrise-30","sunset+30"}}},ctx),"Solar offset failed");
     ctx.sunrise.reset();check(!matchesSchedule({{"time",{"sunrise","sunset"}}},ctx),"Polar missing sunrise matched");
+    const auto describes=[](const Json& condition,const std::string& expected) {
+      const auto text=describeSchedule(condition);
+      if(text!=expected)throw std::runtime_error("Expected \""+expected+"\", got \""+text+"\"");
+    };
+    describes({{"all",Json::array({Json{{"weekdays",{5,1,2,3,4}}},Json{{"time",{"09:00","17:00"}}}})}},"Weekdays · 09:00–17:00");
+    describes({{"all",Json::array({Json{{"weather",{"rainy","snowy"}}},Json{{"any",Json::array({Json{{"time",{"sunset-30","sunrise+15"}}},Json{{"power","battery"}}})}}})}},
+              "Rainy or snowy weather · (30 min before sunset–15 min after sunrise or on battery)");
+    describes({{"any",Json::array({Json{{"weekdays",{1,3}}},Json{{"not",{{"output","DP-1"}}}}})}},"Mon, Wed or not DP-1 connected");
+    describes({{"date",{"12-01","01-31"}}},"1 Dec–31 Jan");
+    describes({{"date",{"2026-12-25","2026-12-25"}}},"25 Dec 2026");
+    describes({{"battery",{0,30}}},"Battery 0–30%");
+    describes({{"output_count",{1,1}}},"1 display");
+    describes({{"time",{"00:00","00:00"}}},"All day");
+    describes({{"all",Json::array()}},"Always");
+    check(describeInterval(0)=="once" && describeInterval(1800)=="every 30m" && describeInterval(5405)=="every 1h 30m 5s" && describeDuration(80)=="1m 20s" && describeDuration(0)=="0s","Interval summary failed");
+    rejects([]{describeSchedule({{"weekdays",Json::array()}});});
     rejects([]{validateScheduleCondition({{"time",{"24:00","25:01"}}});});
     rejects([]{validateScheduleCondition({{"battery",{101,200}}});});
     rejects([]{validateScheduleCondition({{"date",{"2026-02-29","2026-03-01"}}});});

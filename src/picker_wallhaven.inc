@@ -186,7 +186,7 @@
   }
   void renderWallhaven(float left,float area,float h) {
     const std::array<std::string,6> pages{"discover","search","collections","saved","account","downloads"},labels{"Browse","Search filters","Collections","Saved searches","Account","Download folder"};
-    const float tab=(area-24)/3;
+    const float tab=(area-16)/3;
     if(whPage!="details")
       for(int i=0;i<6;++i)button(left+(i%3)*(tab+8),80+(i/3)*46,tab,labels[i],[this,page=pages[i]]{if(whPage!=page)openWallhaven(page);},whPage==pages[i]);
     const float half=(area-8)/2;

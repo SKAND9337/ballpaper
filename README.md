@@ -333,16 +333,16 @@ resuming them rejoins the shared selection. **Next now** advances the shared
 selection for all unpaused displays. A manual apply to all displays restarts the
 shared wait; an explicit single-display apply lasts until the next shared change.
 
-Each bucket card has an **Every / Random** dropdown and compact hours, minutes
-and seconds fields. Edit them in place and press Enter or the inline **Save**. Mixed durations such as 1 hour 30 minutes are supported. Random timing
+Each card under **Bucket Timers** uses either **Every**, a fixed wait in seconds, or
+**Randomised time**, a range, chosen from the **Shuffle Rules** dropdown. Random timing
 draws a new wait between the minimum and maximum after each wallpaper change.
 The chosen wait survives polling and service restarts. **Off** preserves the
-saved interval; setting a fixed interval to zero also disables rotation.
-The **Swap transition** controls at the top set the effect, duration and direction
+saved times.
+The **Swap transition** controls set the effect, duration and direction
 for all schedules. **Preview…** opens the effect library.
-Choose shuffle without repeats, name A–Z,
-name Z–A, newest first or oldest first. Date ordering uses file modification time.
-**Pause all**, **Resume all** and **Next now** control the service on all displays;
+**Set shuffle style** offers random without repeats, alphabetical, last or oldest
+modified, and the order wallpapers were added to the bucket.
+**Pause all** (or **Resume all**) and **Next now** control the service on all displays;
 the CLI also accepts a single output for pause and resume. With independent
 scheduling, Next can target one output; shared scheduling advances the group.
 Next also resumes rotation on the requested output(s).
@@ -424,7 +424,7 @@ saving appearance removes them while preserving opacity and other settings.
 
 **Colour source → Noctalia** makes Ballpaper follow Noctalia's application palette
 and resolved light/dark mode. Start native Noctalia, select **Noctalia**, then
-**Save**. Selection connects automatically; **Connect / refresh Noctalia** retries
+**Save**. Selection connects automatically; **Connect / refresh** retries
 setup if the shell was unavailable. **Built-in** restores Ballpaper's own colours.
 The source changes surfaces, text, accents, glass/flat controls and theme-linked
 picker borders. Custom border colours remain independent.
@@ -624,7 +624,7 @@ preview, and image/video handoffs retain their existing cut behaviour.
   keyring-backed accounts. Collections and searches can supply linked buckets,
   refreshed hourly with offline retention. SFW is the default. Results use the
   existing gallery, effects and bucket controls; Details offers tags, related
-  wallpapers and uploader browsing. **Automation → Add Wallhaven search / tags…**
+  wallpapers and uploader browsing. **Automation → Add Wallhaven Source**
   sets up rotation from the app cache. **Download** or **Favourite & keep** saves
   a permanent copy directly into the bucket's linked folder. Choose a different
   destination in **Buckets → Choose download folder…** or a global default in

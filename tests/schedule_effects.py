@@ -37,13 +37,13 @@ try:
         for command in (f'move {x} {y} 1280 900','click'):
             pointer.stdin.write(command+'\n');pointer.stdin.flush();assert pointer.stdout.readline().strip()=='ok'
         time.sleep(.2)
-    click(75,269);click(500,210);keys('-k','Home','-k','Down','-k','Return')
+    click(75,269);time.sleep(1);click(1036,591) # Random.
     assert saved()['selection']=='random';shot('random-all')
-    click(500,210);keys('-k','End','-k','Return')
+    click(1104,591) # My set.
     assert saved()['selection']=='set' and saved()['effects']==['crossfade']
-    click(400,403) # Add Slide.
-    click(400,359) # Remove Crossfade.
-    click(400,447) # Add Wipe.
+    click(531,685) # Add Slide.
+    click(329,685) # Remove Crossfade.
+    click(733,685) # Add Wipe.
     assert set(saved()['effects'])=={'slide','wipe'},saved()
     shot('random-set')
     # Compact layout retains controls and scrolls the full effect list.

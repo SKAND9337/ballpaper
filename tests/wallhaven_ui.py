@@ -66,8 +66,8 @@ try:
     assert len(bucket['wallhaven'])==1 and bucket['wallhaven'][0]['filters']==saved['filters']
     shot('linked-bucket')
     # Schedule exposes the source, and editing filters replaces it atomically.
-    click(75,269);shot('wallhaven-schedule')
-    click(500,787);click(700,646)
+    click(75,269);time.sleep(1);shot('wallhaven-schedule')
+    click(1019,389);click(700,646)
     field(400,235,'mountains -city');click(950,766)
     config=read_data(prefs/'buckets.toml')
     bucket=next(b for b in config['buckets'].values() if b['name']=='Wallhaven nature')

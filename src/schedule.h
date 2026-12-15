@@ -12,6 +12,10 @@ struct ScheduleContext {
 };
 void validateScheduleCondition(const Json& condition);
 bool matchesSchedule(const Json& condition,const ScheduleContext& context);
+// Plain-language summaries for rule cards, such as "Weekdays, 09:00–17:00".
+std::string describeSchedule(const Json& condition);
+std::string describeDuration(long long seconds); // "1h 20m", leaving out empty units.
+std::string describeInterval(long long seconds);
 Json defaultSchedules();
 void validateSchedules(const Json& config);
 Json loadSchedules();

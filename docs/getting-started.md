@@ -99,13 +99,17 @@ Border colours have a visual picker. Check **Use theme colour** to select a
 colour that follows the saved Ballpaper palette, or leave it unchecked for a
 fixed custom colour. Hex input remains optional.
 
-In **App Settings → Sidebar logo**, choose a logo preview or **Letter B**, then
-click **Save** to update the sidebar and your desktop launcher. **Letter B**
+In **App Settings → Sidebar logo**, choose a logo or the plain letter B, then
+click **Save** to update the sidebar and your desktop launcher. The letter B
 restores Ballpaper's original launcher icon.
 
-To match Noctalia, start the shell, open **App Settings**, scroll to **Colour source**,
+App Settings previews changes as you make them. If you leave the page or close the window
+before saving, Ballpaper asks whether to save them. **Cancel** returns to the page, and
+**Don't Save** restores your saved settings.
+
+To match Noctalia, start the shell, open **App Settings → Colour source**,
 choose **Noctalia**, and **Save**. Ballpaper connects automatically and follows its
-application palette and light/dark mode. Use **Connect / refresh Noctalia** if the
+application palette and light/dark mode. Use **Connect / refresh** if the
 shell was unavailable. **Built-in** restores Ballpaper's original colours.
 Theme-linked borders follow the saved source.
 
@@ -120,7 +124,7 @@ Library and Wallhaven selections before revealing your windows again.
 Open **Transition settings…** in the Library to choose the app’s effect. Its duration,
 direction and window-reveal timing save immediately, separately from
 **Automation → Swap transition**. Each scheduled bucket supports
-a fixed interval or random range, entered as hours, minutes and seconds.
+a fixed interval or random range, entered in seconds.
 **Import effect…** accepts custom JSON/GLSL files; see [custom effects](custom-effects.md).
 
 Previewing a transition does not apply a wallpaper. Palette generation previews colours;
@@ -163,7 +167,7 @@ editor. Select how many wallpapers to keep (120 by default); the daemon refreshe
 the source hourly. Bucket cards show cached counts, refresh status, **Refresh**,
 **Edit filters…** and **Unlink**.
 
-To start from **Automation**, choose **Add Wallhaven search / tags…**, set your
+To start from **Automation**, choose **Add Wallhaven Source**, set your
 filters and choose **Use in schedule**. Choose or create a bucket if prompted,
 then set its interval and turn rotation on. A bucket rotates on displays using
 that bucket; choose it in **Displays** or activate it in **Buckets**.
@@ -201,8 +205,8 @@ Library's **Select** mode has visible checkboxes, Select all and Add to bucket c
 The same wallpaper can be in several buckets. Activate a bucket to filter Library
 and the layer picker. **All wallpapers** is always available.
 
-Open **Automation** to set each bucket's interval and shuffle or sorting order.
-Choose seconds, minutes, hours or days. Zero means off. Open **Workspaces** to
+Open **Automation** to set each bucket's timer and shuffle style. Enter times in
+seconds, and use **On** or **Off** to start or stop a timer. Open **Workspaces** to
 assign a bucket or choose a fixed image for each Umbriel workspace. Assignments
 follow workspace moves between displays. Use named workspaces, including globally
 named numbers, for assignments that persist across compositor restarts.

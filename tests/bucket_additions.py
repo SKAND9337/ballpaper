@@ -77,7 +77,7 @@ try:
     shot('target-added-directly')
 
     click(75, 125)
-    click(1060, 190)
+    click(430, 752)
     time.sleep(.4)
     click(270, 752)
     click(800, 752)
@@ -86,7 +86,7 @@ try:
     shot('destination-added-immediately')
 
     click(75, 125)
-    click(1060, 190)
+    click(430, 752)
     time.sleep(.4)
     click(270, 752)
     click(800, 752)

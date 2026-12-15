@@ -61,13 +61,13 @@ try:
     keys('-k','F3')
     time.sleep(.2)
     baseline=screen()
-    button = pixel(baseline,1380,284)
-    assert sum(pixel(baseline,1380,277)) > sum(pixel(baseline,1380,301)), 'Glass reflection missing'
+    button = pixel(baseline,1328,243)
+    assert sum(pixel(baseline,1328,237)) > sum(pixel(baseline,1328,259)), 'Glass reflection missing'
     for key,percent in (('Home',0),('End',100)):
         keys('-k',key)
         wait_for(lambda: opacity_matches(percent),f'{percent}% opacity did not reach body and sidebar')
         pixels=screen()
-        assert pixel(pixels,1380,284)!=button, 'Glass still hides the changing backdrop'
+        assert pixel(pixels,1328,243)!=button, 'Glass still hides the changing backdrop'
         assert any(pixel(pixels,x,y)==(243,240,232) for y in range(25,58) for x in range(216,580)), 'Foreground text lost full opacity'
         screenshot('opacity-'+str(percent))
     keys(*sum((['-k','Left'] for _ in range(10)),[]),'-M','ctrl','s','-m','ctrl')
@@ -77,7 +77,7 @@ try:
     keys('g')
     time.sleep(.2)
     flat=screen()
-    assert pixel(flat,1380,277)==pixel(flat,1380,301), 'Flat switch retained glass gradient'
+    assert pixel(flat,1328,237)==pixel(flat,1328,259), 'Flat switch retained glass gradient'
     keys('g')
 
     driver=sp.Popen([str(ROOT/'build/pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True)
@@ -91,8 +91,8 @@ try:
     pointer('move 290 950 1440 1000')
     wait_for(lambda: pixel(screen(),290,950)!=before,'Glass hover feedback missing')
     screenshot('glass-hover')
-    pointer('move 514 208 1440 1000');pointer('down')
-    pointer('move 1112 208 1440 1000');pointer('up')
+    pointer('move 850 156 1440 1000');pointer('down')
+    pointer('move 1080 156 1440 1000');pointer('up')
     wait_for(lambda: opacity_matches(75),'Opacity slider drag failed')
     assert read_data(settings)['background_opacity']==50,'Preview unexpectedly saved'
     keys('-M','ctrl','s','-m','ctrl')
@@ -104,7 +104,7 @@ try:
     pointer('move 500 600 1440 1000')
     keys(*sum((['-k','Down'] for _ in range(20)),[]));clear_fallback=screen()
     keys(*sum((['-k','Up'] for _ in range(20)),[]));tinted_fallback=screen()
-    assert sum(pixel(tinted_fallback,1380,300)) < sum(pixel(clear_fallback,1380,300)), 'Missing blur did not enable tinted controls'
+    assert sum(pixel(tinted_fallback,1328,258)) < sum(pixel(clear_fallback,1328,258)), 'Missing blur did not enable tinted controls'
     assert pixel(tinted_fallback,200,850)==pixel(clear_fallback,200,850), 'Fallback changed body opacity'
     screenshot('desktop-tint-fallback')
     keys(*sum((['-k','Down'] for _ in range(10)),[]))
@@ -115,7 +115,7 @@ try:
     app=start([str(BIN/'ballpaper'),'--appearance','--directory',str(LIBRARY)],env,'reopened-settings')
     wait_for(lambda: opacity_matches(75),'Saved opacity did not survive reopening')
     keys('-k','F3')
-    pointer('move 813 372 1440 1000');pointer('down');pointer('up')
+    pointer('move 850 200 1440 1000');pointer('down');pointer('up')
     keys('-M','ctrl','s','-m','ctrl')
     wait_for(lambda: read_data(settings)['frosting']==50,'Frosting slider/save failed')
     # Check the minimum supported window size separately from the fullscreen screenshots.
