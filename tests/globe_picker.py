@@ -104,19 +104,43 @@ try:
     ctl('apply',background); wait_for(lambda: current()==str(background),'Reset failed')
     move(20,20); app=launch('globe-enter')
     keys(*(['-k','Right']*7),'-k','Return'); wait_for(lambda: app.poll() is not None, 'Enter did not finish selection')
-    assert current() == str(LIBRARY/'09.png'), 'Enter ignored the rotated front tile'
+    assert current() == str(LIBRARY/'14.png'), 'Enter ignored the rotated front tile'
+    # Each pole is a single unpinched image, including picking and departure.
+    for name,key,index in [('north','Down',32),('south','Up',33)]:
+        ctl('apply',background);wait_for(lambda: current()==str(background),'Pole reset failed')
+        move(20,20);app=launch('globe-'+name)
+        keys(*(['-k',key]*18));shot('globe-'+name)
+        pixels=frame();color=(55+(index*43)%180,60+(index*71)%170,65+(index*97)%170)
+        for y in range(280,441,40):
+            for x in range(560,721,40):
+                offset=(y*1280+x)*3;sample=pixels[offset:offset+3]
+                ratios=[sample[i]/color[i] for i in range(3)]
+                assert max(ratios)-min(ratios)<.035,(name,'Pole contains another wallpaper or a seam',x,y,list(sample))
+        move(640,360);point('click');wait_for(lambda: app.poll() is not None,'Pole selection stalled')
+        assert current()==str(LIBRARY/f'{index:02}.png'),'Pole selected the wrong image'
+    ctl('apply',background);wait_for(lambda: current()==str(background),'Roll reset failed')
+    move(20,20);app=launch('globe-upright')
+    keys(*(['-k','Down']*35));shot('globe-upright-roll')
+    pixels=frame()
+    def luminance(y):
+        offset=(y*1280+640)*3
+        return sum(pixels[offset:offset+3])
+    assert luminance(305)>1.4*luminance(415),'Half-turn brought wallpaper back upside down'
+    keys('-k','Return');wait_for(lambda: app.poll() is not None,'Rolled selection stalled')
+    assert current()==str(LIBRARY/'08.png'),'Rolled selection changed wallpaper identity'
+    window_wallpaper=current()
     # Windowed gallery also exposes Globe and uses the same drag gesture.
     app=start([str(BIN/'ballpaper'),'--view','globe','--directory',str(LIBRARY)],env,'globe-window')
     time.sleep(1.5)
     shot('globe-window')
     before=frame();keys('-P','Up','-s','650','-p','Up')
     assert difference(before,frame())>400,'Windowed globe did not rotate'
-    assert current()==str(LIBRARY/'09.png'),'Windowed rotation applied wallpaper'
+    assert current()==window_wallpaper,'Windowed rotation applied wallpaper'
     move(733,372);before=frame();point('down')
     for step in range(1,7):move(733+step*20,372-step*12)
     point('up')
     assert difference(before,frame())>400,'Windowed drag did not rotate'
-    assert current()==str(LIBRARY/'09.png'),'Windowed drag applied wallpaper'
+    assert current()==window_wallpaper,'Windowed drag applied wallpaper'
     shot('globe-window-rotated')
     sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
     time.sleep(.3);shot('globe-compact')
@@ -126,7 +150,8 @@ try:
     shot('globe-settings')
     print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS),checks=[
         'four arrow directions', 'pole-crossing drags', 'drag never applies',
-        'cancel preserves wallpaper', 'front-tile click', 'Enter follows rotated selection', 'windowed rotation and drag'])),flush=True)
+        'cancel preserves wallpaper', 'front-tile click', 'Enter follows rotated selection', 'single-image pole caps and selection',
+        'upright arrival after a half-turn', 'windowed rotation and drag'])),flush=True)
 finally:
     for process in reversed(processes):stop(process)
     for log in logs:log.close()

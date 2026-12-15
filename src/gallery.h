@@ -67,6 +67,7 @@ private:
   std::vector<Item> items;
   std::map<std::size_t,std::unique_ptr<Asset>> assets;
   GlobeRotation globeRotation;
+  std::vector<int> globeImageTurns;
   bool globeDragging=false,globeDragged=false;
   float globeStartX=0,globeStartY=0,globeLastX=0,globeLastY=0;
   CarouselMotion motion,gridMotion;

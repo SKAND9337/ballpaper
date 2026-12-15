@@ -286,8 +286,10 @@ nix develop .#ci --command python3 tests/globe_picker.py
 ```
 
 The geometry tests cover longitude seams, front-surface picking, pole crossings,
-rotation stability and fullscreen expansion. The isolated Sway check covers all
+rotation stability, single-image pole caps, hidden-side orientation and fullscreen
+expansion. The isolated Sway check covers all
 four arrow directions, dragging without applying, cancellation, click/Enter
-selection and the windowed gallery. It writes screenshots to its printed artifact
+selection, pole-cap pixels and picking, upright arrival after a vertical half-turn,
+and the windowed gallery. It writes screenshots to its printed artifact
 folder. These are software-rendered checks; hardware compositor validation remains
 separate.

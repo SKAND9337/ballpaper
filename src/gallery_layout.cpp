@@ -60,8 +60,8 @@ std::vector<float> cardMesh(const GalleryCard& card,float padding) {
     // Curved tiles, with horizon clipping before projection. UVs stay on each photo.
     struct Vertex {float u,v,z;};
     auto vertex=[&](float u,float v){return Vertex{u,v,card.globe->point(u,v).z};};
-    auto emit=[&](Vertex v){auto p=card.project(v.u,v.v);vertices.insert(vertices.end(),{p.x,p.y,p.w,v.u,v.v});};
-    constexpr int steps=12;
+    auto emit=[&](Vertex v){auto p=card.project(v.u,v.v);const auto uv=card.globe->textureUV(v.u,v.v);vertices.insert(vertices.end(),{p.x,p.y,p.w,uv[0],uv[1]});};
+    const int steps=card.globe->pole?32:12;
     vertices.reserve(steps*steps*30);
     for(int y=0;y<steps;++y)for(int x=0;x<steps;++x) {
       const float u=float(x)/steps,v=float(y)/steps,d=1.F/steps;
@@ -106,6 +106,11 @@ std::optional<std::array<float,2>> GalleryCard::hit(float px,float py) const {
     const float sx=(px-x+globe->centerX)/globe->radius,sy=(py-y+globe->centerY)/globe->radius;
     const float d=sx*sx+sy*sy;if(d>1)return {};
     const auto p=globe->rotation.inverse({sx,sy,std::sqrt(std::max(0.F,1-d))});
+    if(globe->pole) {
+      if(p.y*globe->pole<std::cos(globe->latitudeSpan)-.000001F)return {};
+      const float r=std::sin(globe->latitudeSpan);
+      return GlobePatch::square(p.x/r,-globe->pole*p.z/r);
+    }
     const float lon=std::remainder(std::atan2(p.x,p.z)-globe->longitude,2*pi);
     const float lat=std::asin(std::clamp(p.y,-1.F,1.F))-globe->latitude;
     const float u=lon/globe->longitudeSpan+.5F,v=lat/globe->latitudeSpan+.5F;
@@ -161,20 +166,18 @@ std::vector<GalleryCard> galleryLayout(GalleryView view,std::size_t count,std::s
   const bool separate=hasPreviewCard(view) && settings.separatePreview;
   if(preview || (count==1 && view!=GalleryView::Fan && view!=GalleryView::Globe && !separate)) return {{selected,width/2,height/2,width*.92F,height*.94F,0,0,0,1,100,0,0,0,settings.radius}};
   if(view==GalleryView::Globe) {
-    int rows=std::max(5,int(std::ceil(std::sqrt(count/2.F))));
-    if(rows%2==0)++rows;
-    const int cols=std::max(10,int((count+rows-1)/rows)),slots=rows*cols;
+    const GlobeGrid grid(count);
     const float radius=std::min(width,height)*.46F;
-    for(int row=0;row<rows;++row)for(int col=0;col<cols;++col) {
-      GlobePatch patch;patch.rotation=globeRotation;patch.radius=radius;
-      patch.longitude=col*2*pi/cols;patch.latitude=-pi/2+(row+.5F)*pi/rows;
-      patch.longitudeSpan=2*pi/cols;patch.latitudeSpan=pi/rows;
+    for(int slot=0;slot<grid.slots();++slot) {
+      auto patch=grid.patch(slot);patch.rotation=globeRotation;patch.radius=radius;
       const auto center=patch.point(.5F,.5F);
       // Include patches crossing the limb; the mesh clips triangles at z=0.
-      if(center.z < -std::sin(std::min(pi/2,(patch.longitudeSpan+patch.latitudeSpan)/2)))continue;
-      GalleryCard c;c.index=((row*cols+col-rows/2*cols+slots)%slots)%count;
+      const float extent=patch.pole?patch.latitudeSpan:(patch.longitudeSpan+patch.latitudeSpan)/2;
+      if(center.z < -std::sin(std::min(pi/2,extent)))continue;
+      GalleryCard c;c.index=grid.index(slot,count);
       c.x=width/2+radius*center.x;c.y=height/2+radius*center.y;
-      c.width=radius*patch.longitudeSpan;c.height=radius*patch.latitudeSpan;
+      c.width=patch.pole?2*radius*std::sin(patch.latitudeSpan):radius*patch.longitudeSpan;
+      c.height=patch.pole?c.width:radius*patch.latitudeSpan;
       c.shape=6;c.radius=0;c.z=center.z;
       patch.centerX=radius*center.x;patch.centerY=radius*center.y;c.globe=patch;
       cards.push_back(c);

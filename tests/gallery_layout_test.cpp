@@ -82,6 +82,52 @@ int main(){
         }
       }
     }
+    for(std::size_t count:{1,2,24,50,73,500}) {
+      const GlobeGrid grid(count);std::set<std::size_t> identities;int caps=0;
+      for(int slot=0;slot<grid.slots();++slot) {
+        auto patch=grid.patch(slot);identities.insert(grid.index(slot,count));
+        require(grid.index(grid.slot(grid.index(slot,count)),count)==grid.index(slot,count),"Globe selection lost its wallpaper slot");
+        if(!patch.pole)continue;
+        ++caps;GlobeRotation facing;facing.turn(0,-patch.latitude);
+        const auto cards=galleryLayout(GalleryView::Globe,count,0,0,1280,720,0,false,nullptr,-1,0,facing);
+        const auto cap=std::find_if(cards.begin(),cards.end(),[&](const auto& c){return c.globe->pole==patch.pole;});
+        require(cap!=cards.end(),"Pole cap disappeared when facing camera");
+        const float r=331.2F*std::sin(patch.latitudeSpan);
+        for(float y=-.8F;y<=.8F;y+=.2F)for(float x=-.8F;x<=.8F;x+=.2F) {
+          if(x*x+y*y>.8F)continue;
+          const auto hit=cap->hit(640+x*r,360+y*r);
+          require(hit.has_value(),"Pole still has a gap between wedges");
+          const auto texture=cap->globe->textureUV((*hit)[0],(*hit)[1]);
+          require(std::abs(texture[0]-(.5F+x/2))<.001F && std::abs(texture[1]-(.5F+y/2))<.001F,"Pole image pinches at the centre");
+        }
+        for(int turn=0;turn<4;++turn) {
+          auto source=*cap;source.globe->imageTurn=turn;
+          const auto end=departingCard(source,GalleryView::Globe,true,1,1280,720);
+          const auto corner=end.project(0,0),opposite=end.project(1,1);const auto uv=end.globe->textureUV(0,0);
+          require(std::abs(corner.x)<.01F && std::abs(corner.y)<.01F && std::abs(opposite.x-1280)<.01F && std::abs(opposite.y-720)<.01F && std::abs(uv[0])+std::abs(uv[1])<.001F,"Pole selection does not expand to an upright complete wallpaper");
+        }
+      }
+      require(caps==2 && identities.size()==count,"Single-image caps dropped library wallpapers");
+    }
+    // Arrival orientation is adjusted on the hidden hemisphere, never on-screen.
+    for(auto motion:{std::array{0.F,.06F},std::array{0.F,-.06F},std::array{.04F,.05F}}) {
+      const GlobeGrid grid(50);std::vector<int> turns(grid.slots());GlobeRotation rolling;
+      int changed=0,upright=0;
+      for(int step=0;step<210;++step) {
+        rolling.turn(motion[0],motion[1]);
+        for(int slot=0;slot<grid.slots();++slot) {
+          auto patch=grid.patch(slot);patch.rotation=rolling;
+          const auto next=globeIncomingTurn(patch,motion[0],motion[1]);
+          if(patch.point(.5F,.5F).z>=0)require(!next,"Visible wallpaper changed orientation");
+          if(next && *next!=turns[slot]){turns[slot]=*next;++changed;}
+          if(step>100 && patch.point(.5F,.5F).z>.98F) {
+            const auto down=patch.imageDown(turns[slot]);
+            require(down.y>0,"Wallpaper returned upside down after rolling");++upright;
+          }
+        }
+      }
+      require(changed>0 && upright>0,"Blind-side orientation never updated");
+    }
     const auto original=orientation.apply({.2F,.3F,.4F});
     for(int i=0;i<10000;++i)orientation.turn(.013F,-.017F);
     for(int i=0;i<10000;++i)orientation.turn(-.013F,.017F);

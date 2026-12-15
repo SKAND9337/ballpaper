@@ -237,8 +237,11 @@ including over the poles, or use the four arrow keys. The wheel also rotates it.
 Release after a drag to stop; click a wallpaper to apply it, or press **Enter** to
 apply the highlighted tile nearest the centre after keyboard rotation. **Escape**
 cancels. The Library's View menu also offers Globe; **Space** previews the selection.
-Short libraries repeat images to cover the sphere. Tiles use a latitude/longitude
-mesh, so images narrow toward the poles. This prototype lives on
+Each pole is one circular wallpaper cap, without the pinched wedges. Hidden tiles
+reorient in quarter turns to arrive as upright as possible for the current rolling
+direction; visible images never flip. Reversing direction can leave a visible image
+tilted until it passes behind the globe again. Short libraries still repeat images
+to cover the sphere. This prototype lives on
 `prototype/globe-picker` and is not part of `main`.
 
 **Fan** is layout **8** (`ballpaper --layer --view fan`). Every wallpaper is a
