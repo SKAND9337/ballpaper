@@ -287,8 +287,8 @@ active wallpaper surfaces remain separate from this cache budget.
 
 ## Globe picker prototype
 
-The `prototype/globe-picker` branch adds a ninth picker layout. Build and run it
-from its separate worktree; it does not replace the installed application:
+Globe is the experimental ninth picker layout. Build and run it from the source
+checkout without replacing the installed application:
 
 ```sh
 nix develop .#ci --command meson setup build

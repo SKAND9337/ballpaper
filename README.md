@@ -241,8 +241,7 @@ Each pole is one circular wallpaper cap, without the pinched wedges. Hidden tile
 reorient in quarter turns to arrive as upright as possible for the current rolling
 direction; visible images never flip. Reversing direction can leave a visible image
 tilted until it passes behind the globe again. Short libraries still repeat images
-to cover the sphere. This prototype lives on
-`prototype/globe-picker` and is not part of `main`.
+to cover the sphere. Globe remains an experimental picker layout.
 
 **Fan** is layout **8** (`ballpaper --layer --view fan`). Every wallpaper is a
 radial sector of the same circle. Widths, taper and reach are automatic, so there
