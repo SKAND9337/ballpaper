@@ -37,7 +37,7 @@ int main(){try{
   placeLayout(config,1,PlacementTool::Cards,.8,.85);
   require(std::abs(config.layouts[1].cardWidth-60)<.01 && std::abs(config.layouts[1].cardHeight-70)<.01,"Card sizing used wrong space");
   require(config.layouts[2].height==100 && config.layouts[2].position==50,"Editing changed another profile");
-  for(int i=0;i<8;++i)for(auto tool:{PlacementTool::Move,PlacementTool::Aim,PlacementTool::Height,PlacementTool::Cards,PlacementTool::Angle,PlacementTool::Ring}){
+  for(int i=0;i<int(galleryIds.size());++i)for(auto tool:{PlacementTool::Move,PlacementTool::Aim,PlacementTool::Height,PlacementTool::Cards,PlacementTool::Angle,PlacementTool::Ring}){
     for(auto point:{-1.F,0.F,.5F,1.F,2.F}){placeLayout(config,i,tool,point,point);validateLayerConfig(config);}
   }
   std::cout<<"Visual placement boundaries and independent profiles passed\n";

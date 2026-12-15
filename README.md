@@ -49,7 +49,7 @@ Paths starting with `~/` work too. `--directory` is a temporary launch override.
 
 Long forms and the effect catalogue scroll with the wheel, touchpad, scrollbar,
 or **Page Up/Down**. Headers and footer actions remain visible at 720×540.
-Picker Styles opens a library of eight illustrated layouts. Choose one to drag its
+Picker Styles opens a library of nine illustrated layouts. Choose one to drag its
 position, band height, card size or angle on a miniature screen. Explanations
 accompany the remaining controls; **Fine controls** exposes exact numeric values.
 Theme colours has **Palette**, **Theme updates** and **Image adjustments** tabs.
@@ -79,7 +79,7 @@ the view to see subsequent wallpaper changes. The heart adds or removes a
 favourite. In **Additional Settings**, edit tags and notes and use **Shift+Enter**
 to add a line to notes.
 
-The library starts with **Wall** unless you have saved another view. It has eight
+The library starts with **Wall** unless you have saved another view. It has nine
 interchangeable views:
 
 | View | Layout |
@@ -92,11 +92,12 @@ interchangeable views:
 | Hand | Overlapping cards fanned around the selection |
 | Collection | Tilted, layered wallpaper spread |
 | Fan | Tapered wallpaper cards radiating from a shared focal point |
+| Globe (prototype) | Wallpapers wrapped around a freely rotating sphere |
 
-Choose from the **View** menu, use **1–8**, or press **G/Tab** to cycle. Switching keeps the
+Choose from the **View** menu, use **1–9**, or press **G/Tab** to cycle. Switching keeps the
 selected wallpaper, search and display target. The last view is saved in
 `~/.config/ballpaper/picker.toml`. `ballpaper --view depth` chooses a view on launch;
-other IDs are `slices`, `wall` (or `grid`), `hex`, `sandy`, `hand`, `collection`, `fan`.
+other IDs are `slices`, `wall` (or `grid`), `hex`, `sandy`, `hand`, `collection`, `fan`, `globe`.
 
 Click a card to apply it. When browsing with the arrow keys, wheel or **Z/X**,
 choose **Set wallpaper** or press **Enter** to apply the selected card. Use the
@@ -124,7 +125,7 @@ your current page. The layer picker can run alongside it.
 
 ### Wallpaper-only layer
 
-All eight layouts are also available as a wallpaper-only layer on the active display.
+All nine layouts are also available as a wallpaper-only layer on the active display.
 Selections apply to all connected displays by default. Use `--output NAME` to
 open the picker on that display and apply only there:
 
@@ -138,8 +139,8 @@ nix run path:. -- --layer --output DP-1 --directory "$HOME/Pictures/Wallpapers"
 
 Open **Picker Styles** in the app (or press **F2**, or run `ballpaper --settings`).
 Choose a layout card, arrange it visually, then **Save** Slices, Depth, Wall, Hex,
-Sandy, Hand, Collection or Fan for
-your usual `ballpaper --layer` hotkey. **1–8** or **G/Tab** switches and remembers the
+Sandy, Hand, Collection, Fan or Globe for
+your usual `ballpaper --layer` hotkey. **1–9** or **G/Tab** switches and remembers the
 layout for the displayed bucket without applying a wallpaper. `--view` overrides
 the saved choice for that invocation. Hover/arrows/wheel browse; click/Enter
 applies and closes; Escape cancels. The layer has no toolbar, badges or labels.
@@ -147,7 +148,7 @@ Only one layer picker opens per session. Running `ballpaper --layer` again while
 it is open leaves the existing picker in place; close it before changing launch options.
 
 Each layout has its **own controls and saved style in the app**. Choose a card
-or press **1–8** to open its editor. **Position** places the band (or the fan's
+or press **1–9** to open its editor. **Position** places the band (or the fan's
 focus); **Band height** resizes it. Card layouts also offer **Card size** and
 **Angle**; Sandy adds **Ring size**, and Fan offers **Aim fan** and **Fan opening**. Drag within
 the miniature screen to edit the selected property. The preview uses the display's
@@ -190,6 +191,7 @@ colour**, then **Save** the layout.
 | Hand | Card width/height, spacing, curve angle, top/bottom/left/right edge, corners |
 | Collection | Card width/height, spacing, tilt, corners |
 | Fan | Spread, aim angle, wallpaper count, gap, screen edge, four focus distances, centre opening |
+| Globe | Band height/position, tile seams, borders, departure and expansion |
 
 Choose the effect, duration and direction under **Automation → Swap transition**
 to configure scheduled wallpaper rotation. **Transition settings…** in the Library
@@ -228,6 +230,16 @@ full-screen multi-row grid, independently of the Slices band. Depth and Sandy
 start with larger cards. Sandy keeps a complete ring throughout rotation.
 Existing Slices settings are preserved when upgrading; other layouts start with
 their own defaults.
+
+**Globe** is prototype layout **9** (`ballpaper --layer --view globe`). Wallpapers
+cover a large shaded sphere. Drag with the left mouse button in any direction,
+including over the poles, or use the four arrow keys. The wheel also rotates it.
+Release after a drag to stop; click a wallpaper to apply it, or press **Enter** to
+apply the highlighted tile nearest the centre after keyboard rotation. **Escape**
+cancels. The Library's View menu also offers Globe; **Space** previews the selection.
+Short libraries repeat images to cover the sphere. Tiles use a latitude/longitude
+mesh, so images narrow toward the poles. This prototype lives on
+`prototype/globe-picker` and is not part of `main`.
 
 **Fan** is layout **8** (`ballpaper --layer --view fan`). Every wallpaper is a
 radial sector of the same circle. Widths, taper and reach are automatic, so there
@@ -640,7 +652,7 @@ preview, and image/video handoffs retain their existing cut behaviour.
   atomic private state files and cancellation of helper work on shutdown.
 
 Keyboard: **Ctrl+L** edits the folder, **Ctrl+F** searches, **arrows** select,
-**Enter** applies, **1–8/G** switches gallery layout, **Space** previews,
+**Enter** applies, **1–9/G** switches gallery layout, **Space** previews,
 **F11** toggles fullscreen, **C** opens Colours, **W** opens
 Wallhaven and **Ctrl+A/Ctrl+V** replaces or pastes text in editable fields. **Escape** dismisses the current editor/view or closes the picker.
 Wallhaven searches run on Enter. In Colours, **Page Up/Down** scrolls the palette,

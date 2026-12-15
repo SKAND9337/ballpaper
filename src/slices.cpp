@@ -378,7 +378,7 @@ private:
     selected=index;gallery.select(selected);surface.requestFrameTick();
   }
   void focusFromPointer(std::size_t index) {
-    if(gallery.view!=GalleryView::Fan){gallerySelect(index);return;}
+    if(gallery.view!=GalleryView::Fan && !gallery.globe()){gallerySelect(index);return;}
     if(busy || index>=items.size())return;
     selected=index;gallery.focus(index);
   }
@@ -480,8 +480,13 @@ private:
     }
     if(busy)return;
     if (event.sym == XKB_KEY_Return || event.sym == XKB_KEY_KP_Enter) { activate(); return; }
-    if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_8){switchView(static_cast<GalleryView>(event.sym-XKB_KEY_1));return;}
+    if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_9){switchView(static_cast<GalleryView>(event.sym-XKB_KEY_1));return;}
     if(event.sym==XKB_KEY_g || event.sym==XKB_KEY_Tab){switchView(static_cast<GalleryView>((static_cast<int>(gallery.view)+1)%galleryIds.size()));return;}
+    if(gallery.globe() && (event.sym==XKB_KEY_Left || event.sym==XKB_KEY_Right || event.sym==XKB_KEY_Up || event.sym==XKB_KEY_Down)) {
+      const float dx=event.sym==XKB_KEY_Left?-.09F:event.sym==XKB_KEY_Right?.09F:0;
+      const float dy=event.sym==XKB_KEY_Up?-.09F:event.sym==XKB_KEY_Down?.09F:0;
+      selected=gallery.rotateGlobe(dx,dy);return;
+    }
     int direction = event.sym == XKB_KEY_Left || event.sym == XKB_KEY_Up || event.sym == XKB_KEY_z || event.sym == XKB_KEY_Z ? -1
       : event.sym == XKB_KEY_Right || event.sym == XKB_KEY_Down || event.sym == XKB_KEY_x || event.sym == XKB_KEY_X ? 1 : 0;
     if(!sliceView()) {
@@ -510,6 +515,25 @@ private:
   void pointer(const PointerEvent& event) {
     if (event.surface != surface.wlSurface()) return;
     if(busy)return;
+    if(gallery.globe()) {
+      if(event.type==PointerEvent::Type::Leave){gallery.cancelGlobeDrag();gallery.setHover({});return;}
+      if(event.type==PointerEvent::Type::Enter || event.type==PointerEvent::Type::Motion) {
+        pointerX=event.sx;pointerY=event.sy;
+        if(event.type==PointerEvent::Type::Enter)pointerSerial=event.serial;
+        if(pointerSerial)runtime.connection.setCursorShape(pointerSerial,1);
+        if(gallery.draggingGlobe())selected=gallery.dragGlobe(pointerX,pointerY-bandTop);
+        else gallery.setHover(gallery.hit(pointerX,pointerY-bandTop));
+      }
+      if(event.type==PointerEvent::Type::Button && event.button==BTN_LEFT) {
+        if(event.pressed)gallery.beginGlobeDrag(pointerX,pointerY-bandTop);
+        else if(auto hit=gallery.endGlobeDrag(pointerX,pointerY-bandTop)){focusFromPointer(*hit);activate();}
+      }
+      if(event.type==PointerEvent::Type::Axis) {
+        const float turn=std::clamp(float(event.axisValue)*.006F,-.3F,.3F);
+        selected=gallery.rotateGlobe(event.axis==1?turn:0,event.axis==0?turn:0);
+      }
+      return;
+    }
     if(!sliceView()) {
       if(event.type==PointerEvent::Type::Enter)pointerSerial=event.serial;
       if(event.type==PointerEvent::Type::Leave){hoverX=hoverY=-1000;gallery.setHover({});return;}

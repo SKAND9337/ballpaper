@@ -272,3 +272,22 @@ and hidden galleries release their previews. On glibc, large transient buffers
 remain separately mapped so repeated image decoding does not grow worker arenas;
 free heap pages are reclaimed after image loading settles. GPU/driver memory and
 active wallpaper surfaces remain separate from this cache budget.
+
+## Globe picker prototype
+
+The `prototype/globe-picker` branch adds a ninth picker layout. Build and run it
+from its separate worktree; it does not replace the installed application:
+
+```sh
+nix develop .#ci --command meson setup build
+nix develop .#ci --command meson compile -C build
+./build/ballpaper --layer --view globe --directory /path/to/wallpapers
+nix develop .#ci --command python3 tests/globe_picker.py
+```
+
+The geometry tests cover longitude seams, front-surface picking, pole crossings,
+rotation stability and fullscreen expansion. The isolated Sway check covers all
+four arrow directions, dragging without applying, cancellation, click/Enter
+selection and the windowed gallery. It writes screenshots to its printed artifact
+folder. These are software-rendered checks; hardware compositor validation remains
+separate.

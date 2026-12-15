@@ -22,7 +22,14 @@ public:
   void setView(GalleryView value);
   void setSize(float width,float height,float angle,float scale=1);
   bool advance(float milliseconds);
-  bool moving() const { return grid()?gridMotion.moving(gridTarget):motion.moving(target); }
+  bool moving() const { return globe()?false:grid()?gridMotion.moving(gridTarget):motion.moving(target); }
+  bool globe() const {return view==GalleryView::Globe && !preview;}
+  std::size_t rotateGlobe(float horizontal,float vertical);
+  bool beginGlobeDrag(float x,float y);
+  std::size_t dragGlobe(float x,float y);
+  std::optional<std::size_t> endGlobeDrag(float x,float y);
+  void cancelGlobeDrag(){globeDragging=false;}
+  bool draggingGlobe() const {return globeDragging;}
   bool grid() const {return view==GalleryView::Wall || view==GalleryView::Hex;}
   std::size_t scroll(int rows);
   std::size_t browseWheel(int direction);
@@ -59,6 +66,9 @@ private:
   AsyncTextureCache& cache;
   std::vector<Item> items;
   std::map<std::size_t,std::unique_ptr<Asset>> assets;
+  GlobeRotation globeRotation;
+  bool globeDragging=false,globeDragged=false;
+  float globeStartX=0,globeStartY=0,globeLastX=0,globeLastY=0;
   CarouselMotion motion,gridMotion;
   double gridTarget=0;
   int decodeSize=0,layoutColumns=0,layoutRows=0;

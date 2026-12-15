@@ -38,6 +38,9 @@ int main() {
     try {saveLayerConfig(c);}catch(...){invalidAspect=true;}
     require(invalidAspect && loadLayerConfig().layouts[1].previewAspect=="display","Invalid preview aspect replaced saved settings");
     c.layouts[1].previewAspect="display";
+    c.view="globe";c.layouts[8].gap=4;saveLayerConfig(c);
+    const auto globe=loadLayerConfig();
+    require(globe.view=="globe" && globe.layouts[8].gap==4,"Globe settings did not round trip");
     auto& fan=c.layouts[7];fan.fanSpread=270;fan.fanCount=9;fan.fanGap=6;
     fan.fanX=-20;fan.fanY=135;fan.fanOpening=15;fan.fanRotation=37;c.view="fan";
     saveLayerConfig(c);const auto fanConfig=loadLayerConfig();

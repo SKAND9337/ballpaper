@@ -58,6 +58,47 @@ int main(){
         }
       }
     }
+    // Globe: geometry and picking agree after unrestricted rotations, including poles.
+    GlobeRotation orientation;
+    for(int step=0;step<32;++step) {
+      orientation.turn(.37F,.29F);
+      for(std::size_t count:{1,2,24,73,500}) {
+        const auto globe=galleryLayout(GalleryView::Globe,count,0,0,1280,720,0,false,nullptr,-1,0,orientation);
+        require(!globe.empty(),"Globe disappeared across a pole");
+        for(float y=-.85F;y<.9F;y+=.17F)for(float x=-.85F;x<.9F;x+=.19F) {
+          if(x*x+y*y>.94F)continue;
+          bool found=false;
+          for(const auto& c:globe)if(c.hit(640+x*331.2F,360+y*331.2F))found=true;
+          require(found,"Globe has an unselectable hole or longitude seam");
+        }
+        for(const auto& c:globe) {
+          require(c.index<count && c.globe.has_value(),"Invalid globe wallpaper identity");
+          const auto p=c.project(.43F,.57F);
+          if(c.globe->point(.43F,.57F).z>.05F) {
+            const auto hit=c.hit(p.x,p.y);
+            require(hit && std::abs((*hit)[0]-.43F)<.001F && std::abs((*hit)[1]-.57F)<.001F,"Globe hit test disagrees with its curved mesh");
+          }
+          require(!c.hit(0,0),"Globe selected outside its silhouette");
+        }
+      }
+    }
+    const auto original=orientation.apply({.2F,.3F,.4F});
+    for(int i=0;i<10000;++i)orientation.turn(.013F,-.017F);
+    for(int i=0;i<10000;++i)orientation.turn(-.013F,.017F);
+    const auto restored=orientation.apply({.2F,.3F,.4F});
+    require(std::abs(original.x-restored.x)+std::abs(original.y-restored.y)+std::abs(original.z-restored.z)<.001F,"Globe rotation drifts or locks at poles");
+    const auto globe=galleryLayout(GalleryView::Globe,73,0,0,1280,720);
+    for(const auto& c:globe) {
+      const auto mesh=cardMesh(c);
+      for(std::size_t i=0;i<mesh.size();i+=5) {
+        require(std::isfinite(mesh[i]) && std::isfinite(mesh[i+1]),"Globe mesh has invalid vertices");
+        require(std::hypot(mesh[i]-640,mesh[i+1]-360)<331.3F,"Globe mesh escaped its silhouette");
+      }
+    }
+    const auto source=globe.back();
+    const auto end=departingCard(source,GalleryView::Globe,true,1,1280,720);
+    const auto corner=end.project(0,0),opposite=end.project(1,1);
+    require(std::abs(corner.x)<.01F && std::abs(corner.y)<.01F && std::abs(opposite.x-1280)<.01F && std::abs(opposite.y-720)<.01F,"Globe selection does not unfold to the screen");
     ScrollInput wheel;
     require(wheel.take(.25,0,10)==0 && wheel.take(.25,0,20)==0 && wheel.take(.5,0,30)==1,"Fractional wheel input lost");
     require(wheel.take(.75,0,40)==0 && wheel.take(-1,0,50)==-1,"Wheel reversal retained old residue");
@@ -157,6 +198,6 @@ int main(){
     for(const auto& c:fan)require(!c.hit(720,500),"Centre opening accepts clicks");
     const float seam=15*3.14159265359F/180;
     for(const auto& c:fan)require(!c.hit(720+300*std::sin(seam),500-300*std::cos(seam)),"Explicit gap accepts clicks");
-    std::cout<<"Layouts: identity, small libraries, perspective, Fan focus and shape hit-testing passed\n";
+    std::cout<<"Layouts: identity, small libraries, perspective, Fan focus, Globe rotation and shape hit-testing passed\n";
   }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

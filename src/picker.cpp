@@ -574,7 +574,7 @@ private:
     selected = index; gallery.select(index); invalidate(); window.requestFrameTick();
   }
   void selectFromPointer(std::size_t index) {
-    if(gallery.view!=GalleryView::Fan){select(index);return;}
+    if(gallery.view!=GalleryView::Fan && !gallery.globe()){select(index);return;}
     if(index>=filtered.size() || index==selected)return;
     selected=index;gallery.focus(index);invalidate();
   }
@@ -818,25 +818,33 @@ private:
       if(auto index=gallery.hit(px-contentLeft,py-galleryTop))wallpaperMenu(*index,px,py);
       return;
     }
-    if (event.type == PointerEvent::Type::Leave) { finishSlider();themeGesture=false;draggingColour=0;gallery.setHover({});if(galleryNode)galleryNode->markPaintDirty();window.requestRedraw(); pointerInside = pointerDown = draggingScroll = draggingPlacement = false; hoveredEffect.clear(); updateControls(); invalidate(); }
+    if (event.type == PointerEvent::Type::Leave) { gallery.cancelGlobeDrag();finishSlider();themeGesture=false;draggingColour=0;gallery.setHover({});if(galleryNode)galleryNode->markPaintDirty();window.requestRedraw(); pointerInside = pointerDown = draggingScroll = draggingPlacement = false; hoveredEffect.clear(); updateControls(); invalidate(); }
     if (event.type == PointerEvent::Type::Enter || event.type == PointerEvent::Type::Motion) pointerInside = true;
     if (event.type == PointerEvent::Type::Button && event.button == BTN_LEFT) {
       pointerDown = event.pressed;
       if (!event.pressed) {finishSlider();themeGesture=false;draggingColour=0;draggingScroll = draggingPlacement = false;}
       updateControls();
+      if(!event.pressed && gallery.draggingGlobe()) {
+        const auto hit=gallery.endGlobeDrag(px-contentLeft,py-galleryTop);
+        if(hit){selectFromPointer(*hit);if(!busy)apply();}
+        invalidate();return;
+      }
     }
     if (event.type == PointerEvent::Type::Enter || event.type == PointerEvent::Type::Motion) {
       const bool wasInNavigation = px < 188 || py < 54;
       const auto previousHint=squareHintAt();
       px = event.sx; py = event.sy; updateControls();
       if (px < 188 || py < 54 || wasInNavigation || dropdown || previousHint!=squareHintAt()) invalidate();
+      if(gallery.draggingGlobe()) {
+        selected=gallery.dragGlobe(px-contentLeft,py-galleryTop);invalidate();return;
+      }
       if(galleryActive() && !editingPath && !libraryReveal && !dropdown) {
         auto hit=gallery.hit(px-contentLeft,py-galleryTop);
         if(gallery.view==GalleryView::Fan && event.type==PointerEvent::Type::Enter)hit.reset();
         gallery.setHover(hit);
         if(galleryNode)galleryNode->markPaintDirty();
         window.requestRedraw();
-        if(!gallery.grid() && !gallery.preview && hit && *hit!=selected && !editingSearch &&
+        if(!gallery.grid() && !gallery.globe() && !gallery.preview && hit && *hit!=selected && !editingSearch &&
             (gallery.view==GalleryView::Fan || (!gallery.moving() && std::hypot(px-hoverAnchorX,py-hoverAnchorY)>8))) {
           hoverAnchorX=px;hoverAnchorY=py;selectFromPointer(*hit);
         }
@@ -888,6 +896,7 @@ private:
       if (libraryReveal) return;
       if (py < 58 && px > 188 && px < window.width() - 130) { window.beginMove(event.serial); return; }
       if(galleryActive() && !editingPath) {
+        if(gallery.globe() && gallery.beginGlobeDrag(px-contentLeft,py-galleryTop)){editingSearch=false;return;}
         auto hit=gallery.hit(px-contentLeft,py-galleryTop);
         if(hit){
           editingSearch=false;selectFromPointer(*hit);
@@ -1098,7 +1107,7 @@ private:
         invalidate(); return;
       }
       if(selectorLibrary){
-        if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_8)chooseSelectorLayout(event.sym-XKB_KEY_1);
+        if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_9)chooseSelectorLayout(event.sym-XKB_KEY_1);
         else if(event.sym==XKB_KEY_Return)chooseSelectorLayout(selectorIndex());
         return;
       }
@@ -1119,7 +1128,7 @@ private:
         if(validHex(hexDraft))borderHsv=hsvFromHex(hexDraft);
       } else if ((event.modifiers & KeyMod::Ctrl) && (event.sym == XKB_KEY_s || event.sym == XKB_KEY_S)) saveLayerSettings(false);
       else if (event.sym == XKB_KEY_Return) saveLayerSettings(true);
-      else if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_8) chooseSelectorLayout(event.sym-XKB_KEY_1);
+      else if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_9) chooseSelectorLayout(event.sym-XKB_KEY_1);
       else if(event.sym==XKB_KEY_g) cycleSelectorLayout(1);
       else if (event.sym == XKB_KEY_Up) settingsRow = (settingsRow + selectorRows().size()-1) % selectorRows().size();
       else if (event.sym == XKB_KEY_Down || event.sym == XKB_KEY_Tab) settingsRow = (settingsRow + 1) % selectorRows().size();
@@ -1218,8 +1227,13 @@ private:
     if (event.sym == XKB_KEY_w) { openWallhaven("discover"); return; }
     if(selectionMode)return;
     if(event.sym==XKB_KEY_space){gallery.preview=!gallery.preview;invalidate();return;}
-    if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_8){setGalleryView(static_cast<GalleryView>(event.sym-XKB_KEY_1));return;}
+    if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_9){setGalleryView(static_cast<GalleryView>(event.sym-XKB_KEY_1));return;}
     if(event.sym==XKB_KEY_g || event.sym==XKB_KEY_Tab){setGalleryView(static_cast<GalleryView>((static_cast<int>(gallery.view)+1)%galleryIds.size()));return;}
+    if(gallery.globe() && (event.sym==XKB_KEY_Left || event.sym==XKB_KEY_Right || event.sym==XKB_KEY_Up || event.sym==XKB_KEY_Down)) {
+      selected=gallery.rotateGlobe(event.sym==XKB_KEY_Left?-.09F:event.sym==XKB_KEY_Right?.09F:0,
+        event.sym==XKB_KEY_Up?-.09F:event.sym==XKB_KEY_Down?.09F:0);
+      invalidate();return;
+    }
     int step=0;
     const int columns=gallery.columns();
     if(event.sym==XKB_KEY_Left || event.sym==XKB_KEY_z || event.sym==XKB_KEY_Z)step=-1;
@@ -1899,8 +1913,8 @@ private:
   }
   void renderPickerLibrary(float left,float area,float /*w*/,float h){
     const int columns=area>=760?3:2;const float cell=(area-(columns-1)*16)/columns;
-    beginScroll(126,h-88,126+((8+columns-1)/columns)*210);
-    for(int i=0;i<8;++i){
+    beginScroll(126,h-88,126+((int(galleryIds.size())+columns-1)/columns)*210);
+    for(int i=0;i<int(galleryIds.size());++i){
       const float x=left+(i%columns)*(cell+16),y=126+(i/columns)*210;
       surface(*root,x,y,cell,194,rgbHex(appColours.palette.elevated),10);
       diagram(x+10,y+10,cell-20,108,i);
@@ -1909,7 +1923,7 @@ private:
       if(savedLayerView==galleryIds[i])text(*root,x+cell-100,y+12,"Saved picker",10,accent,90);
       hit(x,y,cell,194,[this,i]{chooseSelectorLayout(i);});
     }
-    endScroll();text(*root,left,h-61,"Choose a card to edit · 1–8 opens a layout · Changes apply when saved",11,muted,area);
+    endScroll();text(*root,left,h-61,"Choose a card to edit · 1–9 opens a layout · Changes apply when saved",11,muted,area);
   }
   float placementHeight(float area) const {
     const auto [dw,dh]=editorDisplay();return std::min(std::clamp(window.height()-390.F,130.F,260.F),area*dh/dw);
@@ -1919,7 +1933,7 @@ private:
     std::vector<std::pair<PlacementTool,std::string>> modes{{PlacementTool::Move,index==7?"Place focus":"Position"},{PlacementTool::Height,"Band height"}};
     if(index==7)modes.insert(modes.begin()+1,{PlacementTool::Aim,"Aim fan"});
     if(index==1 || index==4 || index==5 || index==6)modes.push_back({PlacementTool::Cards,"Card size"});
-    if(index!=2 && index!=3)modes.push_back({PlacementTool::Angle,index==7?"Fan opening":"Angle"});
+    if(index!=2 && index!=3 && index!=8)modes.push_back({PlacementTool::Angle,index==7?"Fan opening":"Angle"});
     if(index==4)modes.push_back({PlacementTool::Ring,"Ring size"});
     const float cell=(area-(modes.size()-1)*6)/modes.size();
     for(std::size_t i=0;i<modes.size();++i){const auto [tool,label]=modes[i];
@@ -2880,6 +2894,8 @@ private:
         });
         add("Horizontal position",s.fanX,-100,200,1,"%");add("Vertical position",s.fanY,-100,200,1,"%");
         add("Centre opening",s.fanOpening,0,50,2,"%");
+      } else if(index==8) {
+        add("Tile seams",s.gap,0,12,1," px");
       } else if(index==2 || index==3) {
         add("Columns",s.columns,2,10,1,"");
         add("Rows",s.rows,2,8,1,"");
@@ -2907,7 +2923,7 @@ private:
           choice("Screen edge",{"Bottom","Left","Top","Right"},std::ranges::find(edges,s.edge)-edges.begin(),[p=&s,edges](int at){p->edge=edges[at];});
         } else add("Card tilt",s.angle,0,45,2," degrees");
       }
-      if(index!=3 && index!=7)add("Corner radius",s.radius,0,80,4," px");
+      if(index!=3 && index!=7 && index!=8)add("Corner radius",s.radius,0,80,4," px");
       add("Border width",s.borderWidth,0,12,1," px");
     }
     rows.push_back({"Border colour",selectorBorderRole().empty()?"Choose colour…":"Theme · "+selectorBorderRole(),true,[this](int){openBorderPicker();}});
@@ -3396,6 +3412,7 @@ private:
       if (isVideo(items[filtered[selected]].path) && fs::exists(items[filtered[selected]].path))
         text(*root,left,h-20,status.empty()?"Set & lock rotation keeps this video playing until you unlock the display.":status,11,muted,area);
     }
+    if(gallery.globe() && !selectionMode && !remote && !filtered.empty() && !isVideo(items[filtered[selected]].path))text(*root,left,h-20,"Drag or use arrow keys to rotate · Click or Enter to set",11,muted,area);
     if(libraryReveal)renderTransitionDialog(w,h);
     if(gallery.moving())window.requestFrameTick();
   }
@@ -3554,8 +3571,9 @@ int main(int argc, char** argv) {
     const std::string help = "Usage: ballpaper [--layer | --settings | --appearance | --effects] [--directory PATH] [--output NAME] [--view MODE] [--windowed]\n"
       "       --layer applies to all displays unless --output NAME is specified.\n"
       "       The app starts windowed; --windowed remains accepted for compatibility.\n"
-      "Layer mode: --view MODE or 1–8/G chooses layout; hover/arrows/wheel browse; Enter/click applies; Escape cancels; F2 selector settings; F3 appearance; F4 effects.\n"
-      "Picker: 1–8/G switches Slices, Depth, Wall, Hex, Sandy, Hand, Collection, Fan; Space previews; F11 toggles fullscreen.\n"
+      "Layer mode: --view MODE or 1–9/G chooses layout; hover/arrows/wheel browse; Enter/click applies; Escape cancels; F2 selector settings; F3 appearance; F4 effects.\n"
+      "Picker: 1–9/G switches Slices, Depth, Wall, Hex, Sandy, Hand, Collection, Fan, Globe; Space previews; F11 toggles fullscreen.\n"
+      "Globe: drag or use all four arrows to rotate; release a drag to stop; click a tile or Enter to apply.\n"
       "Z/X browse left/right; Ctrl+L changes folder; Ctrl+F searches; F2 selector settings; F3 appearance; F4 effects.\n";
     for (int i = 1; i < argc; ++i) {
       const std::string option = argv[i];

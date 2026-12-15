@@ -5,9 +5,9 @@
 #include <string>
 #include <string_view>
 namespace ballpaper {
-enum class GalleryView { Slices, Depth, Wall, Hex, Sandy, Hand, Collection, Fan };
-inline constexpr std::array<std::string_view,8> galleryNames{"Slices","Depth","Wall","Hex","Sandy","Hand","Collection","Fan"};
-inline constexpr std::array<std::string_view,8> galleryIds{"slices","depth","wall","hex","sandy","hand","collection","fan"};
+enum class GalleryView { Slices, Depth, Wall, Hex, Sandy, Hand, Collection, Fan, Globe };
+inline constexpr std::array<std::string_view,9> galleryNames{"Slices","Depth","Wall","Hex","Sandy","Hand","Collection","Fan","Globe"};
+inline constexpr std::array<std::string_view,9> galleryIds{"slices","depth","wall","hex","sandy","hand","collection","fan","globe"};
 inline constexpr auto departureEffects=[] {
   constexpr auto count=[] {std::size_t n=1;for(const auto& e:builtinEffects)if(e.roles & Departure)++n;return n;}();
   std::array<std::string_view,count> ids{};ids[0]="default";std::size_t i=1;
@@ -73,6 +73,7 @@ inline LayoutStyle defaultLayoutStyle(GalleryView view) {
     case GalleryView::Sandy:s.cardWidth=32;s.cardHeight=55;s.angle=9;s.radius=20;break;
     case GalleryView::Hand:s.cardWidth=28;s.cardHeight=65;s.gap=16;s.angle=70;s.radius=20;break;
     case GalleryView::Fan:s.radius=0;break;
+    case GalleryView::Globe:s.radius=0;s.gap=2;s.departureEffect="crossfade";break;
     default:break;
   }
   return s;

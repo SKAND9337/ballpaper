@@ -70,7 +70,7 @@ void placeLayout(LayerConfig& config, int index, PlacementTool tool, float x, fl
   }
 }
 std::string_view layoutDescription(int index) {
-  constexpr std::array descriptions{"Tall, sliding strips", "Cards stacked in perspective", "A clear, rectangular grid", "A honeycomb of images", "Cards around a floating ring", "Cards fanned from a screen edge", "An overlapping photo spread", "Wallpaper slices around a focal point"};
+  constexpr std::array descriptions{"Tall, sliding strips", "Cards stacked in perspective", "A clear, rectangular grid", "A honeycomb of images", "Cards around a floating ring", "Cards fanned from a screen edge", "An overlapping photo spread", "Wallpaper slices around a focal point", "A wallpaper globe · drag or use arrows to rotate"};
   return descriptions.at(index);
 }
 std::string_view placementHelp(int index, PlacementTool tool) {
@@ -158,7 +158,10 @@ void LayoutDiagramNode::draw(RenderBackend& backend,const CustomDrawContext& c) 
   for(const auto& card:cards){
     std::vector<float> points;
     auto point=[&](float u,float v){auto p=card.project(u,v);points.push_back(p.x*sx);points.push_back((p.y+band.y*displayHeight)*sy);};
-    if(card.shape==5){
+    if(card.globe){
+      const auto mesh=cardMesh(card);
+      for(std::size_t i=0;i<mesh.size();i+=5){points.push_back(mesh[i]*sx);points.push_back((mesh[i+1]+band.y*displayHeight)*sy);}
+    } else if(card.shape==5){
       const float middle=(card.radialMin+card.radialMax)/2;
       const float half=(card.radialMax-card.radialMin)/2;
       const float inner=std::max(card.radialInner,card.radialGap>0?card.radialGap/(2*std::max(.01F,std::sin(half))):0.F);
@@ -174,8 +177,8 @@ void LayoutDiagramNode::draw(RenderBackend& backend,const CustomDrawContext& c) 
       point(.5F+(card.sliceWidth/2+d)/card.width,1);point(.5F+(-card.sliceWidth/2+d)/card.width,1);
     }else{point(0,0);point(1,0);point(1,1);point(0,1);}
     const float shade=(card.index%5)/5.F;
-    draw(points,card.shape==5?GL_TRIANGLE_STRIP:GL_TRIANGLE_FAN,card.index==12?rgba(.82,.64,.43,.95):rgba(.23F+shade*.2F,.38F+shade*.15F,.52F+shade*.13F,.8));
-    if(card.shape!=5)draw(points,GL_LINE_LOOP,rgba(.75,.83,.9,.65));
+    draw(points,card.globe?GL_TRIANGLES:card.shape==5?GL_TRIANGLE_STRIP:GL_TRIANGLE_FAN,card.index==12?rgba(.82,.64,.43,.95):rgba(.23F+shade*.2F,.38F+shade*.15F,.52F+shade*.13F,.8));
+    if(card.shape!=5 && !card.globe)draw(points,GL_LINE_LOOP,rgba(.75,.83,.9,.65));
   }
   if(guides){
     const float top=band.y*c.height,bottom=(band.y+band.height)*c.height;

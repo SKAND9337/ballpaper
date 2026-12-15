@@ -27,6 +27,7 @@ GalleryCard departingCard(const GalleryCard& source,GalleryView view,bool chosen
     if(view==GalleryView::Sandy)card.rotation+=.28F*arc;
     if(view==GalleryView::Depth)card.yaw-=.18F*arc;
     if(view==GalleryView::Collection)card.y-=height*.08F*arc;
+    if(card.globe)card.globe->amount=source.globe->amount*(1-move);
     card.radius=source.radius*(1-flatten);card.unfold=flatten;
     card.alpha=std::lerp(source.alpha,1.F,smooth(t/.2F));
     card.secondaryMix=source.secondaryMix*(1-smooth(t/.2F));
@@ -42,7 +43,7 @@ GalleryCard departingCard(const GalleryCard& source,GalleryView view,bool chosen
       case GalleryView::Hand:card.y+=height*.65F*leave;card.rotation+=(source.x<width/2?-1:1)*leave*.5F;break;
       case GalleryView::Collection:card.x+=(source.x<width/2?-1:1)*width*.65F*leave;break;
       case GalleryView::Fan:card.rotation+=(source.x<width/2?-1:1)*leave*.6F;card.y+=height*.35F*leave;break;
-      case GalleryView::Slices:break;
+      case GalleryView::Globe:case GalleryView::Slices:break;
     }
   }
   return card;
@@ -54,7 +55,33 @@ GalleryCard departingEffectCard(const GalleryCard& source,std::string_view effec
   card.alpha*=1-t*t*(3-2*t);return card;
 }
 std::vector<float> cardMesh(const GalleryCard& card,float padding) {
-  std::vector<float> vertices;vertices.reserve(30);
+  std::vector<float> vertices;
+  if(card.globe) {
+    // Curved tiles, with horizon clipping before projection. UVs stay on each photo.
+    struct Vertex {float u,v,z;};
+    auto vertex=[&](float u,float v){return Vertex{u,v,card.globe->point(u,v).z};};
+    auto emit=[&](Vertex v){auto p=card.project(v.u,v.v);vertices.insert(vertices.end(),{p.x,p.y,p.w,v.u,v.v});};
+    constexpr int steps=12;
+    vertices.reserve(steps*steps*30);
+    for(int y=0;y<steps;++y)for(int x=0;x<steps;++x) {
+      const float u=float(x)/steps,v=float(y)/steps,d=1.F/steps;
+      const auto a=vertex(u,v),b=vertex(u+d,v),c=vertex(u,v+d),e=vertex(u+d,v+d);
+      for(auto triangle:{std::array{a,b,c},std::array{c,b,e}}) {
+        std::vector<Vertex> polygon;
+        for(int i=0;i<3;++i) {
+          const auto from=triangle[i],to=triangle[(i+1)%3];
+          if(from.z>=0 || card.globe->amount<.9999F)polygon.push_back(from);
+          if((from.z>=0)!=(to.z>=0) && card.globe->amount>=.9999F) {
+            const float t=from.z/(from.z-to.z);
+            polygon.push_back({std::lerp(from.u,to.u,t),std::lerp(from.v,to.v,t),0});
+          }
+        }
+        for(std::size_t i=1;i+1<polygon.size();++i){emit(polygon[0]);emit(polygon[i]);emit(polygon[i+1]);}
+      }
+    }
+    return vertices;
+  }
+  vertices.reserve(30);
   for(const auto uv:std::array<std::array<float,2>,6>{{{-padding,-padding},{1+padding,-padding},{-padding,1+padding},{-padding,1+padding},{1+padding,-padding},{1+padding,1+padding}}}) {
     const auto point=card.project(uv[0],uv[1]);
     vertices.insert(vertices.end(),{point.x,point.y,point.w,uv[0],uv[1]});
@@ -62,6 +89,11 @@ std::vector<float> cardMesh(const GalleryCard& card,float padding) {
   return vertices;
 }
 GalleryPoint GalleryCard::project(float u,float v) const {
+  if(globe) {
+    const auto p=globe->point(u,v);
+    return {x+std::lerp((u-.5F)*width,globe->radius*p.x-globe->centerX,globe->amount),
+            y+std::lerp((v-.5F)*height,globe->radius*p.y-globe->centerY,globe->amount),1};
+  }
   float px=(u-.5F)*width,py=(v-.5F)*height;
   const float focal=std::max(1200.F,width);
   const float perspective=1+(depth-std::sin(yaw)*px)/focal;
@@ -70,6 +102,16 @@ GalleryPoint GalleryCard::project(float u,float v) const {
           y+(std::sin(rotation)*px+std::cos(rotation)*py)/perspective,perspective};
 }
 std::optional<std::array<float,2>> GalleryCard::hit(float px,float py) const {
+  if(globe) {
+    const float sx=(px-x+globe->centerX)/globe->radius,sy=(py-y+globe->centerY)/globe->radius;
+    const float d=sx*sx+sy*sy;if(d>1)return {};
+    const auto p=globe->rotation.inverse({sx,sy,std::sqrt(std::max(0.F,1-d))});
+    const float lon=std::remainder(std::atan2(p.x,p.z)-globe->longitude,2*pi);
+    const float lat=std::asin(std::clamp(p.y,-1.F,1.F))-globe->latitude;
+    const float u=lon/globe->longitudeSpan+.5F,v=lat/globe->latitudeSpan+.5F;
+    if(u<0 || u>1 || v<0 || v>1)return {};
+    return std::array{u,v};
+  }
   // Invert the same projected plane used for rendering, including perspective.
   float dx=px-x,dy=py-y;
   const float focal=std::max(1200.F,width);
@@ -112,12 +154,34 @@ int galleryCapacity(GalleryView view,float width,float height,const LayoutStyle*
   return view==GalleryView::Collection || view==GalleryView::Sandy?9:7;
 }
 std::vector<GalleryCard> galleryLayout(GalleryView view,std::size_t count,std::size_t selected,double position,
-                                     float width,float height,float angle,bool preview,const LayoutStyle* style,double scrollRow,float displayAspect) {
+                                     float width,float height,float angle,bool preview,const LayoutStyle* style,double scrollRow,float displayAspect,const GlobeRotation& globeRotation) {
   std::vector<GalleryCard> cards;
   if(!count || width<=0 || height<=0) return cards;
   const auto settings=style?*style:defaultLayoutStyle(view);
   const bool separate=hasPreviewCard(view) && settings.separatePreview;
-  if(preview || (count==1 && view!=GalleryView::Fan && !separate)) return {{selected,width/2,height/2,width*.92F,height*.94F,0,0,0,1,100,0,0,0,settings.radius}};
+  if(preview || (count==1 && view!=GalleryView::Fan && view!=GalleryView::Globe && !separate)) return {{selected,width/2,height/2,width*.92F,height*.94F,0,0,0,1,100,0,0,0,settings.radius}};
+  if(view==GalleryView::Globe) {
+    int rows=std::max(5,int(std::ceil(std::sqrt(count/2.F))));
+    if(rows%2==0)++rows;
+    const int cols=std::max(10,int((count+rows-1)/rows)),slots=rows*cols;
+    const float radius=std::min(width,height)*.46F;
+    for(int row=0;row<rows;++row)for(int col=0;col<cols;++col) {
+      GlobePatch patch;patch.rotation=globeRotation;patch.radius=radius;
+      patch.longitude=col*2*pi/cols;patch.latitude=-pi/2+(row+.5F)*pi/rows;
+      patch.longitudeSpan=2*pi/cols;patch.latitudeSpan=pi/rows;
+      const auto center=patch.point(.5F,.5F);
+      // Include patches crossing the limb; the mesh clips triangles at z=0.
+      if(center.z < -std::sin(std::min(pi/2,(patch.longitudeSpan+patch.latitudeSpan)/2)))continue;
+      GalleryCard c;c.index=((row*cols+col-rows/2*cols+slots)%slots)%count;
+      c.x=width/2+radius*center.x;c.y=height/2+radius*center.y;
+      c.width=radius*patch.longitudeSpan;c.height=radius*patch.latitudeSpan;
+      c.shape=6;c.radius=0;c.z=center.z;
+      patch.centerX=radius*center.x;patch.centerY=radius*center.y;c.globe=patch;
+      cards.push_back(c);
+    }
+    std::stable_sort(cards.begin(),cards.end(),[](auto& a,auto& b){return a.z<b.z;});
+    return cards;
+  }
   const bool side=view==GalleryView::Hand && (settings.edge=="left" || settings.edge=="right");
   const float along=side?height:width,normal=side?width:height;
   float previewWidth=along*settings.previewWidth/100,previewHeight=normal*settings.previewHeight/100;
