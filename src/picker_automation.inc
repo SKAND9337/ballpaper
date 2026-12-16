@@ -198,7 +198,7 @@
       automationEdit.clear();
       batteryDrag=percent;
     });
-    button(right-68,352,68,editing?automationDraft+"│":std::to_string(std::lround(value))+"%",
+    fieldButton(right-68,352,68,editing?automationDraft+"│":std::to_string(std::lround(value))+"%",
            [this,saved,editing]{
              if(editing)return;
              automationEdit="@battery";automationDraft=std::to_string(saved);replaceInput=true;invalidate();

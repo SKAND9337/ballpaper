@@ -26,7 +26,7 @@ try:
     # This catches a menu that opens but silently ignores the selected role.
     for field,query,expected,role in [('expansion_effect','spinning slats','slat-turn',1),('departure_effect','scatter','scatter',0)]:
         shot(field+'-control')
-        click(950,636);time.sleep(1);shot(field+"-opened")
+        click(924,285);time.sleep(1);shot(field+"-opened")
         click(900,188)
         click(900,240+role*40)
         time.sleep(1) # A new role may compile its preview shaders before accepting input.
@@ -37,7 +37,7 @@ try:
     saved=read_data(config)
     assert saved['layouts']['slices']['departure_effect']=='scatter' and saved['layouts']['slices']['expansion_effect']=='slat-turn','Assigning one role overwrote the other'
     assert 'selection_effect' not in saved['layouts']['slices'],'Retired picker transition was saved'
-    click(500,142);time.sleep(.55);shot('combined-preview')
+    keys('-k','space');time.sleep(.55);shot('combined-preview')  # Replay on the Animation tab.
     keys('-k','Escape');time.sleep(.15)
     assert read_data(config)==saved,'Preview altered settings'
     keys('-k','F4');time.sleep(.2)

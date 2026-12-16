@@ -58,20 +58,22 @@ try:
     driver = sp.Popen([str(ROOT/'build/pointer-test-driver'), 'HEADLESS-1'], env=env,
                       stdin=sp.PIPE, stdout=sp.PIPE, text=True, start_new_session=True)
     processes.append(driver); assert driver.stdout.readline().strip() == 'ready'
-    keys('-k', '1'); click(620, 145)
+    keys('-k', '1')
     before = save(); shot('compact-layer-top')
-    # Wheel to the bottom, edit a formerly paginated control, then save via fixed footer.
-    move(450, 330); pointer('wheel 100'); shot('compact-layer-bottom')
-    click(500, 368); click(460, 500)
+    # Wheel to the bottom of Animation, edit its last control, then save via fixed footer.
+    click(613, 149); move(450, 330); pointer('wheel 100'); shot('compact-layer-bottom')
+    click(620, 392); click(625, 499)
     state = save()
     assert state['layouts']['slices']['fullscreen_hold_ms'] != before['layouts']['slices']['fullscreen_hold_ms']
     # The old row beneath the fixed header is clipped and must not intercept this click.
-    click(675, 170)
+    click(600, 170)
+    shot('compact-clipped-click')
     assert save() == state, 'Clipped row received a click above its viewport'
-    # Drag the scrollbar to the beginning and edit the first row.
+    # Drag the scrollbar back to the beginning and edit through the preview.
+    click(293, 149); move(450, 330); pointer('wheel 100')
     move(708, 400); pointer('down'); move(708, 175); pointer('up')
     shot('compact-layer-dragged')
-    click(466, 260)
+    click(453, 255)
     assert save()['height_percent'] != before['height_percent'], 'Scrollbar drag or scrolled hit geometry failed'
     # The same sidebar reaches each screen at the minimum supported size.
     click(75, 445); shot('compact-appearance-top')

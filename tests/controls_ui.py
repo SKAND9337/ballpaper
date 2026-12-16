@@ -30,27 +30,27 @@ try:
     app=start([str(BIN/'ballpaper'),'--settings','--directory',str(LIBRARY)],env,'app');time.sleep(1)
     driver=sp.Popen([str(ROOT/'build/pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True)
     processes.append(driver);assert driver.stdout.readline().strip()=='ready'
-    keys('2');click(1170,145);before=save();shot('sliders-top')
+    keys('2');before=save();shot('sliders-top')
     # Drag the single card-size slider; height must track width.
-    move(750,560);pointer('down');move(850,560);pointer('up')
+    move(1000,578);pointer('down');move(900,578);pointer('up')
     sized=save()
     assert sized['card_width_percent']!=before['card_width_percent'], 'Size slider did not respond to dragging'
     assert abs(sized['card_height_percent']/sized['card_width_percent']-before['card_height_percent']/before['card_width_percent'])<.001
-    click(1100,430);shot('sizing-dropdown');keys('-k','Down','-k','Return')
+    click(1000,499);shot('sizing-dropdown');keys('-k','Down','-k','Return')
     assert save()['independent_card_size'], 'Independent dimensions dropdown failed'
     shot('independent-card-sliders')
     bottom();shot('preview-match')
-    click(1100,610);shot('preview-mode-dropdown');keys('-k','End','-k','Return');bottom();shot('preview-fixed')
+    click(1000,651);shot('preview-mode-dropdown');keys('-k','End','-k','Return');bottom();shot('preview-fixed')
     fixed=save();assert fixed['separate_preview'] and fixed['preview_aspect']=='display'
-    click(1100,510);keys('-k','Home','-k','Down','-k','Down','-k','Return')
+    click(1000,573);keys('-k','Home','-k','Down','-k','Down','-k','Return')
     assert save()['preview_aspect']=='16:10', 'Aspect ratio dropdown failed'
-    click(800,642);resized=save()
+    click(800,652);resized=save()
     assert resized['preview_width_percent']!=fixed['preview_width_percent'], 'Preview size slider did not respond'
     assert abs(resized['preview_height_percent']/resized['preview_width_percent']-fixed['preview_height_percent']/fixed['preview_width_percent'])<.001
-    click(1100,410);keys('-k','Home','-k','Down','-k','Return');bottom();shot('preview-free')
+    click(1000,479);keys('-k','Home','-k','Down','-k','Return');bottom();shot('preview-free')
     free=save();assert free['separate_preview'] and free['preview_aspect']=='free'
-    click(650,542);changed=save();assert changed['preview_width_percent']!=free['preview_width_percent'] and changed['preview_height_percent']==free['preview_height_percent']
-    click(1100,410);keys('-k','Home','-k','Return');assert not save()['separate_preview']
+    click(800,574);changed=save();assert changed['preview_width_percent']!=free['preview_width_percent'] and changed['preview_height_percent']==free['preview_height_percent']
+    click(1000,495);keys('-k','Home','-k','Return');assert not save()['separate_preview']
     # The same dropdowns remain usable at the minimum window size.
     sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
     time.sleep(.3);shot('controls-compact')

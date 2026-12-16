@@ -49,9 +49,9 @@ Paths starting with `~/` work too. `--directory` is a temporary launch override.
 
 Long forms and the effect catalogue scroll with the wheel, touchpad, scrollbar,
 or **Page Up/Down**. Headers and footer actions remain visible at 720×540.
-Picker Styles opens a library of nine illustrated layouts. Choose one to drag its
-position, band height, card size or angle on a miniature screen. Explanations
-accompany the remaining controls; **Fine controls** exposes exact numeric values.
+Picker Styles opens a library of nine illustrated layouts. Switch style from its
+card, or customise one beside a live preview: drag the preview to change position,
+height, card size or angle, and fine-tune the rest with labelled sliders.
 Theme colours has **Palette**, **Theme updates** and **Image adjustments** tabs.
 **Transitions** has **My effects** and **Preview & timing** tabs.
 
@@ -138,50 +138,66 @@ nix run path:. -- --layer --output DP-1 --directory "$HOME/Pictures/Wallpapers"
 ```
 
 Open **Picker Styles** in the app (or press **F2**, or run `ballpaper --settings`).
-Choose a layout card, arrange it visually, then **Save** Slices, Depth, Wall, Hex,
-Sandy, Hand, Collection, Fan or Globe for
-your usual `ballpaper --layer` hotkey. **1–9** or **G/Tab** switches and remembers the
+Choose **Use** on Slices, Depth, Wall, Hex, Sandy, Hand, Collection, Fan or Globe
+for your usual `ballpaper --layer` hotkey, or **Customise** to arrange it first. **1–9** or **G/Tab** switches and remembers the
 layout for the displayed bucket without applying a wallpaper. `--view` overrides
 the saved choice for that invocation. Hover/arrows/wheel browse; click/Enter
 applies and closes; Escape cancels. The layer has no toolbar, badges or labels.
 Only one layer picker opens per session. Running `ballpaper --layer` again while
 it is open leaves the existing picker in place; close it before changing launch options.
 
-Each layout has its **own controls and saved style in the app**. Choose a card
-or press **1–9** to open its editor. **Position** places the band (or the fan's
-focus); **Band height** resizes it. Card layouts also offer **Card size** and
-**Angle**; Sandy adds **Ring size**, and Fan offers **Aim fan** and **Fan opening**. Drag within
-the miniature screen to edit the selected property. The preview uses the display's
-aspect ratio and the picker's layout geometry. The diagrams are schematic;
-**Save & try layer** shows the actual wallpaper layer.
+The library marks the style **In use**. **Use** on another card switches the
+fullscreen picker and the Library to it straight away, replacing any style the
+current bucket had of its own. **Customise** (or **1–9**) opens its editor, where
+every layout has its **own controls and saved style**. A card also shows how many
+buckets have chosen that style for themselves.
 
-**Fine controls** exposes percentages and precise numeric values for detailed
-adjustments. Every setting includes a description. Use the mouse wheel,
-touchpad, scrollbar or Page Up/Down to reach additional controls. Save and
-Save & try layer remain visible while scrolling. Escape returns to the layout
-library before returning to wallpapers.
+The editor keeps a **Live preview** beside three tabs. It uses the display's aspect
+ratio and the picker's layout geometry, including corners and borders, and marks the
+selected wallpaper in orange. **Save** keeps your changes to the style in use. For
+any other style that button reads **Save & use**, or **Use this** when nothing has
+changed, and also switches to it. **Save & try** saves and shows the style in the
+real fullscreen picker without switching.
 
-Depth, Sandy, Hand and Collection also offer **Selected card (orange)** controls.
-The **Card preview** dropdown offers **Match cards**, **Free size**, and
-**Fixed aspect ratio**. Free size exposes width and height sliders. Fixed aspect
-ratio offers a ratio dropdown and one size slider that scales both dimensions
-together. Ratios include Match display, 16:9, 16:10, 21:9, 4:3, 3:2, 1:1 and 9:16.
-Unselected cards also use one size slider with locked proportions by default;
-choose **Independent width & height** to expose separate dimensions.
-Hand's width runs along its chosen edge. Save the layout to keep these settings.
-Existing profiles retain their saved dimensions. Discrete settings use dropdowns;
-numeric settings use sliders. Dropdowns support arrows, Enter and Escape.
+- **Layout** places and sizes the picker. Choose what dragging the preview changes:
+  **Position** (or **Fan centre**), **Height**, **Card size**, **Angle**, and
+  **Ring size** for Sandy, or **Aim** and **Fan opening** for Fan. A full-height
+  picker has to be made shorter before it can move.
+- **Appearance** has corners and borders.
+- **Animation** plays the picker's closing animation in the preview; **Replay** or
+  **Space** runs it again.
 
-**Border colour → Choose colour…** opens a visual shade/saturation square and
+Every setting has a short description, and an arrow that returns it to its default
+once changed. **Reset** restores the whole style, on every tab, and **Revert**
+returns to your last save. Up and Down move through the settings, across tabs;
+Left and Right change the highlighted one. Leaving or closing with unsaved changes
+offers **Cancel**, **Don't Save** and **Save**, which keeps them without switching
+style. Escape returns to the style library before returning to wallpapers.
+
+If `layer.toml` cannot be read, the page says why and saves nothing over it until
+the file is fixed.
+
+Depth, Sandy, Hand and Collection also have a **Selected wallpaper** card, where
+**Selected size** offers **Same as other cards**, **Custom size** and **Fixed
+shape**. Custom size exposes width and height sliders. Fixed shape offers a ratio
+dropdown and one slider that scales both dimensions together. Ratios include Match
+display, 16:9, 16:10, 21:9, 4:3, 3:2, 1:1 and 9:16.
+Unselected cards also use one size slider and keep their proportions by default;
+choose **Separate width & height** to expose both dimensions.
+Hand's width runs along its chosen edge. Save the style to keep these settings.
+Existing profiles retain their saved dimensions. Dropdowns support arrows, Enter
+and Escape.
+
+**Border colour** opens a visual shade/saturation square and
 hue strip. Hex input is optional. Check **Use theme colour** and choose Primary,
 Secondary, Tertiary, Outline, Text or Surface to follow the saved Ballpaper theme.
 These are the same semantic colours exported to Noctalia. Linked borders update
 when the saved palette changes, including in an open layer picker. Without a
 saved palette, the app uses its default theme colours. Unchecking restores your
 custom colour; old profiles keep their existing custom borders. Choose **Use
-colour**, then **Save** the layout.
+colour**, then save the style.
 
-| Layout | Controls in addition to its own band and borders |
+| Layout | Controls in addition to its own height, position and borders |
 | --- | --- |
 | Slices | Gap, slice angle, corner radius |
 | Depth | Card width/height, spacing, perspective angle, depth falloff, corners |
@@ -190,8 +206,8 @@ colour**, then **Save** the layout.
 | Sandy | Card width/height, ring width/height, card tilt, corners |
 | Hand | Card width/height, spacing, curve angle, top/bottom/left/right edge, corners |
 | Collection | Card width/height, spacing, tilt, corners |
-| Fan | Spread, aim angle, wallpaper count, gap, screen edge, four focus distances, centre opening |
-| Globe | Band height/position, tile seams, borders, departure and expansion |
+| Fan | Spread, aim angle, wallpaper count, gap, screen edge, horizontal and vertical position, centre opening |
+| Globe | Tile seams |
 
 Choose the effect, duration and direction under **Automation → Swap transition**
 to configure scheduled wallpaper rotation. **Transition settings…** in the Library
@@ -212,9 +228,9 @@ installs the same wallpaper underneath, then the picker fades to reveal windows.
 The wallpaper never disappears and returns during handoff. Older picker transition
 choices are ignored and removed when the profile is next saved.
 
-**Browse** opens the unified library filtered to the role. **Preview mix** plays
+**Browse** opens the unified library filtered to the role. The **Animation** tab plays
 the complete combination over a mock desktop without applying a wallpaper or
-saving settings. **Save** keeps the current picker's choices; **Save & try layer**
+saving settings. **Save** keeps the current picker's choices; **Save & try**
 opens the real layer. **Reset** affects only that picker. Escape during movement
 restores the picker without changing the wallpaper; installation errors also
 restore the picker. These animations apply to still wallpapers; video playback
@@ -225,7 +241,7 @@ live windows and desktop beneath; they do not distort those applications.
 No compositor shader extensions, screen capture or Umbriel-specific API is used.
 
 
-**Reset** restores only the layout being edited. Wall and Hex default to a
+**Reset** restores only the style being edited. Wall and Hex default to a
 full-screen multi-row grid, independently of the Slices band. Depth and Sandy
 start with larger cards. Sandy keeps a complete ring throughout rotation.
 Existing Slices settings are preserved when upgrading; other layouts start with
@@ -256,15 +272,14 @@ For Fan, hovering highlights/selects the visible slice without rotating the ring
 Click or Enter applies it. Arrows and the mouse wheel rotate the ring one step at
 a time from its current position, independently of which slice was hovered.
 
-**Distance from top/bottom/left/right** positions that point. Opposite controls
-describe the same coordinate, so they change together. Negative distances move
-it outside the canvas. **Screen edge** rotates the fan and its focus, while
+**Horizontal position** and **Vertical position** place that point. Values below 0%
+or above 100% move it outside the canvas. **Screen edge** rotates the fan and its focus, while
 **Spread** can limit it to a semicircle or a smaller arc if desired.
-To aim from a corner, use **Place focus** to set the origin, then **Aim fan**
-and click or drag toward the opposite corner or any other point in the miniature.
+To aim from a corner, use **Fan centre** to set the origin, then **Aim**
+and click or drag toward the opposite corner or any other point in the preview.
 The arrow shows the centre direction. **Fan opening** changes the spread
-independently; reduce it below 360° to see the fan's outer edges. **Fine controls →
-Aim angle** provides exact clockwise degrees from up. The aim is saved for both
+independently; reduce it below 360° to see the fan's outer edges. The **Aim angle**
+setting provides exact clockwise degrees from up. The aim is saved for both
 the main app and the layer picker; old profiles retain their screen-edge direction.
 Old taper, length, corner and angle settings are ignored automatically; saved
 focus, edge, borders and transition preferences are retained. Fan still has its
@@ -277,8 +292,8 @@ edge. Curved and overlapping desktop layouts can extend beyond their placement
 band, matching the editor diagram; those visible card portions remain clickable.
 Grids stay clipped to their viewport. Transparent gaps show the desktop.
 
-**Save** persists the style and current library. **Save & try layer** saves and
-opens the selector; Escape closes it and returns to settings. The selector has no
+Saving a style also keeps the current library folder. **Save & try** opens the
+selector; Escape closes it and returns to settings. The selector has no
 controls or decoration. Hover, arrows and wheel browse. In Slices, wallpapers glide through
 a continuous carousel and expand into the centre; shared moving edges preserve
 the configured spacing during rapid input, reversals and wrapping. Neighbouring
@@ -334,7 +349,8 @@ and automatic rotation keeps the previous wallpaper with an error in `status`.
 
 Each bucket also has a **Layer picker style** dropdown. Choose a layout or **Use
 default** to follow the Picker Styles page. Layout shortcuts inside the picker save
-to the bucket being displayed, including workspace-assigned buckets. Layout sizes
+to the bucket being displayed, including workspace-assigned buckets. **Use** on the
+Picker Styles page sets that bucket back to **Use default**. Layout sizes
 and appearance remain shared.
 
 The separate **Automation** page configures each bucket, including All wallpapers.
@@ -431,6 +447,7 @@ Open **App Settings**, press **F3**, or run `ballpaper --appearance`.
 From the fullscreen slice selector, F3 closes the layer and opens App Settings.
 F2 opens Picker Styles. Glass buttons are translucent,
 with rounded rims and crisp text. Switch **Button finish** to **Flat** if preferred.
+The chosen option in a group fills with the palette's secondary colour in either finish.
 
 **Background opacity** controls the panel tint over the desktop. Ballpaper does
 not draw an image behind its controls. Old app backdrop settings are ignored;

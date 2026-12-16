@@ -120,10 +120,10 @@
         libraryEdit=field;libraryDraft=libraryField(field);replaceInput=true;invalidate();
       };
       text(*root,x,y,label,12,muted,width);
-      if(lines==1)button(x,y+22,width,value,std::move(edit),editing);
+      if(lines==1)fieldButton(x,y+22,width,value,std::move(edit),editing);
       else {
-        button(x,y+22,width,"",std::move(edit),editing,66);
-        paragraph(x+12,y+29,value.empty()?(field=="notes"?"Add notes…":"Add tags…"):value,width-24,13,lines);
+        fieldButton(x,y+22,width,"",std::move(edit),editing,66);
+        paragraph(x+12,y+29,value.empty()?(field=="notes"?"Add notes…":"Add tags…"):value,width-24,13,lines,value.empty() && !editing?muted:fieldInk(editing));
       }
     };
     if(libraryItem){
@@ -171,8 +171,8 @@
             });
         }else{
           const bool favorite=m.value("favorite",false);
-          secondaryButton(left,320,half,favorite?"Remove favourite":"Add to favourites",
-                          [toggleAnnotation]{toggleAnnotation("favorite");},38,favorite);
+          button(left,320,half,favorite?"Remove favourite":"Add to favourites",
+                          [toggleAnnotation]{toggleAnnotation("favorite");},favorite);
         }
         input(left,378,area,"item_tags","Tags, separated by commas",display?3:1);
         input(left,display?478:454,area,"notes",display?"Notes · Shift+Enter for a new line":"Notes",display?3:1);
@@ -190,8 +190,8 @@
     choice(left,140,"type",{"all","image","video"},{"All media","Images","Videos"});
     choice(left+half+12,140,"orientation",{"all","landscape","portrait","square","ultrawide"},{"All shapes","Landscape","Portrait","Square","Ultrawide"});
     choice(left,188,"sort",{"manual","name","name-desc","newest","oldest","largest","smallest"},{"Bucket order","Name A–Z","Name Z–A","Newest","Oldest","Largest file","Smallest file"});
-    secondaryButton(left+half+12,188,half,libraryFilters.value("favorites",false)?"Favourites only ✓":"Favourites only",[this]{libraryFilters["favorites"]=!libraryFilters.value("favorites",false);saveLibraryFilters();},38,libraryFilters.value("favorites",false));
-    button(left,236,half,libraryFilters.value("show_hidden",false)?"Show hidden ✓":"Show hidden",[this]{libraryFilters["show_hidden"]=!libraryFilters.value("show_hidden",false);saveLibraryFilters();});
+    button(left+half+12,188,half,libraryFilters.value("favorites",false)?"Favourites only ✓":"Favourites only",[this]{libraryFilters["favorites"]=!libraryFilters.value("favorites",false);saveLibraryFilters();},libraryFilters.value("favorites",false));
+    button(left,236,half,libraryFilters.value("show_hidden",false)?"Show hidden ✓":"Show hidden",[this]{libraryFilters["show_hidden"]=!libraryFilters.value("show_hidden",false);saveLibraryFilters();},libraryFilters.value("show_hidden",false));
     button(left+half+12,236,half,libraryFilters.value("tags_any",false)?"Match any tag":"Match all tags",[this]{libraryFilters["tags_any"]=!libraryFilters.value("tags_any",false);saveLibraryFilters();});
     input(left,292,area,"tags","Tags, separated by commas");
     input(left,362,area,"folder","Within folder (including subfolders)");

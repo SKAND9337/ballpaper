@@ -167,6 +167,8 @@ ranges, invalid-range rejection, enable/disable retention and compact editing.
 `tests/automation_ui.py` verifies the Automation tabs, live pause state, guided rule
 editing, delete confirmation, and the unsaved changes dialog for rules and App Settings,
 including window close requests.
+`tests/picker_styles_ui.py` verifies switching and customising picker styles, dragging
+the preview, per-setting resets, the animation preview and the unsaved changes dialog.
 `tests/random_schedule.py` verifies persisted random waits across service restarts,
 actual timed swaps and disabling rotation. Bucket unit tests cover legacy fixed
 intervals, range validation and sampling once per cycle.

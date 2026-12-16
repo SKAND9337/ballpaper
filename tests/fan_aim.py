@@ -31,20 +31,20 @@ try:
     app=start([str(BIN/'ballpaper'),'--settings','--view','fan','--directory',str(LIBRARY)],env,'editor');time.sleep(1)
     pointer=sp.Popen([str(ROOT/'build/pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True)
     processes.append(pointer);assert pointer.stdout.readline().strip()=='ready'
-    # Miniature is 342x260, centred at x593, y408. Place its origin at top left.
-    click(423,279);origin=save()
+    # The preview is 322x245, with its corner at 228,170. Place the fan's centre there.
+    click(229,171);origin=save()
     assert origin['focus_x_percent']<1 and origin['focus_y_percent']<1
-    click(880,198);click(453,400)  # A roughly 60 degree opening.
-    before=save();click(500,198)  # Aim fan.
-    move(600,380);point('down');move(700,485);point('up')
+    click(470,512);click(257,300)  # A roughly 60 degree opening.
+    before=save();click(470,468)  # Aim.
+    move(350,250);point('down');move(490,365);point('up')
     aimed=save()
-    expected=math.degrees(math.atan2(700-423,-(485-279)))
+    expected=math.degrees(math.atan2(490-229,-(365-171)))
     assert abs(aimed['fan_rotation_degrees']-expected)<.5,aimed
     for key in ('focus_x_percent','focus_y_percent','fan_spread_degrees','height_percent'):
         assert aimed[key]==before[key],key
     assert 58<aimed['fan_spread_degrees']<62
     shot('fan-aim-editor')
-    click(850,718)  # Save & try layer.
+    click(769,719)  # Save & try.
     wait_for(lambda:pixel(810,605)==green,'The real layer did not point toward the chosen target')
     assert pixel(50,700)!=green,'Narrow fan still covered the opposite direction'
     shot('fan-aim-layer');keys('-k','Escape');time.sleep(.4)
@@ -52,7 +52,7 @@ try:
     app=start([str(BIN/'ballpaper'),'--settings','--view','fan','--directory',str(LIBRARY)],env,'reopened');time.sleep(.8)
     assert save()==aimed,'Aim did not survive restart'
     sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
-    time.sleep(.3);click(390,198);shot('fan-aim-compact')
+    time.sleep(.3);click(453,375);shot('fan-aim-compact')
     print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS))),flush=True)
 finally:
     for process in reversed(processes):stop(process)

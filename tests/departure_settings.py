@@ -16,8 +16,8 @@ for key in ('WAYLAND_DISPLAY', 'DISPLAY', 'SWAYSOCK', 'NIRI_SOCKET', 'UMBRIEL_SO
 if 'BALLPAPER_TEST_BIN' in os.environ:
     env.pop('BALLPAPER_LIBRARY_ASSETS_DIR', None)
 views = ['slices', 'depth', 'wall', 'hex', 'sandy', 'hand', 'collection', 'fan']
-effects = ['spin', 'scatter', 'peel', 'lift', 'drop', 'unfold', 'fold', 'slide']
-choices = ['default', 'unfold', 'lift', 'drop', 'spin', 'scatter', 'fold', 'slide', 'peel']
+effects = ['spin', 'scatter', 'peel', 'lift', 'drop', 'unfold', 'fold', 'slide-apart']
+choices = ['default', 'crossfade', 'unfold', 'lift', 'drop', 'spin', 'scatter', 'fold', 'slide-apart', 'peel']
 config = ARTIFACTS/'config/ballpaper/layer.toml'
 settings = config.with_name('transitions.toml')
 red, blue = (230, 40, 50), (35, 95, 210)
@@ -65,11 +65,11 @@ try:
     time.sleep(.7)
     keys('-k', '1'); previous = save()
     for i, view in enumerate(views):
-        # Card layouts append four independent-preview controls after departure.
-        keys('-k', str(i+1), *steps('Up', 7 if view in ('depth', 'sandy', 'hand', 'collection') else 3), *steps('Right', choices.index(effects[i])))
+        # Departure, its duration, expansion, its duration and the hold are always last.
+        keys('-k', str(i+1), *steps('Up', 5), *steps('Right', choices.index(effects[i])))
         duration = 800+100*i
         original_duration = previous['layouts'][view]['departure_duration_ms']
-        keys('-k', 'Down', *steps('Left', (original_duration-duration)//100), '-k', 'Down',
+        keys('-k', 'Down', *steps('Left', (original_duration-duration)//100), *steps('Down', 3),
              *steps('Right' if i >= 3 else 'Left', abs(i-3)))
         state = save(); profile = state['layouts'][view]
         assert (profile['departure_effect'], profile['departure_duration_ms'], profile['fullscreen_hold_ms']) == (effects[i], duration, i*100)
@@ -113,7 +113,7 @@ try:
     for view in views:
         if view != 'hex': assert reset['layouts'][view] == previous['layouts'][view], 'Reset affected another picker'
     sp.run(['swaymsg', '[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position center'], env=env, check=True, stdout=sp.DEVNULL)
-    keys('-k', '8', *steps('Up', 3)); shot('compact-departure-effect')
+    keys('-k', '8', *steps('Up', 5)); shot('compact-departure-effect')
     keys('-k', 'Down', '-k', 'Down'); shot('compact-departure-timing')
     keys('-k', 'Escape', '-k', 'Escape', '-k', 'Escape'); wait_for(lambda: app.poll() is not None, 'Settings did not close')
     assert settings.read_bytes() == original_global and daemon.poll() is None

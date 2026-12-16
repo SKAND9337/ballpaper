@@ -63,7 +63,7 @@
     text(*root,x,y,label,12,muted,width);
     auto value=whEdit==field?whDraft:wallhavenField(field);
     if(field=="key")value=std::string(value.size(),'*');
-    button(x,y+22,width,value+(whEdit==field?"│":""),[this,field]{commitWallhavenField();whEdit=field;whDraft=wallhavenField(field);replaceInput=true;invalidate();},whEdit==field);
+    fieldButton(x,y+22,width,value+(whEdit==field?"│":""),[this,field]{commitWallhavenField();whEdit=field;whDraft=wallhavenField(field);replaceInput=true;invalidate();},whEdit==field);
   }
   void wallhavenFilter(float x,float y,float width,const std::string& field,const std::vector<std::string>& values,const std::vector<std::string>& labels) {
     const auto at=std::ranges::find(values,whFilters.value(field,""));
@@ -213,7 +213,7 @@
       wallhavenInput(left+half+8,466,half,"ratios","Aspect ratio · e.g. 16x9");
       wallhavenFilter(left,546,half,"colors",{"","000000","ffffff","999999","cc0000","ff9900","ffff00","77cc33","0066cc","993399","ea4c88"},{"Any colour","Black","White","Grey","Red","Orange","Yellow","Green","Blue","Purple","Pink"});
       wallhavenFilter(left+half+8,546,half,"order",{"desc","asc"},{"Descending","Ascending"});
-      button(left,604,half,busy?"Searching…":"Search",[this]{commitWallhavenField();whCollection=Json::object();searchRemote();},true);
+      primaryButton(left,604,half,busy?"Searching…":"Search",[this]{commitWallhavenField();whCollection=Json::object();searchRemote();});
       button(left+half+8,604,half,"Reset filters",[this]{whFilters=defaultWallhavenSearch();query.clear();whEdit.clear();invalidate();});
       wallhavenInput(left,668,area,"name","Saved search name");
       primaryButton(left,746,half,"Save search",[this]{saveWallhavenSearch();});
@@ -224,7 +224,7 @@
       const float collectionTop=whReplacingSource.empty()?414:466;
       beginScroll(182,h-68,collectionTop+26+whCollections.size()*100);
       wallhavenInput(left,190,area,"public","Username or collection URL");
-      button(left,266,half,busy?"Loading…":"Browse public",[this]{browseWallhavenCollections();},true);
+      primaryButton(left,266,half,busy?"Loading…":"Browse public",[this]{browseWallhavenCollections();});
       button(left+half+8,266,half,"My collections",[this]{browseWallhavenCollections(true);});
       if(!whReplacingSource.empty())primaryButton(left,382,area,"Save collection changes",[this]{chooseWallhavenBucket(currentWallhavenSource());});
       renderWallhavenLimit(left,area,322);
@@ -271,7 +271,7 @@
       text(*root,left,194,connected?"Connected as "+whSettings.value("username",""):"Connect your Wallhaven account",19,ink,area);
       wallhavenInput(left,240,area,"username","Wallhaven username");
       wallhavenInput(left,318,area,"key","API key · stored in your desktop keyring");
-      button(left,396,half,busy?"Connecting…":"Connect",[this]{connectWallhaven();},true);
+      primaryButton(left,396,half,busy?"Connecting…":"Connect",[this]{connectWallhaven();});
       button(left+half+8,396,half,"Get API key…",[this]{openWallhavenLink("https://wallhaven.cc/settings/account");});
       if(connected) {
         button(left,450,half,"Use account filters",[this]{whFilters=whSettings.value("account_filters",defaultWallhavenSearch());query=whFilters.value("q","");openWallhaven("search");});
