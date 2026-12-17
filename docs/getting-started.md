@@ -101,6 +101,9 @@ Border colours have a visual picker. Check **Use theme colour** to select a
 colour that follows the saved Ballpaper palette, or leave it unchecked for a
 fixed custom colour. Hex input remains optional.
 
+Wallhaven, Bing Daily and YouTube are off by default, with their Library tabs greyed
+out. Turn on the ones you want in **App Settings → Online sources**, then click **Save**.
+
 In **App Settings → Sidebar logo**, choose a logo or the plain letter B, then
 click **Save** to update the sidebar and your desktop launcher. The letter B
 restores Ballpaper's original launcher icon.
@@ -146,6 +149,8 @@ keyboard shortcuts, video playback and the command-line interface.
 
 ## Explore Wallhaven
 
+Turn on Wallhaven in **App Settings → Online sources** first.
+
 **Wallhaven → Discover** offers Latest, Toplist, Random and Most favourited.
 **Match my display** sets a minimum resolution before opening Search. In
 **Search**, choose categories, ratings, colour, resolution, aspect ratio and
@@ -166,7 +171,7 @@ to authenticated searches.
 Choose **Link to bucket…** on a collection or saved search, or begin with
 **Buckets → Link Wallhaven…**. This uses the existing bucket chooser and New bucket
 editor. Select how many wallpapers to keep (120 by default); the daemon refreshes
-the source hourly. Bucket cards show cached counts, refresh status, **Refresh**,
+the source hourly while Wallhaven is on. Bucket cards show cached counts, refresh status, **Refresh**,
 **Edit filters…** and **Unlink**.
 
 To start from **Automation**, choose **Add Wallhaven Source**, set your

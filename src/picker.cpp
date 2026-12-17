@@ -21,6 +21,7 @@
 #include "theme_model.h"
 #include "noctalia_transfer.h"
 #include "online.h"
+#include "online_sources.h"
 #include "wallhaven_keyring.h"
 #include "wallhaven_sync.h"
 #include "wallhaven_storage.h"
@@ -96,6 +97,7 @@ public:
     effectMenu=effectSettings;
     try{effectLibrary=loadEffectLibrary();}catch(const std::exception& e){effectsStatus=e.what();}
     try { appearance = savedAppearance = loadAppearance(); } catch (const std::exception& e) { appearanceStatus = e.what(); }
+    try { onlineSources = savedOnlineSources = loadOnlineSources(); } catch (const std::exception& e) { appearanceStatus = e.what(); }
     try { transition = savedTransition = loadTransitionConfig(); } catch (const std::exception& e) { effectsStatus = e.what(); }
     try { whSettings=loadWallhavenSettings();whFilters=whSettings.value("filters",defaultWallhavenSearch()); } catch(const std::exception& e){status=e.what();}
     try { libraryTransition = loadTransitionConfig(TransitionUse::Library); } catch (const std::exception& e) { status = e.what(); }
@@ -315,6 +317,7 @@ private:
   PlacementTool placementTool=PlacementTool::Move;
   Hit placementBounds{}, placementCanvas{};
   Appearance appearance, savedAppearance;
+  OnlineSources onlineSources, savedOnlineSources;
   AppPaletteFollower appColours;
   Color ink=rgbHex(0xf3f0e8), muted=rgbHex(0x999fa6), accent=rgbHex(0xeac59b);
   bool connectingNoctalia=false;
@@ -497,6 +500,11 @@ private:
   void cancelLibrarySearch() {
     ++whGeneration;if(discoveryAlive)*discoveryAlive=false;discovering=false;
   }
+  // Indirect ways into an online source, such as shortcuts and bucket links, explain why it did not open.
+  bool requireSource(const std::string& provider) {
+    if(savedOnlineSources.enabled(provider))return true;
+    status=bucketStatus=provider+" is off. Turn it on in App Settings.";invalidate();return false;
+  }
   void runLibrarySearch(std::function<SearchResults(const std::atomic_bool*)> search) {
     cancelLibrarySearch();const auto generation=whGeneration;
     discoveryAlive=std::make_shared<std::atomic_bool>(true);const auto cancel=discoveryAlive;
@@ -522,6 +530,7 @@ private:
     automationPage.clear();automationEdit.clear();libraryTools=false;libraryEdit.clear();
     currentWallpapersPage=false;
     bucketsPage=layerSettings=colors=about=editingPath=editingSearch=false;
+    if(remote && !savedOnlineSources.enabled(onlineProvider)){localLibrary();return;}
     if(remote && whPage=="details"){
       if(whDetailsReturn==0)openWallhaven("results");else localLibrary();
       return;
@@ -556,6 +565,7 @@ private:
     if(provider=="Bing")searchDiscovery();else invalidate();
   }
   void searchRemote(int number = 1) {
+    if(!requireSource(onlineProvider))return;
     if(onlineProvider!="Wallhaven"){searchDiscovery();return;}
     if(busy)return;
     if(whPage!="results" && whPage!="details")whResultsFrom=whPage;
@@ -1223,7 +1233,7 @@ private:
     if(!remote && event.sym==XKB_KEY_b){openBuckets();return;}
     if (event.sym == XKB_KEY_i) { openImageAdjustments(); return; }
     if (event.sym == XKB_KEY_c) { theme(); return; }
-    if (event.sym == XKB_KEY_w) { openWallhaven("discover"); return; }
+    if (event.sym == XKB_KEY_w) { if(requireSource("Wallhaven"))openWallhaven("discover"); return; }
     if(selectionMode)return;
     if(event.sym==XKB_KEY_space){gallery.preview=!gallery.preview;invalidate();return;}
     if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_9){setGalleryView(static_cast<GalleryView>(event.sym-XKB_KEY_1));return;}
@@ -1710,7 +1720,7 @@ private:
   bool editingAppSettings() const { return layerSettings && appearanceTab; }
   bool unsavedChanges() const {
     if(editingPickerStyle())return pickerStyleChanged();
-    return editingAppSettings()?!(appearance==savedAppearance):automationPage=="rule" && ruleDraft!=savedRuleDraft;
+    return editingAppSettings()?!(appearance==savedAppearance && onlineSources==savedOnlineSources):automationPage=="rule" && ruleDraft!=savedRuleDraft;
   }
   // Runs action, which leaves the page, once unsaved settings or rule edits are dealt with.
   void leavePage(std::function<void()> action) {
@@ -1733,7 +1743,7 @@ private:
         if(editingBorder)closeBorderPicker();
         settingsStatus.clear();
       }
-      else{appearance=savedAppearance;refreshAppColours();appearanceStatus="Unsaved changes were discarded.";}
+      else{appearance=savedAppearance;onlineSources=savedOnlineSources;refreshAppColours();appearanceStatus="Unsaved changes were discarded.";}
       // A failed save keeps the page open with its error.
       if(!unsavedChanges())action();
     };
@@ -1766,7 +1776,9 @@ private:
     try {
       saveAppearance(appearance);
       savedAppearance = appearance;
-      appearanceStatus = "Appearance saved.";
+      saveOnlineSources(onlineSources);
+      savedOnlineSources = onlineSources;
+      appearanceStatus = "App settings saved.";
     } catch (const std::exception& e) {
       appearanceStatus = e.what();
       invalidate();
@@ -1781,7 +1793,7 @@ private:
       }
       setDesktopLauncherIcon(icon);
     } catch (const std::exception& e) {
-      appearanceStatus = "Appearance saved. Launcher icon update failed: " + std::string(e.what());
+      appearanceStatus = "App settings saved. Launcher icon update failed: " + std::string(e.what());
     }
     invalidate();
   }
@@ -2441,9 +2453,11 @@ private:
     button(right-120-sourceWidth,y+12,sourceWidth,sources?"Wallhaven · "+std::to_string(sources)+(!wide?"":sources==1?" source":" sources"):
         wide?"Add Wallhaven Source":"Wallhaven…",[this,id]{
       if(!settleTimer())return;
+      const bool linked=!bucketConfig["buckets"][id].value("wallhaven",Json::array()).empty();
+      if(!linked && !requireSource("Wallhaven"))return;
       whReplacingSource=Json::object();whCollection=Json::object();
       whReturnSchedule=true;whActivateSchedule=id=="all";whBucketTarget=id=="all"?"":id;
-      if(!bucketConfig["buckets"][id].value("wallhaven",Json::array()).empty()) {
+      if(linked) {
         selectedBucket=id;schedulePage=false;pageScroll=0;invalidate();
       } else openWallhaven("search");
     },false,34);
@@ -2590,7 +2604,7 @@ private:
         else addMarkedToBucket(selectedBucket);
       });
       iconButton(left,344,half,"folder-plus",choosingFiles?"Choosing…":"Add folders…",[this]{addBucketFolders();});
-      iconButton(left+half+8,344,half,"world","Link Wallhaven…",[this]{whBucketTarget=selectedBucket;whReplacingSource=Json::object();openWallhaven("search");});
+      iconButton(left+half+8,344,half,"world","Link Wallhaven…",[this]{if(!requireSource("Wallhaven"))return;whBucketTarget=selectedBucket;whReplacingSource=Json::object();openWallhaven("search");});
       text(*root,left,414,std::to_string(members.size())+" files · "+std::to_string(folders.size())+" folders · "+std::to_string(sources.size())+" sources",14,ink,area-246);
       iconButton(w-272,402,120,"pencil","Rename",[this]{beginBucketEdit("rename");});
       iconButton(w-144,402,114,"trash","Delete",[this]{bucketOperation({{"action","delete"},{"bucket",selectedBucket}});});
@@ -2619,11 +2633,12 @@ private:
         text(*root,left+12,y+10,"Wallhaven · "+source.value("label","Source"),14,ink,area-24);
         std::string message="Waiting for first sync";
         try {const auto state=wallhavenSourceStatus(source);const auto count=wallhavenSourceItems(source).size();
-          message=std::to_string(count)+" cached · "+(state.value("syncing",false)?"Syncing "+std::to_string(state.value("progress",0)):state.value("error","").empty()?"Refreshes hourly":state.value("error",""));
+          message=std::to_string(count)+" cached · "+(!savedOnlineSources.wallhaven?"Not refreshing while Wallhaven is off":state.value("syncing",false)?"Syncing "+std::to_string(state.value("progress",0)):state.value("error","").empty()?"Refreshes hourly":state.value("error",""));
         }catch(const std::exception& e){message=e.what();}
         text(*root,left+12,y+36,message,11,muted,area-24);
-        iconButton(left+12,y+66,(area-40)/3,"refresh","Refresh",[this,source]{refreshWallhavenSource(source);startAutomation();bucketStatus="Refresh requested. Cached wallpapers remain available.";invalidate();});
+        iconButton(left+12,y+66,(area-40)/3,"refresh","Refresh",[this,source]{if(!requireSource("Wallhaven"))return;refreshWallhavenSource(source);startAutomation();bucketStatus="Refresh requested. Cached wallpapers remain available.";invalidate();});
         button(left+20+(area-40)/3,y+66,(area-40)/3,"Edit filters…",[this,source]{
+          if(!requireSource("Wallhaven"))return;
           whReplacingSource=source;whBucketTarget=selectedBucket;whLimit=source.value("limit",240);
           if(source["kind"]=="search"){whFilters=source.at("filters");query=whFilters.value("q","");whSavedName=source.value("label","");whCollection=Json::object();openWallhaven("search");}
           else {whCollection=source;openWallhaven("collections");}
@@ -2640,7 +2655,8 @@ private:
     constexpr int logoPreview=48;
     constexpr float tileHeight=64;
     const float windowTop=92,windowHeight=184,coloursTop=windowTop+windowHeight+10,coloursHeight=noctalia?200:122;
-    const float logoTop=coloursTop+coloursHeight+10,logoHeight=46+tileHeight+14,packsTop=logoTop+logoHeight+10,packsHeight=116;
+    const float sourcesTop=coloursTop+coloursHeight+10,sourcesHeight=202;
+    const float logoTop=sourcesTop+sourcesHeight+10,logoHeight=46+tileHeight+14,packsTop=logoTop+logoHeight+10,packsHeight=116;
     text(*root,left,59,tintGlassFallback?"Desktop blur unavailable · tinted glass keeps controls readable":"Background blur available · strength follows compositor settings",12,muted,area);
     beginScroll(84,h-104,packsTop+packsHeight);
 
@@ -2682,6 +2698,21 @@ private:
       paragraph(x,coloursTop+146,noctaliaConnectionStatus.empty()?"Uses Noctalia's application colours and light/dark mode. Your wallpaper stays independent.":noctaliaConnectionStatus,inner-206,12,2);
     }
 
+    sectionCard(left,sourcesTop,area,sourcesHeight,"Online sources");
+    text(*root,x,sourcesTop+40,"Off until you turn them on. Local wallpapers are always available.",12,muted,inner);
+    const std::array<std::pair<const char*,bool OnlineSources::*>,3> online{{
+      {"Wallhaven",&OnlineSources::wallhaven},{"Bing Daily",&OnlineSources::bing},{"YouTube",&OnlineSources::youtube}}};
+    for(int i=0;i<3;++i) {
+      const float y=sourcesTop+68+i*42;
+      const auto member=online[i].second;
+      text(*root,x,y+8,online[i].first,14,ink,inner-128);
+      onOffPair(right,y,onlineSources.*member,[this,member](bool on){
+        onlineSources.*member=on;
+        appearanceStatus=onlineSources==savedOnlineSources?"Online sources are already applied.":"Save to apply the online sources.";
+        invalidate();
+      });
+    }
+
     sectionCard(left,logoTop,area,logoHeight,"Sidebar logo");
     const float tileWidth=std::min(112.F,(inner-(logoChoices-1)*8)/logoChoices);
     for(int index=0;index<logoChoices;++index) {
@@ -2715,8 +2746,8 @@ private:
     });
     endScroll();
     text(*root, left, h - 96, appearanceStatus, 12, muted, area);
-    button(left, h - 60, 100, "Defaults", [this] { automationEdit.clear(); appearance = {}; previewAppearance(); });
-    button(w - 284, h - 60, 106, "Revert edits", [this] { automationEdit.clear(); appearance = savedAppearance; refreshAppColours();appearanceStatus = "Saved appearance restored."; invalidate(); });
+    button(left, h - 60, 100, "Defaults", [this] { automationEdit.clear(); appearance = {}; onlineSources = {}; previewAppearance(); });
+    button(w - 284, h - 60, 106, "Revert edits", [this] { automationEdit.clear(); appearance = savedAppearance; onlineSources = savedOnlineSources; refreshAppColours();appearanceStatus = "Saved settings restored."; invalidate(); });
     primaryButton(w-168,h-60,138,"Save",[this]{saveAppAppearance();});
   }
   void readLayerSettings() {
@@ -3322,6 +3353,11 @@ private:
     if(libraryReveal)renderTransitionDialog(w,h);
     if(gallery.moving())window.requestFrameTick();
   }
+  void disabledTab(float x,float y,float width,const std::string& label,const std::string& hint) {
+    auto colour=muted;colour.a*=.4F;
+    centeredText(x,y,width,34,label,13,colour,FontWeight::Medium);
+    squareHints.emplace_back(Hit{x,y,width,34,{}},hint);
+  }
   void tab(float x,float y,float width,const std::string& label,bool active,std::function<void()> action) {
     const bool hovered=pointerInside && inside({x,y,width,34,{}},px,py);
     if(active || hovered)surface(*root,x,y,width,34,rgbHex(active?appColours.palette.hover:appColours.palette.container),8);
@@ -3422,13 +3458,14 @@ private:
     if(!sourcesOnly)text(*root,left,25,title,25,ink,showSources?titleWidth:area-185,TextEllipsize::End,FontWeight::SemiBold);
     if(showSources) {
       const int source=!remote?0:onlineProvider=="Wallhaven"?1:onlineProvider=="Bing"?2:3;
-      const std::array<std::string,4> sources{"Local","Wallhaven","Bing Daily","YouTube"};
+      const std::array<std::string,4> sources{"Local","Wallhaven","Bing Daily","YouTube"},providers{"","Wallhaven","Bing","YouTube"};
       const float start=sourcesOnly?left:sourceStart, space=std::min(348.F,w-216-start);
       const std::array<float,4> shares{.18F,.285F,.28F,.255F};
       float x=start;
       for(int i=0;i<4;++i){
         const float width=space*shares[i];
-        tab(x,20,width,sources[i],source==i,[this,i,source]{if(i!=source)chooseLibrarySource(i);});
+        if(i && !savedOnlineSources.enabled(providers[i]))disabledTab(x,20,width,sources[i],"Turn on in App Settings");
+        else tab(x,20,width,sources[i],source==i,[this,i,source]{if(i!=source)chooseLibrarySource(i);});
         x+=width;
       }
     }

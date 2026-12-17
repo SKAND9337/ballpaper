@@ -14,6 +14,7 @@ Prefer the app's settings pages to editing files while it is running.
 | `~/.config/ballpaper/effects.toml` | Imported effect definitions and hidden effects |
 | `~/.config/ballpaper/image-adjustments/*.toml` | Saved adjustments for each image |
 | `~/.config/ballpaper/appearance.toml` | App glass, blur, opacity and colour source |
+| `~/.config/ballpaper/online-sources.toml` | Which online Library sources are turned on; all are off by default |
 | `~/.config/ballpaper/noctalia-ui.template.json` | Input template registered with native Noctalia |
 | `~/.config/ballpaper/noctalia-ui.json` | Incoming resolved Noctalia application colours |
 | `~/.config/ballpaper/transitions.toml` | Scheduled image transitions and layer-picker fade timing |

@@ -162,6 +162,7 @@
     if(busy)return;
     whDetailsReturn=fromCurrent?2:remote?0:1;whDetailBucket=bucket;
     whDetailItem=item;whDetails=item.metadata;openWallhaven("details");
+    if(!requireSource("Wallhaven"))return; // The saved metadata still shows.
     const auto generation=whGeneration;
     work([this,item,generation]{
       auto details=WallhavenClient(wallhavenApiKey(&alive),&alive).details(item.metadata.at("id"));

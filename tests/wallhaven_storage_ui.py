@@ -36,6 +36,7 @@ write_data(prefs/'buckets.toml', dict(version=1, active_bucket='nature', directo
     'all':dict(name='All wallpapers', members=[], interval_seconds=0, order='shuffle'),
     'nature':dict(name='Nature', members=[], folders=[str(folder)], wallhaven=[source],
                   interval_seconds=1, rotation_enabled=True, order='name')}))
+write_data(prefs/'online-sources.toml',dict(wallhaven=True))
 
 def ctl(*args): return json.loads(sp.check_output([str(BIN/'ballpaperctl'), *map(str,args)], env=env))
 def current(): return (ctl('status')['outputs'][0].get('current') or {}).get('path')

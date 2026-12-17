@@ -23,6 +23,7 @@ try:
     write_data(LIBRARY/'green.png.source.json',dict(provider='Wallhaven',cache=False,
         download='https://w.wallhaven.cc/full/ab/wallhaven-abc123.png',
         page='https://wallhaven.cc/w/abc123',wallpaper=dict(id='abc123',provider='Wallhaven')))
+    prefs.mkdir(parents=True,exist_ok=True);write_data(prefs/'online-sources.toml',dict(wallhaven=True))
     conf=ARTIFACTS/'sway.conf';conf.write_text('output HEADLESS-1 mode 1280x900\nseat seat0 fallback true\nfocus_follows_mouse no\nfor_window [app_id="ballpaper"] border none\n')
     start(['sway','-c',str(conf)],env,'sway')
     env['WAYLAND_DISPLAY']=wait_for(lambda:next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()),None),'No compositor')

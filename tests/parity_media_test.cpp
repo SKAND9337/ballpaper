@@ -4,6 +4,7 @@
 #include "image_adjustments.h"
 #include "look_pack.h"
 #include "appearance.h"
+#include "online_sources.h"
 #include "layer_config.h"
 #include "settings.h"
 #include "theme.h"
@@ -49,6 +50,7 @@ int main() {
     LayerConfig layout;layout.directory=(root/"private-wallpapers").string();saveLayerConfig(layout);
     writeState(palettePath(),palette);
     writeSettings(settingsPath("hooks.toml"),{{"argv",{"private-command"}}});
+    saveOnlineSources({.bing=true});
     auto pack=makeLookPack();check(!pack["settings"].contains("hooks") && !pack["settings"]["layer"].contains("directory") && !pack["settings"]["palette"].contains("wallpaper"),"Look pack exported private paths or commands");
     writeSettings(root/"look.toml",pack);check(readSettings(root/"look.toml")==pack,"Look pack TOML roundtrip failed");
     auto badPack=pack;badPack["settings"]["appearance"]["background_opacity"]=200;
@@ -58,6 +60,7 @@ int main() {
     pack["settings"]["appearance"]["background_opacity"]=64;pack["settings"]["layer"]["directory"]="/unwanted";
     const auto backup=importLookPack(pack);
     check(loadAppearance().opacity==64 && readSettings(backup/"appearance.toml")["background_opacity"]==43,"Look import or backup failed");
+    check(!pack["settings"].contains("online-sources") && loadOnlineSources()==OnlineSources{.bing=true},"Look pack carried online source choices");
     check(loadLayerConfig().directory==layout.directory,"Look import replaced wallpaper directory");
     fs::remove_all(root);std::cout<<"Provider, palette, effect and playback checks passed\n";return 0;
   }catch(const std::exception& e){std::cerr<<e.what()<<'\n';fs::remove_all(root);return 1;}
