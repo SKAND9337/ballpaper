@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "appearance.h"
+#include "online_sources.h"
 #include "desktop_launcher.h"
 #include <cstdlib>
 #include <fstream>
@@ -94,6 +95,13 @@ int main() {
     }
     writeSettings(appearancePath(),{{"wallpaper_backdrop",true}});
     require(loadAppearance()==Appearance{},"Legacy backdrop settings changed defaults");
+    require(loadOnlineSources() == OnlineSources{}, "Online sources must be off until turned on");
+    for (const auto* provider : {"Wallhaven", "Bing", "YouTube"})
+      require(!loadOnlineSources().enabled(provider), "An online source was on by default");
+    saveOnlineSources({.wallhaven = true, .youtube = true});
+    const auto sources = loadOnlineSources();
+    require(sources.enabled("Wallhaven") && !sources.enabled("Bing") && sources.enabled("YouTube"),
+      "Online source choices did not persist separately");
     checkDesktopLauncher(path);
     std::cout << "Appearance persistence and opacity validation passed\n";
   } catch (const std::exception& e) { std::cerr << e.what() << '\n'; result = 1; }

@@ -290,6 +290,7 @@ def main():
     assert daemon.poll() is None, 'Closing picker stopped service'
     wait_for(lambda: screen('HEADLESS-1') == (35, 95, 210), 'Wallpaper did not remain after picker closed')
     if '--online' in sys.argv:
+        (ARTIFACTS / 'config/ballpaper/online-sources.toml').write_text('wallhaven = true\n')
         picker = start([str(BIN / 'ballpaper'), '--directory', str(LIBRARY)], env, 'picker-online')
         time.sleep(1)
         subprocess.run(['wtype', '-s', '300', 'w', '-k', 'Return', '-s', '200'], env=env, check=True)

@@ -1,3 +1,4 @@
+#include "online_sources.h"
 #include "online.h"
 #include "wallhaven_sync.h"
 #include "wallhaven_storage.h"
@@ -101,6 +102,20 @@ int main(int argc,char** argv) {
     writeState(statePath(),{{"version",1},{"outputs",{{"test",{{"path",cached.path},{"mode","cover"}}}}}});
     pruneWallhavenCache(config);
     require(fs::exists(cached.path),"Cleanup removed the displayed wallpaper");
+    // The service leaves linked sources alone, even with a refresh requested, until Wallhaven is on.
+    setenv("https_proxy","http://127.0.0.1:1",1);setenv("HTTPS_PROXY","http://127.0.0.1:1",1);
+    changeBuckets({{"action","link-wallhaven"},{"bucket",bucket},{"source",searches}});
+    refreshWallhavenSource(searches);
+    const auto before=wallhavenSourceStatus(searches);
+    {WallhavenSync sync;std::this_thread::sleep_for(std::chrono::milliseconds(700));}
+    require(wallhavenSourceStatus(searches)==before,"Wallhaven refreshed in the background while off");
+    saveOnlineSources({.wallhaven=true});
+    {
+      WallhavenSync sync;
+      for(int i=0;i<100 && wallhavenSourceStatus(searches).value("error","").empty();++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    require(!wallhavenSourceStatus(searches).value("error","").empty(),"Turning Wallhaven on did not resume the requested refresh");
     // A missing keyring fails closed; no credential file or plaintext fallback.
     if(argc==2 && std::string(argv[1])=="--keyring") {
       require(std::getenv("BALLPAPER_TEST_KEYRING")!=nullptr,"Use the isolated keyring test runner");

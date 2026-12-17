@@ -1,6 +1,7 @@
 #include "wallhaven_sync.h"
 #include "wallhaven_storage.h"
 #include "wallhaven_keyring.h"
+#include "online_sources.h"
 #include "buckets.h"
 #include "process.h"
 #include <set>
@@ -74,6 +75,8 @@ WallhavenSync::WallhavenSync():worker([this]{
       const auto config=loadBuckets();std::set<std::string> seen;
       for(const auto& [id,bucket]:config["buckets"].items())for(const auto& source:bucket.value("wallhaven",Json::array())) {
         if(!alive)return;
+        // Opt-in: while Wallhaven is off, nothing is contacted and requested refreshes wait.
+        if(!loadOnlineSources().wallhaven)break;
         const auto identity=wallhavenSourceId(source);if(!seen.insert(identity).second)continue;
         const auto path=manifest(source);const auto refresh=fs::path(path.string()+".refresh");
         auto state=wallhavenSourceStatus(source);
@@ -81,7 +84,10 @@ WallhavenSync::WallhavenSync():worker([this]{
         std::error_code ec;fs::remove(refresh,ec);
         try {
           WallhavenClient client(wallhavenApiKey(&alive),&alive);
-          syncWallhavenSource(source,config.value("directory",defaultLibrary().string()),client,&alive);
+          syncWallhavenSource(source,config.value("directory",defaultLibrary().string()),client,&alive,[this](const Item& item) {
+            if(!loadOnlineSources().wallhaven)throw std::runtime_error("Wallhaven was turned off");
+            return downloadWallhaven(item,&alive);
+          });
         }catch(const std::exception& e) {
           // Also report failures before sync starts (for example a locked keyring).
           state=wallhavenSourceStatus(source);state["error"]=e.what();state["next_sync"]=now()+300;state["syncing"]=false;

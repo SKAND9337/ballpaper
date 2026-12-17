@@ -37,7 +37,8 @@ nix run path:. -- --directory "$HOME/Pictures/Wallpapers"
 ### Main wallpaper picker
 
 `ballpaper` opens **Library**, with tabs for **Local**, **Wallhaven**, **Bing Daily**
-and **YouTube**. **Displays** opens **Current Displays**, with a preview and
+and **YouTube**. The three online sources are off until you turn them on in
+**App Settings → Online sources**. **Displays** opens **Current Displays**, with a preview and
 **Additional Settings** for each wallpaper. **Display Controls** has previews,
 wallpaper history and rotation locks, while **Video Wallpaper** holds audio and
 battery preferences. **Theme colours**, **Picker Styles**,

@@ -20,7 +20,11 @@ Those measures do not protect data from another process already running as you.
 
 ## Network access
 
-Local image browsing needs no online account. Wallhaven searches and collection
+Local image browsing needs no online account. Wallhaven, Bing Daily and YouTube are
+off until you turn them on in **App Settings → Online sources**. While Wallhaven is
+off, the wallpaper service does not refresh sources linked to buckets; they keep
+rotating their cached wallpapers. An explicit `ballpaperctl online` command still runs.
+Look packs never change these choices. Wallhaven searches and collection
 browsing perform HTTPS API and thumbnail requests; downloading a wallpaper fetches
 the original into your chosen library's `Wallhaven/` directory. A `.source.json`
 file records its source links. Remote artwork retains its original rights.
@@ -34,7 +38,7 @@ Disconnect removes the stored key. Connecting requires an available, unlocked
 Secret Service keyring; there is no plaintext fallback. The account's username,
 filters and saved searches use `~/.config/ballpaper/wallhaven.toml`.
 
-Linked collection/search sources refresh hourly in the wallpaper service, with
+While Wallhaven is on, linked collection/search sources refresh hourly in the wallpaper service, with
 a user-selected limit of 24–2400 cached wallpapers per source. API requests are
 throttled across the app and service, with a cooldown after rate-limit responses.
 Failed refreshes retain the last available wallpapers. Unlinking a source removes
