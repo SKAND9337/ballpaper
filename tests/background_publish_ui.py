@@ -28,6 +28,9 @@ env['PATH']=str(helpers)+':'+env['PATH']
 def keys(*args):sp.run(['wtype','-s','150',*args,'-s','150'],env=env,check=True)
 def ctl(*args):return json.loads(sp.check_output([str(BIN/'ballpaperctl'),*args],env=env))
 def shot(name):sp.run(['grim',str(ARTIFACTS/(name+'.png'))],env=env,check=True)
+portal=None
+helper=(BIN/'ballpaper-greeter-publish').resolve()
+trusted_helper=all(p.stat().st_uid==0 for p in (helper,*helper.parents))
 try:
     config=ARTIFACTS/'sway.conf'
     config.write_text('output HEADLESS-1 mode 1280x900\nseat seat0 fallback true\nfocus_follows_mouse no\ndefault_border none\n')
@@ -35,6 +38,9 @@ try:
     env['WAYLAND_DISPLAY']=wait_for(lambda:next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()),None),'No compositor')
     env['SWAYSOCK']=str(next(RUNTIME.glob('sway-ipc.*.sock')));start_keyboard(env)
     image=LIBRARY/'login image.png';png(image,120,80,lambda x,y:(40,110,170))
+    portal=sp.Popen([str(BIN/'file-chooser-test'),'--serve',str(image)],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True)
+    env['DBUS_SESSION_BUS_ADDRESS']=portal.stdout.readline().strip()
+    assert env['DBUS_SESSION_BUS_ADDRESS'].startswith('unix:')
     app=start([str(BIN/'ballpaper'),'--windowed','--directory',str(LIBRARY)],env,'picker');time.sleep(1)
     sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
     pointer=sp.Popen([str(ROOT/'build/pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True)
@@ -69,12 +75,27 @@ try:
     click(70,125)
     keys('-k','Menu','-k','End','-k','Return','-k','Home','-k','Down','-k','Return')
     state=Path(env['XDG_STATE_HOME'])/'ballpaper/backgrounds'
+    shot('confirm-login-image')
+    keys('-k','Return')
+    assert not (state/'greeter.png').exists(), 'Menu/Enter published a login image without explicit confirmation'
+    keys('-k','Escape')
+    assert not (state/'greeter.png').exists(), 'Cancelling changed the login image'
+    keys('-k','Menu','-k','End','-k','Return','-k','Home','-k','Down','-k','Return')
+    click(490,313)
     wait_for(lambda:(state/'greeter.png').exists(),'No prepared image')
-    time.sleep(.5);shot('one-time-permission-command')
-    click(450,298)
-    command=wait_for(lambda:clipboard() if clipboard().startswith('sudo -- ') else None,'No copied setup command')
-    args=shlex.split(command)
-    assert args[:2]==['sudo','--'] and Path(args[2]).name=='ballpaper-greeter-publish' and args[3:]==['--setup']
+    time.sleep(.5)
+    if trusted_helper:
+        shot('one-time-permission-command')
+        click(450,298)
+        command=wait_for(lambda:clipboard() if clipboard().startswith('sudo -- ') else None,'No copied setup command')
+        args=shlex.split(command)
+        assert args[:2]==['sudo','--'] and Path(args[2]).name=='ballpaper-greeter-publish' and args[3:]==['--setup']
+    else:
+        # Developer builds and user namespaces cannot supply a trusted system
+        # helper. Image preparation still works, but setup must reject that helper.
+        shot('uninstalled-helper-rejected')
+        result=sp.run([str(BIN/'ballpaperctl'),'backgrounds','set','greeter',str(image)],env=env,text=True,capture_output=True)
+        assert result.returncode and 'Install Ballpaper' in result.stderr, result.stderr
     assert not marker.exists(), 'UI launched authentication'
     click(70,160);click(552,99);click(580,153)
     assert ctl('backgrounds','status')['greeter']['consumer']=='regreet'
@@ -87,10 +108,30 @@ try:
     click(450,264);choose(1);click(450,428)
     wait_for(lambda:'services.displayManager' in clipboard(),'Explicit NixOS instructions missing')
     shot('setup-noctalia-greeter-nixos')
+    # Finish lock setup without the hidden context-menu step. The file chooser
+    # returns a real image through a private portal, never the desktop's portal.
+    sp.run(['swaymsg','[app_id="ballpaper"] resize set width 1000 px height 900 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
+    click(340,153)
+    click(450,212);choose(4) # Other locker: no external process to refresh.
+    click(450,652)
+    assert ctl('backgrounds','status')['lockscreen']['enabled']
+    assert not (state/'lockscreen.png').exists(), 'Enabling unexpectedly selected an image'
+    shot('setup-needs-image')
+    keys('-k','Page_Down')
+    click(450,694)
+    wait_for(lambda:(state/'lockscreen.png').exists(),'Setup chooser did not export the selected image')
+    original=(state/'lockscreen.png').read_bytes()
+    shot('setup-image-selected')
+    click(450,472)
+    assert not ctl('backgrounds','status')['lockscreen']['enabled'], 'Disable did not stop updates'
+    failed=sp.run([str(BIN/'ballpaperctl'),'backgrounds','set','lockscreen',str(image)],env=env,capture_output=True)
+    assert failed.returncode and (state/'lockscreen.png').read_bytes()==original, 'Disabled target accepted an update or lost its image'
+    shot('setup-updates-disabled')
     assert not marker.exists() and app.poll() is None
-    print(json.dumps({'result':'passed','checks':['explicit locker and greeter selection','Noctalia lock setup commands','configuration confirmation gate','one-time permission command','native and explicit NixOS guides','no automatic configuration or authentication'], 'artifacts':str(ARTIFACTS)}))
+    print(json.dumps({'result':'passed','checks':['explicit locker and greeter selection','Noctalia lock setup commands','configuration confirmation gate','one-time permission command' if trusted_helper else 'uninstalled helper rejected','native and explicit NixOS guides','login image confirmation and cancellation','setup image chooser','disable preserves image and rejects updates','no automatic configuration or authentication'], 'artifacts':str(ARTIFACTS)}))
 
 finally:
     for proc in reversed(processes):stop(proc)
+    if portal:portal.communicate('\n',timeout=5)
     for log in logs:log.close()
     print('Artifacts:',ARTIFACTS,flush=True)

@@ -1,6 +1,7 @@
 #include "background.h"
 #include "layer_config.h"
 #include "core/deferred_call.h"
+#include "render/core/texture_manager.h"
 #include "wlr-layer-shell-client-protocol.h"
 #include <algorithm>
 #include <stdexcept>
@@ -95,7 +96,10 @@ Background::Background(Runtime& runtime, wl_output* output)
   surface.setFrameTickCallback([this](float dt) { if (!presentation && !handoffCompletion) player.advance(dt); });
   if (!surface.initialize()) throw std::runtime_error("Compositor does not provide a usable background layer surface");
 }
-Background::~Background() { handoffTimer.stop();lifetime.reset(); presentation.reset(); player.changed = {}; surface.setSceneRoot(nullptr); }
+Background::~Background() {
+  handoffTimer.stop();lifetime.reset();presentation.reset();player.changed={};player.clear();surface.setSceneRoot(nullptr);
+  if(initialBackdrop.valid()) { runtime.gl.makeCurrentSurfaceless();runtime.renderer.textureManager().unload(initialBackdrop); }
+}
 void Background::paint() {
   if (presentation) {
     // Install the final desktop immediately. Only the foreground copy animates,
@@ -164,6 +168,18 @@ void Background::apply(const std::string& path, const std::string& fit, std::fun
   }
   // Restoring a saved assignment must not cover the user's windows at startup.
   if (mode==WallpaperPresentation::Immediate) settings.effect = "instant";
+  // A fresh service (or a video-to-image change) has no outgoing raster. Give
+  // explicit Library choices the same effect over the empty desktop colour.
+  // Restores and CLI applies retain their immediate presentation.
+  TextureHandle first;
+  if(mode==WallpaperPresentation::Foreground && !player.ready() && settings.effect!="instant") {
+    if(!initialBackdrop.valid()) {
+      runtime.gl.makeCurrentSurfaceless();
+      const std::uint8_t colour[]{0x10,0x12,0x18,0xff};
+      initialBackdrop=runtime.renderer.textureManager().loadFromRgba(colour,1,1);
+    }
+    first=initialBackdrop;
+  }
   player.load(path, fit, settings, 0, [this, mode, completion = std::move(completion)](bool success) {
     if (success) {
       if (mode==WallpaperPresentation::Foreground && player.animating()) presentTransition();
@@ -186,7 +202,7 @@ void Background::apply(const std::string& path, const std::string& fit, std::fun
       }
     }
     completion(success);
-  });
+  },first);
 }
 void Background::cancelPending() { handoffTimer.stop();handoffCompletion={};player.cancelPending(); }
 void Background::layout() {

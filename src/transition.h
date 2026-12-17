@@ -20,8 +20,9 @@ class TransitionPlayer {
 public:
   explicit TransitionPlayer(AsyncTextureCache& cache) : cache(cache) {}
   ~TransitionPlayer() { clear(); }
+  // Optional first-frame backdrop is borrowed; the caller owns its lifetime.
   void load(const std::string& path, const std::string& fit, const TransitionConfig& settings,
-            int decodeSize, std::function<void(bool)> completion);
+            int decodeSize, std::function<void(bool)> completion, TextureHandle initialPrevious = {});
   void cancelPending();
   void clear();
   void configure(const TransitionConfig& settings);

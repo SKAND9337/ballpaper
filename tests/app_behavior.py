@@ -70,8 +70,26 @@ try:
     env['WAYLAND_DISPLAY'] = wait_for(lambda: next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()), None), 'No compositor')
     env['SWAYSOCK'] = str(next(RUNTIME.glob('sway-ipc.*.sock')))
     start_keyboard(env)
-    start([str(BIN/'ballpaperd')], env, 'daemon')
+    daemon = start([str(BIN/'ballpaperd')], env, 'daemon')
     wait_for(lambda: (RUNTIME/'ballpaper.sock').exists(), 'No daemon')
+    # A fresh service has no old texture. Its first Library selection must still
+    # animate above the app, using the empty desktop colour as the starting point.
+    first = start([str(BIN/'ballpaper'), '--directory', str(LIBRARY), '--view', 'wall'], env, 'first-apply')
+    wait_for(lambda: len(windows()) == 1, 'First app did not open')
+    time.sleep(1)
+    first_window = windows()[0]
+    x, y = first_window['rect']['x']+40, first_window['rect']['y']+100
+    keys('-k', 'Return')
+    samples = []
+    begin = time.monotonic()
+    while time.monotonic()-begin < 1.4:
+        data = frame()
+        samples.append((pixel(data, x, y), pixel(data, 20, 20)))
+    assert any(a == b and 45 < a[1] < 205 for a, b in samples), ('First Library selection skipped transition', samples)
+    wait_for(lambda: settled(chosen), 'First Library apply failed')
+    time.sleep(1)
+    stop(first)
+    wait_for(lambda: not windows(), 'First app did not close')
     ctl('apply', baseline)
     wait_for(lambda: settled(baseline), 'Baseline failed')
     app = concurrent_launches('startup-')
@@ -141,6 +159,7 @@ try:
     print(json.dumps(dict(result='passed', artifacts=str(ARTIFACTS), checks=[
         'windowed startup and F11', 'concurrent startup and stale socket recovery',
         'repeat launch and settings forwarding', 'activation across workspaces',
+        'first Library selection animates without a previous wallpaper',
         'Library transition visible above app and reveals it again', 'Instant and CLI stay quiet',
         'independent layer picker'])), flush=True)
 finally:

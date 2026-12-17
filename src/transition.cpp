@@ -89,16 +89,16 @@ void TransitionPlayer::configure(const TransitionConfig& settings) {
   if (changed) changed();
 }
 void TransitionPlayer::load(const std::string& path, const std::string& fit, const TransitionConfig& settings,
-                            int decodeSize, std::function<void(bool)> completion) {
+                            int decodeSize, std::function<void(bool)> completion, TextureHandle initialPrevious) {
   cancelPending(); config = resolveTransitionConfig(settings);
   pending = ImageDecodeRequest{.path = path, .targetSize = decodeSize, .mipmap = true};
   pending->generation = cache.generation(path); cache.acquire(*pending);
-  subscription = cache.subscribeReady(*pending, [this, fit, completion = std::move(completion)](TextureHandle texture) {
+  subscription = cache.subscribeReady(*pending, [this, fit, initialPrevious, completion = std::move(completion)](TextureHandle texture) {
     if (!texture.valid()) {
       cache.release(*pending); pending.reset(); completion(false); return;
     }
     finish();
-    previousRequest = active; previous = current; previousMode = mode;
+    previousRequest = active; previous = current.valid() ? current : initialPrevious; previousMode = mode;
     active = pending; pending.reset(); current = texture; mode = fit;
     progress = previous.valid() && config.effect != "instant" ? 0 : 1;
     if (progress == 1) finish();

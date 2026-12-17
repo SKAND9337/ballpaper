@@ -16,8 +16,22 @@ edit or verify another application's configuration. An exported image alone does
 not connect a locker or greeter. Legacy enabled targets without a consumer
 selection must be configured through this flow before further updates.
 
-After setup, right-click a Library item → **Lock screen / login background…**
-to change either image. Routine changes need no terminal command.
+After enabling exports, finish setup with **Choose lock screen image…** or
+**Choose login image…** on the same page. Enabling exports alone does not create
+an image. The page shows when an image still needs to be selected.
+
+You can also right-click a Library item → **Lock screen / login background…**
+to change either image. Login image changes ask for confirmation because the
+image appears before login for all users. Routine changes need no terminal command.
+Desktop selections and rotations do not change either image.
+
+Each target has its own **Disable image updates** button. Disabling prevents
+future `set` requests, including Library selections and lock-screen portal
+updates. It retains the last exported image and external configuration. To stop
+displaying that image, select another background in the locker or greeter, or
+undo the configuration copied during setup. Locking and login remain enabled.
+The explicit CLI `export` command can still prepare a private image while updates
+are disabled; it does not publish or refresh a consumer.
 
 Still images retain their saved Ballpaper image adjustments. Videos and animated
 images use a static poster frame. These exports do not reproduce desktop transition

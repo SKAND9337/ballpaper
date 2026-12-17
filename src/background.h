@@ -47,6 +47,7 @@ private:
   RectNode root;
   TransitionNode* image = nullptr;
   TransitionPlayer player;
+  TextureHandle initialBackdrop;
   BackgroundSurface surface;
   std::unique_ptr<Presentation> presentation;
   // Deferred surface teardown must not outlive an output or a replaced background.
