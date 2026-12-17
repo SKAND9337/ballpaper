@@ -262,7 +262,7 @@ void renderThemeInspector(float x, float y, float width) {
     y -= 44;
   const auto value = themeHex(selectedThemeRole, colorMode);
   rect(*root, x, y + 90, 30, 30, themeColour(selectedThemeRole, colorMode), 5);
-  button(
+  fieldButton(
       x + 38, y + 90, width - 142, editingRole.empty() ? value : hexDraft + "│",
       [this] {
         editingRole = selectedThemeRole;
@@ -270,14 +270,14 @@ void renderThemeInspector(float x, float y, float width) {
         replaceHex = true;
         invalidate();
       },
-      false, 30);
+      !editingRole.empty(), 30);
   button(
       x + width - 96, y + 90, 96, themePickerOpen ? "Close picker" : "Pick colour",
       [this] {
         themePickerOpen = !themePickerOpen;
         invalidate();
       },
-      themePickerOpen, 30);
+      false, 30);
   const auto original = palette["theme"]["original"]
                             .value(selectedThemeRole, Json::object())
                             .value(colorMode, Json::object())
@@ -815,12 +815,12 @@ void renderThemeEditor(float left, float area, float /*w*/, float h) {
     });
     text(*root, left, 450, "Keep your theme", 20, ink, area);
     themeSourceSummary(left, 486, area);
-    button(left, 582, area - 100, themeName + (editingThemeName ? "│" : ""), [this] {
+    fieldButton(left, 582, area - 100, themeName + (editingThemeName ? "│" : ""), [this] {
       editingThemeName = true;
       replaceInput = true;
       editingRole.clear();
       invalidate();
-    });
+    }, editingThemeName);
     primaryButton(left + area - 92, 582, 92, "Save named", [this] {
       try {
         if (palette.empty())
@@ -866,7 +866,7 @@ void renderThemeEditor(float left, float area, float /*w*/, float h) {
       });
     }
     text(*root, left, 864, "Relocate missing folders (absolute paths)", 12, muted, area);
-    button(left, 892, area,
+    fieldButton(left, 892, area,
            relocationFrom.empty() ? "Old folder path…"
                                   : relocationFrom + (themePathField == "from" ? "│" : ""),
            [this] {
@@ -875,8 +875,8 @@ void renderThemeEditor(float left, float area, float /*w*/, float h) {
              editingThemeName = false;
              editingRole.clear();
              invalidate();
-           });
-    button(left, 938, area,
+           }, themePathField == "from");
+    fieldButton(left, 938, area,
            relocationTo.empty() ? "New folder path…" : relocationTo + (themePathField == "to" ? "│" : ""),
            [this] {
              themePathField = "to";
@@ -884,7 +884,7 @@ void renderThemeEditor(float left, float area, float /*w*/, float h) {
              editingThemeName = false;
              editingRole.clear();
              invalidate();
-           });
+           }, themePathField == "to");
     button(left, 984, area, "Relocate associations", [this] {
       const auto from = relocationFrom, to = relocationTo;
       if (from.empty() || to.empty()) {
@@ -912,6 +912,5 @@ void renderThemeEditor(float left, float area, float /*w*/, float h) {
         themeTargetsPage = true;
         editingRole.clear();
         invalidate();
-      },
-      true);
+      });
 }

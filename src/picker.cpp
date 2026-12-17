@@ -60,6 +60,7 @@
 #include <charconv>
 #include <ranges>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <csignal>
 #include <fcntl.h>
@@ -88,10 +89,10 @@ class Picker : public PollSource {
 public:
   explicit Picker(fs::path directory, bool settings = false, bool appearanceSettings = false, bool effectSettings = false, std::string initialView = {}) : directory(std::move(directory)), window(runtime.connection), instance([this](const Json& message){return activate(message);}, socketPath().string()+".app") {
     try { bucketConfig=loadBuckets();selectedBucket=bucketConfig.at("active_bucket"); } catch(const std::exception& e){bucketStatus=e.what();}
-    try { layerConfig = loadLayerConfig(); } catch (const std::exception& e) { settingsStatus = e.what(); }
+    readLayerSettings();
     layerSettings = settings || appearanceSettings || effectSettings; appearanceTab = appearanceSettings; effectsTab = effectSettings;
-    if(layerSettings && !initialView.empty()){layerConfig.view=initialView;selectorLibrary=false;}
-    savedLayerView=layerConfig.view;
+    if(layerSettings)refreshPickerBucket();
+    if(layerSettings && !initialView.empty()){layerConfig.view=initialView;selectorLibrary=false;placementTool=startingTool();}
     effectMenu=effectSettings;
     try{effectLibrary=loadEffectLibrary();}catch(const std::exception& e){effectsStatus=e.what();}
     try { appearance = savedAppearance = loadAppearance(); } catch (const std::exception& e) { appearanceStatus = e.what(); }
@@ -124,7 +125,7 @@ public:
         window.requestRedraw();
         if(gallery.moving())window.requestFrameTick();
       }
-      if(layerSettings && !effectsTab && selectionPreviewPage)advanceSelectionPreview(dt);
+      if(animationPreviewActive())advanceSelectionPreview(dt);
       if (effectsActive() && (previewPlaying || previewStepping)) {
         const bool resumed=std::exchange(skipPreviewDelta,false);
         preview.advance(resumed?0.F:dt);
@@ -219,7 +220,7 @@ private:
         resetNavigation();
         if(page=="effects")openEffects();else openLayerSettings();
         appearanceTab=page=="appearance";
-        if(!requestedView.empty()){layerConfig.view=requestedView;selectorLibrary=false;}
+        if(!requestedView.empty())chooseSelectorLayout(view-galleryIds.begin());
       } else if(!requestedView.empty()) {
         localLibrary();setGalleryView(static_cast<GalleryView>(view-galleryIds.begin()));
       }
@@ -252,7 +253,7 @@ private:
     bool actions=false, compact=false;
     std::set<int> disabled;
   };
-  static constexpr int dropdownMaxRows=8;
+  static constexpr int dropdownMaxRows=9;
   std::optional<Dropdown> dropdown;
   Hit dropdownBounds;
   std::size_t dropdownHits=0;
@@ -298,15 +299,19 @@ private:
   Gallery selectionPreview{runtime.textures};
   GalleryNode* selectionPreviewNode=nullptr;
   TransitionNode* selectionPreviewDesktop=nullptr;
-  bool selectionPreviewPage=false,selectionPreviewStarted=false;
+  bool animationPreviewReady=false,selectionPreviewStarted=false;
   float selectionPreviewElapsed=0;
   struct EffectCardHit { Hit bounds; std::string id; };
   std::vector<EffectCardHit> effectCards;
   std::vector<std::pair<std::string,TransitionNode*>> effectTileNodes;
   std::vector<std::pair<std::string,std::function<void(float)>>> motionTileFrames;
   TransitionPlayer sampleA{runtime.textures},sampleB{runtime.textures};
-  bool selectorLibrary=true, selectorAdvanced=false, draggingPlacement=false;
-  std::string savedLayerView;
+  bool selectorLibrary=true, draggingPlacement=false, placementScrolls=false;
+  int styleTab=0;
+  std::vector<Hit> styleCards;
+  // Why layer.toml could not be read. Nothing is saved over it until it can be.
+  std::string layerConfigError;
+  std::string pickerBucket="all";
   PlacementTool placementTool=PlacementTool::Move;
   Hit placementBounds{}, placementCanvas{};
   Appearance appearance, savedAppearance;
@@ -373,7 +378,7 @@ private:
   fs::path adjustmentSource;
   ImageAdjustments imageDraft, imageSaved;
   bool replaceHex = false;
-  LayerConfig layerConfig;
+  LayerConfig layerConfig, savedLayerConfig;
   bool layerSettings = false, editingBorder = false;
   Timer themeColourTimer;
   HsvColour borderHsv;
@@ -383,7 +388,7 @@ private:
   Hit colourPlane{}, hueStrip{};
   int settingsRow = 0;
   ScrollInput gridWheel, browseWheel;
-  std::string settingsStatus = "Save your style, then try the selector. Escape returns here.";
+  std::string settingsStatus;
   bool paused = false, mutedAudio = true;
   int volume = 50;
   float px = 0, py = 0;
@@ -768,7 +773,7 @@ private:
       auto saved = loadLayerConfig();
       saved.directory = path.string();
       saveLayerConfig(saved);
-      layerConfig.directory = saved.directory;
+      layerConfig.directory = savedLayerConfig.directory = saved.directory;
       bucketConfig=changeBuckets({{"action","directory"},{"directory",path.string()}});
     } catch (const std::exception& e) {
       status = "Could not save default folder: " + std::string(e.what()); invalidate(); return;
@@ -833,8 +838,11 @@ private:
     if (event.type == PointerEvent::Type::Enter || event.type == PointerEvent::Type::Motion) {
       const bool wasInNavigation = px < 188 || py < 54;
       const auto previousHint=squareHintAt();
+      const auto styleCardAt=[this]{return std::ranges::find_if(styleCards,[this](const auto& card){return inside(card,px,py);});};
+      const auto previousCard=styleCardAt();
+      if(event.type==PointerEvent::Type::Enter && styleLibraryOpen())refreshPickerBucket();
       px = event.sx; py = event.sy; updateControls();
-      if (px < 188 || py < 54 || wasInNavigation || dropdown || previousHint!=squareHintAt()) invalidate();
+      if (px < 188 || py < 54 || wasInNavigation || dropdown || previousHint!=squareHintAt() || previousCard!=styleCardAt()) invalidate();
       if(gallery.draggingGlobe()) {
         selected=gallery.dragGlobe(px-contentLeft,py-galleryTop);invalidate();return;
       }
@@ -1073,10 +1081,6 @@ private:
       return;
     }
     if (layerSettings) {
-      if(selectionPreviewPage && !effectsTab) {
-        if(event.sym==XKB_KEY_space || event.sym==XKB_KEY_Return)restartSelectionPreview();
-        return;
-      }
       if (effectsTab) {
         if(effectAssignment && effectMenu && event.sym==XKB_KEY_Return) {
           for(const auto& e:effectLibrary.effects)if(e.enabled && e.supports(*effectAssignment) && (effectQuery.empty() || lower(e.name+" "+e.description+" "+effectTags(e)).find(lower(effectQuery))!=std::string::npos)){chooseEffectId(e.id);break;}
@@ -1115,7 +1119,7 @@ private:
         if (event.sym == XKB_KEY_Return) {
           commitBorderColour();
         } else if((event.modifiers & KeyMod::Ctrl) && (event.sym==XKB_KEY_s || event.sym==XKB_KEY_S)) {
-          if(commitBorderColour())saveLayerSettings(false);
+          if(commitBorderColour())saveLayerSettings(false,true);
         } else if (event.sym == XKB_KEY_BackSpace) {
           borderRoleDraft.clear();
           if (replaceHex) hexDraft.clear(); else if (!hexDraft.empty()) hexDraft.pop_back();
@@ -1126,19 +1130,14 @@ private:
           if (hexDraft.size() < 9) hexDraft += static_cast<char>(event.utf32);
         }
         if(validHex(hexDraft))borderHsv=hsvFromHex(hexDraft);
-      } else if ((event.modifiers & KeyMod::Ctrl) && (event.sym == XKB_KEY_s || event.sym == XKB_KEY_S)) saveLayerSettings(false);
-      else if (event.sym == XKB_KEY_Return) saveLayerSettings(true);
+      } else if ((event.modifiers & KeyMod::Ctrl) && (event.sym == XKB_KEY_s || event.sym == XKB_KEY_S)) saveLayerSettings(false,true);
+      else if (event.sym == XKB_KEY_Return) saveLayerSettings(true,false);
       else if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_9) chooseSelectorLayout(event.sym-XKB_KEY_1);
       else if(event.sym==XKB_KEY_g) cycleSelectorLayout(1);
-      else if (event.sym == XKB_KEY_Up) settingsRow = (settingsRow + selectorRows().size()-1) % selectorRows().size();
-      else if (event.sym == XKB_KEY_Down || event.sym == XKB_KEY_Tab) settingsRow = (settingsRow + 1) % selectorRows().size();
+      else if(event.sym==XKB_KEY_space && animationPreviewActive())restartSelectionPreview();
+      else if (event.sym == XKB_KEY_Up) selectStyleRow(settingsRow-1);
+      else if (event.sym == XKB_KEY_Down || event.sym == XKB_KEY_Tab) selectStyleRow(settingsRow+1);
       else if (event.sym == XKB_KEY_Left || event.sym == XKB_KEY_Right) adjustLayerSetting(settingsRow, event.sym == XKB_KEY_Right ? 1 : -1);
-      if (!editingBorder && (event.sym == XKB_KEY_Up || event.sym == XKB_KEY_Down || event.sym == XKB_KEY_Tab)) {
-        if(!selectorAdvanced){selectorAdvanced=true;scrollPage="selector-fine";}
-        const float y = selectorRowY(settingsRow);
-        if (y < scrollTop + pageScroll) pageScroll = y - scrollTop;
-        else if (y + 38 > scrollBottom + pageScroll) pageScroll = y + 38 - scrollBottom;
-      }
       invalidate(); return;
     }
     if (colors && imageAdjustmentsPage) {
@@ -1251,7 +1250,7 @@ private:
     if(libraryTools)return libraryItem?"wallpaper-details":"library-filters";
     if(bucketsPage)return workspacePage?"workspaces":schedulePage?"schedule":"buckets";
     if(layerSettings && editingBorder)return "border-colour";
-    if (layerSettings) return appearanceTab ? "appearance" : effectsTab ? (importingEffect ? "import" : effectMenu ? (addingEffects?"add-effects":"effect-list") : "effects") : selectorLibrary?"picker-library":selectorAdvanced?"selector-fine":"selector";
+    if (layerSettings) return appearanceTab ? "appearance" : effectsTab ? (importingEffect ? "import" : effectMenu ? (addingEffects?"add-effects":"effect-list") : "effects") : selectorLibrary?"picker-library":"picker-style-"+std::to_string(styleTab);
     if (remote && !galleryActive() && !bucketsPage && !layerSettings && !colors && !about)return "wallhaven-"+whPage;
     if (colors && imageAdjustmentsPage) return "image-adjustments";
     if (colors) return themeTargetsPage ? "theme-targets" : "palette-"+themeView;
@@ -1293,10 +1292,8 @@ private:
       else if(editingEffectSearch)editingEffectSearch=false;
       else if(importingEffect || addingEffects){importingEffect=addingEffects=false;effectMenu=true;}
       else if(effectAssignment){effectAssignment.reset();effectRoleFilter=0;effectsTab=effectMenu=false;}
-      else if(selectionPreviewPage){selectionPreviewPage=false;selectionPreview.cancelDeparture();}
       else if(effectsTab && !effectMenu){effectMenu=true;}
-      else if(!effectsTab && !appearanceTab && selectorAdvanced)selectorAdvanced=false;
-      else if(!effectsTab && !appearanceTab && !selectorLibrary)selectorLibrary=true;
+      else if(!effectsTab && !appearanceTab && !selectorLibrary)leavePage([this]{selectorLibrary=true;settingsStatus.clear();invalidate();});
       else leavePage([this]{showLibrary();});
     }
     else if(colors){
@@ -1396,30 +1393,38 @@ private:
     caption->setMaxWidth(labelWidth);caption->setMaxLines(1);caption->setColor(color);
     contentParent().addChild(std::move(caption));
   }
-  enum class ButtonTone { Normal, Secondary, ActiveSecondary, Primary, Danger };
+  // Selected fills a chosen option with colour; everything else stays glass. Field is a value to
+  // type into, which only brightens while it is being edited.
+  enum class ButtonTone { Normal, Secondary, Selected, Field, Primary, Danger };
+  // Glass lets a little of the panel through a filled button.
+  Color fillInk(const Color& fill) const {
+    return readableTextColorForBackground(appearance.glassButtons?lerpColor(fill,rgbHex(appColours.palette.container),.16F):fill);
+  }
+  Color selectedInk() const { return fillInk(rgbHex(appColours.palette.secondary)); }
+  Color fieldInk(bool editing) const { return editing && !appearance.glassButtons?readableTextColorForBackground(accent):ink; }
   void button(float x, float y, float w, const std::string& label, std::function<void()> action,
-              bool strong = false, float height = 38, ButtonTone tone = ButtonTone::Normal) {
+              bool selected = false, float height = 38, ButtonTone tone = ButtonTone::Normal) {
+    if(selected && (tone==ButtonTone::Normal || tone==ButtonTone::Secondary))tone=ButtonTone::Selected;
     auto node = std::make_unique<GlassNode>();
     if(appearance.colourSource!="builtin") {
       node->base=rgbHex(appColours.palette.container);node->sheen=rgbHex(appColours.palette.onSurface);
       node->accent=accent;node->error=rgbHex(appColours.palette.error);
     }
-    const bool secondary=tone==ButtonTone::Secondary || tone==ButtonTone::ActiveSecondary;
+    const bool secondary=tone==ButtonTone::Secondary || tone==ButtonTone::Selected;
     if(secondary)node->accent=rgbHex(appColours.palette.secondary);
     else if(tone==ButtonTone::Primary)node->accent=rgbHex(appColours.palette.tertiary);
     else if(tone==ButtonTone::Danger)node->accent=rgbHex(appColours.palette.error);
-    const bool prominent=tone==ButtonTone::Primary || tone==ButtonTone::ActiveSecondary || tone==ButtonTone::Danger;
+    const bool prominent=tone==ButtonTone::Primary || tone==ButtonTone::Selected || tone==ButtonTone::Danger;
     node->prominent=prominent;node->secondary=secondary;
     node->setPosition(x, y); node->setSize(w, height);
     auto* body = node.get(); contentParent().addChild(std::move(node));
     const auto bounds = visibleBounds(x, y, w, height);
     controlBounds.push_back(bounds);
     const bool hovered = pointerInside && px >= bounds.x && px < bounds.x + bounds.w && py >= bounds.y && py < bounds.y + bounds.h;
-    controls.push_back({body, strong, hovered, hovered && pointerDown, label == "×"});
+    controls.push_back({body, selected, hovered, hovered && pointerDown, label == "×"});
     styleGlass(controls.back(), appearance.glassButtons, appearance.frosting, tintGlassFallback);
     if(!label.empty()){
-      const auto labelColour=prominent?readableTextColorForBackground(body->accent):
-          strong&&!secondary&&!appearance.glassButtons?rgbHex(appColours.palette.onPrimary):ink;
+      const auto labelColour=prominent?fillInk(body->accent):fieldInk(tone==ButtonTone::Field && selected);
       centeredText(x,y,w,height,label,height<34?12:13,labelColour,prominent?FontWeight::SemiBold:FontWeight::Medium);
     }
     hit(x, y, w, height, std::move(action));
@@ -1428,8 +1433,11 @@ private:
     button(x,y,width,label,std::move(action),false,height,ButtonTone::Primary);
   }
   void secondaryButton(float x,float y,float width,const std::string& label,std::function<void()> action,
-                       float height=38,bool active=false) {
-    button(x,y,width,label,std::move(action),active,height,ButtonTone::Secondary);
+                       float height=38) {
+    button(x,y,width,label,std::move(action),false,height,ButtonTone::Secondary);
+  }
+  void fieldButton(float x,float y,float width,const std::string& value,std::function<void()> action,bool editing,float height=38) {
+    button(x,y,width,value,std::move(action),editing,height,ButtonTone::Field);
   }
   void onOffPair(float right,float y,bool on,const std::function<void(bool)>& set) {
     button(right-112,y,52,"On",[set,on]{if(!on)set(true);},on,34);
@@ -1438,10 +1446,10 @@ private:
   // Text entry: left aligned, with the end of a long value visible while typing.
   void textField(float x,float y,float width,const std::string& value,const std::string& placeholder,bool editing,
                  std::function<void()> action,float height=38) {
-    button(x,y,width,"",std::move(action),editing,height);
+    fieldButton(x,y,width,"",std::move(action),editing,height);
     const bool empty=value.empty() && !editing;
     text(*root,x+12,centeredBaseline(y,height,13,FontWeight::Normal)-13,empty?placeholder:editing?value+"│":value,13,
-         empty?muted:editing && !appearance.glassButtons?rgbHex(appColours.palette.onPrimary):ink,width-20,
+         empty?muted:fieldInk(editing),width-20,
          editing?TextEllipsize::Start:TextEllipsize::End);
   }
   void sectionCard(float x,float y,float width,float height,const std::string& title) {
@@ -1599,10 +1607,10 @@ private:
     contentParent().addChild(std::move(node));
   }
   void iconButton(float x,float y,float width,const std::string& symbol,const std::string& label,
-                  std::function<void()> action,bool strong=false,ButtonTone tone=ButtonTone::Normal,bool listRow=false) {
-    button(x,y,width,"",std::move(action),strong,38,tone);
-    const auto color=tone==ButtonTone::Primary?readableTextColorForBackground(rgbHex(appColours.palette.tertiary)):
-        strong&&!appearance.glassButtons?rgbHex(appColours.palette.onPrimary):ink;
+                  std::function<void()> action,bool selected=false,ButtonTone tone=ButtonTone::Normal,bool listRow=false) {
+    button(x,y,width,"",std::move(action),selected,38,tone);
+    const auto color=tone==ButtonTone::Primary?fillInk(rgbHex(appColours.palette.tertiary)):
+        selected?selectedInk():ink;
     constexpr float glyph=18,gap=8;
     const float room=width-24-glyph-gap;
     const float labelWidth=std::min(room,std::ceil(window.renderTarget().renderer().measureText(label,13,TextFont{.weight=FontWeight::Medium}).width));
@@ -1617,14 +1625,12 @@ private:
     return hint==squareHints.end()?nullptr:&*hint;
   }
   void squareIconButton(float x,float y,const std::string& name,const std::string& hint,std::function<void()> action,
-                        bool active=false,ButtonTone tone=ButtonTone::Normal) {
+                        bool active=false) {
     constexpr float size=40, glyph=20;
-    const bool secondary=tone==ButtonTone::Secondary;
-    if(active)tone=secondary?ButtonTone::ActiveSecondary:ButtonTone::Primary;
-    button(x,y,size,"",std::move(action),false,size,tone);
+    button(x,y,size,"",std::move(action),active,size);
     const auto bounds=visibleBounds(x,y,size,size);
     if(bounds.h>0)squareHints.emplace_back(bounds,hint);
-    const auto colour=active?readableTextColorForBackground(rgbHex(secondary?appColours.palette.secondary:appColours.palette.tertiary)):ink;
+    const auto colour=active?selectedInk():ink;
     icon(x+(size-glyph)/2,y+(size-glyph)/2,name,glyph,colour);
   }
   void choose(const std::string& title,bool folder,bool multiple,std::function<void(const std::vector<fs::path>&)> accept,FileKind kind=FileKind::Media) {
@@ -1703,6 +1709,7 @@ private:
   }
   bool editingAppSettings() const { return layerSettings && appearanceTab; }
   bool unsavedChanges() const {
+    if(editingPickerStyle())return pickerStyleChanged();
     return editingAppSettings()?!(appearance==savedAppearance):automationPage=="rule" && ruleDraft!=savedRuleDraft;
   }
   // Runs action, which leaves the page, once unsaved settings or rule edits are dealt with.
@@ -1714,9 +1721,18 @@ private:
     }
     if(!unsavedChanges()){action();return;}
     const auto finish=[this,action](bool save) {
-      const bool rule=automationPage=="rule";
-      if(save){if(rule)saveRule();else saveAppAppearance();}
+      const bool rule=automationPage=="rule",picker=editingPickerStyle();
+      if(save && picker) {
+        // Part of a failed save can already be stored, so ask the save itself. Other pages compare their drafts.
+        if(!saveLayerSettings(false,false)){if(effectsTab)effectsStatus=settingsStatus;return;}
+      }
+      else if(save){if(rule)saveRule();else saveAppAppearance();}
       else if(rule)ruleDraft=savedRuleDraft;
+      else if(picker){
+        revertPickerStyle();
+        if(editingBorder)closeBorderPicker();
+        settingsStatus.clear();
+      }
       else{appearance=savedAppearance;refreshAppColours();appearanceStatus="Unsaved changes were discarded.";}
       // A failed save keeps the page open with its error.
       if(!unsavedChanges())action();
@@ -1846,14 +1862,14 @@ private:
       if(*effectAssignment==Departure)style.departureEffect=id;
       else if(*effectAssignment==Expansion)style.expansionEffect=id;
       effectAssignment.reset();effectRoleFilter=0;effectsTab=false;effectMenu=false;pageScroll=0;
-      settingsStatus="Unsaved animation changes. Preview the combination, then Save.";invalidate();return;
+      settingsStatus.clear();animationPreviewReady=false;invalidate();return;
     }
     if(!effect->supports(Wallpaper) || (effectRoleFilter && effectRoleFilter!=Wallpaper)) {
       auto& style=layerConfig.layouts[selectorIndex()];
       if(effectRoleFilter==Departure)style.departureEffect=id;
       else if(effect->supports(Expansion))style.expansionEffect=id;
       else style.departureEffect=id;
-      effectsTab=false;selectorLibrary=false;selectionPreviewPage=true;restartSelectionPreview();invalidate();return;
+      effectsTab=effectMenu=false;selectorLibrary=false;animationPreviewReady=false;settingsStatus.clear();openStyleTab(StyleAnimation);return;
     }
     if(transition.effect!=id){transition.duration=effect->duration;transition.direction=std::string(defaultTransitionDirection(id));}
     transition.effect=id;transition.selection="fixed";transition.shader=effect->shader;effectMenu=importingEffect=editingEffectSearch=false;
@@ -1891,9 +1907,9 @@ private:
     invalidate();
   }
   static bool inside(const Hit& b,float x,float y){return x>=b.x && x<b.x+b.w && y>=b.y && y<b.y+b.h;}
-  void paragraph(float x,float y,const std::string& value,float width,float size=12,int lines=3){
+  void paragraph(float x,float y,const std::string& value,float width,float size=12,int lines=3,std::optional<Color> colour={}){
     auto node=std::make_unique<TextNode>();node->setPosition(x,y+size);node->setSize(width,(size+6)*lines);
-    node->setText(value);node->setFontSize(size);node->setColor(muted);node->setMaxWidth(width);node->setMaxLines(lines);
+    node->setText(value);node->setFontSize(size);node->setColor(colour.value_or(muted));node->setMaxWidth(width);node->setMaxLines(lines);
     contentParent().addChild(std::move(node));
   }
   std::pair<float,float> editorDisplay() const {
@@ -1908,54 +1924,10 @@ private:
     auto box=std::make_unique<RectNode>();box->setPosition(x,y);box->setSize(width,height);
     box->setStyle({.fill=rgbHex(appColours.palette.sidebar),.radius=6});box->setClipChildren(true);
     auto node=std::make_unique<LayoutDiagramNode>();node->setSize(width,height);node->config=layerConfig;node->index=index;
+    auto& colour=index==0?node->config.borderColor:node->config.layouts[index].borderColor;
+    colour=resolvedBorderColour(colour,index==0?layerConfig.borderThemeRole:layerConfig.layouts[index].borderThemeRole);
     const auto [dw,dh]=editorDisplay();node->displayWidth=dw;node->displayHeight=dh;node->guides=guides;node->tool=placementTool;
     box->addChild(std::move(node));contentParent().addChild(std::move(box));
-  }
-  void renderPickerLibrary(float left,float area,float /*w*/,float h){
-    const int columns=area>=760?3:2;const float cell=(area-(columns-1)*16)/columns;
-    beginScroll(126,h-88,126+((int(galleryIds.size())+columns-1)/columns)*210);
-    for(int i=0;i<int(galleryIds.size());++i){
-      const float x=left+(i%columns)*(cell+16),y=126+(i/columns)*210;
-      surface(*root,x,y,cell,194,rgbHex(appColours.palette.elevated),10);
-      diagram(x+10,y+10,cell-20,108,i);
-      text(*root,x+12,y+128,std::string(galleryNames[i]),16,ink,cell-24);
-      paragraph(x+12,y+153,std::string(layoutDescription(i)),cell-24,11,2);
-      if(savedLayerView==galleryIds[i])text(*root,x+cell-100,y+12,"Saved picker",10,accent,90);
-      hit(x,y,cell,194,[this,i]{chooseSelectorLayout(i);});
-    }
-    endScroll();text(*root,left,h-61,"Choose a card to edit · 1–9 opens a layout · Changes apply when saved",11,muted,area);
-  }
-  float placementHeight(float area) const {
-    const auto [dw,dh]=editorDisplay();return std::min(std::clamp(window.height()-390.F,130.F,260.F),area*dh/dw);
-  }
-  void renderPlacement(float left,float area){
-    const int index=selectorIndex();
-    std::vector<std::pair<PlacementTool,std::string>> modes{{PlacementTool::Move,index==7?"Place focus":"Position"},{PlacementTool::Height,"Band height"}};
-    if(index==7)modes.insert(modes.begin()+1,{PlacementTool::Aim,"Aim fan"});
-    if(index==1 || index==4 || index==5 || index==6)modes.push_back({PlacementTool::Cards,"Card size"});
-    if(index!=2 && index!=3 && index!=8)modes.push_back({PlacementTool::Angle,index==7?"Fan opening":"Angle"});
-    if(index==4)modes.push_back({PlacementTool::Ring,"Ring size"});
-    const float cell=(area-(modes.size()-1)*6)/modes.size();
-    for(std::size_t i=0;i<modes.size();++i){const auto [tool,label]=modes[i];
-      button(left+i*(cell+6),182,cell,label,[this,tool]{placementTool=tool;invalidate();},placementTool==tool,34);
-    }
-    paragraph(left,232,std::string(placementHelp(index,placementTool)),area,12,2);
-    const auto [dw,dh]=editorDisplay();const float height=placementHeight(area),width=height*dw/dh;
-    const float x=left+(area-width)/2,y=278;
-    diagram(x,y,width,height,index,true);
-    placementBounds=visibleBounds(x,y,width,height);
-    // Keep the original canvas dimensions for pointer mapping even when partly clipped.
-    placementCanvas={x,y,width,height,{}};
-    if(placementTool==PlacementTool::Angle || placementTool==PlacementTool::Aim){
-      const auto style=editorStyle(layerConfig,index);const float degrees=placementTool==PlacementTool::Aim?fanDirectionDegrees(style):index==7?style.fanSpread:style.angle;
-      text(*root,left,y+height+10,std::to_string(static_cast<int>(std::round(degrees)))+(placementTool==PlacementTool::Aim?"° · 0° up · 90° right · 180° down · 270° left":"° · drag left / right to adjust"),12,accent,area);
-    }else text(*root,left,y+height+10,"Screen preview · "+std::to_string(static_cast<int>(dw))+" × "+std::to_string(static_cast<int>(dh)),11,muted,area);
-  }
-  void updatePlacement(){
-    if(placementCanvas.w<=0 || placementCanvas.h<=0)return;
-    const float x=(px-placementCanvas.x)/placementCanvas.w,y=(py+pageScroll-placementCanvas.y)/placementCanvas.h;
-    const auto [dw,dh]=editorDisplay();placeLayout(layerConfig,selectorIndex(),placementTool,x,y,dw,dh);
-    settingsStatus="Placement updated. Save to use it with your hotkey.";invalidate();
   }
   fs::path pickerAsset(const fs::path& name) const {
     return ballpaperAsset(name);
@@ -1980,7 +1952,7 @@ private:
   void renderEffectLibrary(float left,float area,float w,float h){
     if(effectAssignment)secondaryButton(left,80,area,"← Back to picker · choosing "+roleName(*effectAssignment),[this]{effectAssignment.reset();effectRoleFilter=0;effectsTab=false;effectMenu=false;invalidate();});
     button(left,126,140,addingEffects?"← My effects":"Add effects",[this]{addingEffects=!addingEffects;effectQuery.clear();editingEffectSearch=false;invalidate();});
-    if(!effectAssignment)button(w-192,126,162,"Import effect…",[this]{importingEffect=true;editingEffectSearch=false;importError.clear();replaceInput=true;invalidate();},true);
+    if(!effectAssignment)button(w-192,126,162,"Import effect…",[this]{importingEffect=true;editingEffectSearch=false;importError.clear();replaceInput=true;invalidate();});
     surface(*root,left,174,area-190,28,rgbHex(appColours.palette.elevated),6);
     text(*root,left+10,182,effectQuery.empty()&&!editingEffectSearch?"Find effects…  ·  Ctrl+F":effectQuery+(editingEffectSearch?"│":""),12,muted,area-210);
     hit(left,174,area-190,28,[this]{editingEffectSearch=true;replaceInput=true;invalidate();});
@@ -2058,7 +2030,7 @@ private:
     const float contentHeight = std::max(h, 700.0F);
     beginScroll(116, h - 112, contentHeight - 106);
     text(*root, left, 123, "Preview only · Save makes this your default", 12, muted, area);
-    button(left, 150, area - 88, effectName(transition.effect), [this] { effectMenu = !effectMenu; invalidate(); }, true);
+    button(left, 150, area - 88, effectName(transition.effect), [this] { effectMenu = !effectMenu; invalidate(); });
     button(w - 110, 150, 36, "←", [this] { cycleEffect(-1); });
     button(w - 66, 150, 36, "→", [this] { cycleEffect(1); });
     const auto motion=transitionMotion(transition.effect);
@@ -2079,7 +2051,7 @@ private:
     node->setPosition(left, 288); node->setSize(area, previewHeight); preview.paint(*node); contentParent().addChild(std::move(node));
     text(*root, left, contentHeight - 178, previewCaption, 12, muted, area);
     button(left, contentHeight - 148, 90, "Previous", [this] { stepPreview(-1); });
-    button(left + 98, contentHeight - 148, 100, previewPlaying ? "Pause" : "Play", [this] { togglePreview(); }, previewPlaying);
+    button(left + 98, contentHeight - 148, 100, previewPlaying ? "Pause" : "Play", [this] { togglePreview(); });
     button(left + 206, contentHeight - 148, 90, "Next", [this] { stepPreview(1); });
     text(*root, left + 310, contentHeight - 137, "← → browse · Space pause", 10, muted, area - 310);
     endScroll();
@@ -2265,7 +2237,7 @@ private:
   void renderBucketEditor(float left,float area,float h) {
     text(*root,left,132,bucketEdit=="create"?"Create a bucket":"Rename bucket",20,ink,area);
     text(*root,left,170,"Give this collection a name.",13,muted,area);
-    button(left,210,area,bucketDraft+"│",[this]{replaceInput=true;});
+    fieldButton(left,210,area,bucketDraft+"│",[this]{replaceInput=true;},true);
     iconButton(left,266,120,"check","Save",[this]{commitBucketEdit();},false,ButtonTone::Primary);
     iconButton(left+128,266,120,"x","Cancel",[this]{bucketEdit.clear();invalidate();});
     text(*root,left,h-26,bucketStatus,12,muted,area);
@@ -2285,7 +2257,7 @@ private:
           if(!addMarkedToBucket(id))return;
         } else selectedBucket=id;
         bucketMenu=false;pageScroll=0;invalidate();
-      },id==selectedBucket && workspaceTarget.empty(),ButtonTone::Normal,true);
+      },false,ButtonTone::Normal,true);
     }
     endScroll();
     iconButton(left,h-60,130,"arrow-left","Back",[this]{goBack();},false,ButtonTone::Secondary);
@@ -2484,7 +2456,7 @@ private:
     float line=y+58;
     auto field=[&](float at,float width,TimerField which,int value,const std::string& unit) {
       const bool active=editing && timerField==which;
-      button(at,line,width,active?timerDraft+"│":std::to_string(value)+unit,[this,id,which]{beginTimerEdit(id,which);},active);
+      fieldButton(at,line,width,active?timerDraft+"│":std::to_string(value)+unit,[this,id,which]{beginTimerEdit(id,which);},active);
     };
     // What a field's time comes to, following the value as it is typed.
     auto converted=[&](TimerField which,int value) {
@@ -2569,7 +2541,7 @@ private:
     if(fixed)renderTransitionFields(x,swapTop+56,inner,TransitionUse::Schedule);
     else if(!custom)text(*root,x,swapTop+56,"A new effect each swap, from your enabled wallpaper effects. Each keeps its own timing.",12,muted,inner);
     else {
-      button(x,swapTop+54,194,scheduleEffectSetOpen?"Done choosing":"Choose effects…",[this]{scheduleEffectSetOpen=!scheduleEffectSetOpen;invalidate();},scheduleEffectSetOpen,36);
+      button(x,swapTop+54,194,scheduleEffectSetOpen?"Done choosing":"Choose effects…",[this]{scheduleEffectSetOpen=!scheduleEffectSetOpen;invalidate();},false,36);
       text(*root,x+206,swapTop+64,std::to_string(savedTransition.effects.size())+" selected · a new one each swap",12,muted,inner-206);
       if(scheduleEffectSetOpen)for(std::size_t i=0;i<choices.size();++i) {
         const auto& e=choices[i];const bool selected=std::ranges::find(savedTransition.effects,e.id)!=savedTransition.effects.end();
@@ -2685,7 +2657,7 @@ private:
         appearance.*member=v;previewAppearance();
       });
       const auto shown=std::to_string(static_cast<int>(std::round(value)));
-      button(right-68,y+3,68,editing?automationDraft+"│":shown+"%",[this,id,shown,editing]{
+      fieldButton(right-68,y+3,68,editing?automationDraft+"│":shown+"%",[this,id,shown,editing]{
         if(editing)return;
         commitAutomationField();
         if(automationEdit.empty()){automationEdit=id;automationDraft=shown;replaceInput=true;}
@@ -2722,7 +2694,7 @@ private:
         invalidate();
       },selected,tileHeight);
       sidebarLogo(choice,tileX+(tileWidth-logoPreview)/2,y+(tileHeight-logoPreview)/2,logoPreview);
-      if(selected)icon(tileX+tileWidth-21,y+6,"check",14,appearance.glassButtons?ink:rgbHex(appColours.palette.onPrimary));
+      if(selected)icon(tileX+tileWidth-21,y+6,"check",14,selectedInk());
     }
 
     sectionCard(left,packsTop,area,packsHeight,"Look packs");
@@ -2736,7 +2708,7 @@ private:
     button(x+(inner+8)/2,packsTop+66,(inner-8)/2,"Import look pack",[this]{
       choose("Import Ballpaper look pack",false,false,[this](const auto& paths){try{
         const auto backup=importLookPack(readSettings(paths.front()));
-        appearance=savedAppearance=loadAppearance();layerConfig=loadLayerConfig();savedLayerView=layerConfig.view;
+        appearance=savedAppearance=loadAppearance();readLayerSettings();
         transition=savedTransition=loadTransitionConfig();libraryTransition=loadTransitionConfig(TransitionUse::Library);
         refreshAppColours();appearanceStatus="Look imported. Previous settings: "+backup.string();
       }catch(const std::exception& e){appearanceStatus=e.what();}invalidate();},FileKind::LookPack);
@@ -2747,11 +2719,16 @@ private:
     button(w - 284, h - 60, 106, "Revert edits", [this] { automationEdit.clear(); appearance = savedAppearance; refreshAppColours();appearanceStatus = "Saved appearance restored."; invalidate(); });
     primaryButton(w-168,h-60,138,"Save",[this]{saveAppAppearance();});
   }
+  void readLayerSettings() {
+    try { layerConfig=savedLayerConfig=loadLayerConfig();layerConfigError.clear(); }
+    catch(const std::exception& e) { layerConfigError="Picker styles can't be saved until layer.toml is fixed: "+std::string(e.what()); }
+  }
   void openLayerSettings() {
-    closeDropdown();selectionPreviewPage=false;selectionPreview.cancelDeparture();effectAssignment.reset();effectRoleFilter=0;
+    if(!layerConfigError.empty())readLayerSettings();
+    closeDropdown();selectionPreview.cancelDeparture();effectAssignment.reset();effectRoleFilter=0;
     bucketsPage=false;
     libraryReveal = false;
-    appearanceTab = effectsTab = effectMenu = importingEffect = editingEffectSearch = false; selectorLibrary=true; selectorAdvanced=false;
+    appearanceTab = effectsTab = effectMenu = importingEffect = editingEffectSearch = false; selectorLibrary=true; settingsStatus.clear(); refreshPickerBucket();
     layerSettings = true; colors = about = editingPath = editingSearch = editingBorder = false;
     editingRole.clear(); invalidate();
   }
@@ -2760,7 +2737,7 @@ private:
   std::string& selectorBorderRole() {return selectorIndex()==0?layerConfig.borderThemeRole:layerConfig.layouts[selectorIndex()].borderThemeRole;}
   void openBorderPicker(){
     refreshBorderTheme();borderReturnScroll=pageScroll;editingBorder=true;
-    hexDraft=selectorBorderColor();borderRoleDraft=selectorBorderRole();borderHsv=hsvFromHex(hexDraft);replaceHex=true;invalidate();
+    hexDraft=selectorBorderColor();borderRoleDraft=selectorBorderRole();borderHsv=hsvFromHex(hexDraft);replaceHex=true;settingsStatus.clear();invalidate();
   }
   void closeBorderPicker(){
     editingBorder=false;draggingColour=0;pageScroll=borderReturnScroll;scrollPage=pageId();invalidate();
@@ -2810,19 +2787,23 @@ private:
       const float cx=left+borderHsv.saturation*(area-52),cy=278+(1-borderHsv.value)*170;
       rect(*root,cx-5,cy-5,10,10,rgbHex(0xffffff),5);rect(*root,cx-3,cy-3,6,6,rgbHex(appColours.palette.sidebar),3);
       rect(*root,w-65,278+borderHsv.hue*170-2,38,4,rgbHex(0xffffff),1);
-      button(left,462,area,"Hex (optional): "+hexDraft,[this]{replaceHex=true;invalidate();});
+      fieldButton(left,462,area,"Hex (optional): "+hexDraft,[this]{replaceHex=true;invalidate();},true);
     }
     const auto sample=resolvedBorderColour(validHex(hexDraft)?hexDraft:selectorBorderColor(),borderRoleDraft);
     rect(*root,left,514,area,44,rgbHex(std::stoul(sample.substr(1),nullptr,16)),8);
     surface(*root,left+3,517,area-6,38,rgbHex(appColours.palette.container),6);text(*root,left+14,527,"Border preview",13,ink,area-28);
     endScroll();
-    text(*root,left,h-96,validHex(hexDraft)?"Preview only · Use colour, then Save the layout":"Choose a colour or enter a complete #RRGGBB value.",11,muted,area);
+    text(*root,left,h-96,!settingsStatus.empty()?settingsStatus:validHex(hexDraft)?"Preview only · Use colour, then save the style":"Choose a colour or enter a complete #RRGGBB value.",11,muted,area);
     button(left,h-60,110,"Cancel",[this]{closeBorderPicker();});
     primaryButton(w-192,h-60,162,"Use colour",[this]{commitBorderColour();});
   }
   void chooseSelectorLayout(int index) {
-    layerConfig.view=galleryIds[index];settingsRow=0;pageScroll=0;editingBorder=false;selectorLibrary=false;selectorAdvanced=false;placementTool=PlacementTool::Move;
-    settingsStatus=index==7?"Widths and reach are automatic. Gap 0 joins the slices.":"Editing "+std::string(galleryNames[index])+" only. Save to keep changes.";invalidate();
+    auto open=[this,index] {
+      layerConfig.view=galleryIds[index];settingsRow=styleTab=0;pageScroll=0;editingBorder=selectorLibrary=animationPreviewReady=false;
+      placementTool=startingTool();
+      settingsStatus.clear();invalidate();
+    };
+    if(selectorLibrary || index==selectorIndex())open();else leavePage(std::move(open));
   }
   void cycleSelectorLayout(int direction) {chooseSelectorLayout((selectorIndex()+direction+static_cast<int>(galleryIds.size()))%galleryIds.size());}
   static std::string roleName(EffectRole role) {
@@ -2838,29 +2819,7 @@ private:
     effectsStatus="Choose an effect for this picker. Save on the picker page to keep it.";
     importingEffect=addingEffects=editingEffectSearch=false;effectQuery.clear();pageScroll=0;invalidate();
   }
-  struct SelectorRow {std::string label,value;bool color=false;std::function<void(int)> adjust;float number=0,low=0,high=0,step=1;std::function<void(float)> set;std::vector<std::string> options;int choice=0;std::function<void(int)> choose;std::optional<EffectRole> role;};
-  std::string selectorSection(const SelectorRow& row, int index) const {
-    if (index == 0) return "Layout & geometry";
-    if (row.label == "Border width") return "Borders";
-    if (row.label == "Departure effect") return "Selection animation · departure and expansion run together";
-    if (row.label == "Card preview") return "Selected card (orange)";
-    return {};
-  }
-  bool visualSetting(const std::string& label) const {
-    return label=="Card size" || label=="Card sizing" || label=="Band height" || label=="Band position" || label=="Card width" || label=="Card height" || label=="Aim angle"
-      || label=="Ring width" || label=="Ring height" || label=="Spread" || label.starts_with("Distance from")
-      || label=="Slice angle" || label=="Perspective angle" || label=="Curve angle" || label=="Card tilt";
-  }
-  float selectorRowY(int index) {
-    const auto rows=selectorRows();float y=selectorAdvanced?182:332+placementHeight(window.width()-246);
-    for(int i=0;i<=index && i<static_cast<int>(rows.size());++i){
-      if(!selectorAdvanced && visualSetting(rows[i].label))continue;
-      if(!selectorSection(rows[i],i).empty())y+=32;
-      if(i==index)return y;
-      y+=100;
-    }
-    return y;
-  }
+  struct SelectorRow {std::string label,value;bool color=false;std::function<void(int)> adjust;float number=0,low=0,high=0,step=1;std::function<void(float)> set;std::vector<std::string> options;int choice=0;std::function<void(int)> choose;std::optional<EffectRole> role;int tab=0;std::string section;};
   std::vector<SelectorRow> selectorRows() {
     std::vector<SelectorRow> rows;
     auto add=[&](std::string label,auto& value,float low,float high,float step,std::string unit) {
@@ -2873,18 +2832,27 @@ private:
       row.options=std::move(options);row.choice=selected;row.choose=set;rows.push_back(std::move(row));
     };
     const int index=selectorIndex();auto& s=layerConfig.layouts[index];
+    // Each section is a card on its tab, and starts at the next row added.
+    struct Section {std::size_t first;int tab;std::string title;};
+    std::vector<Section> sections;
+    auto section=[&](int tab,std::string title){sections.push_back({rows.size(),tab,std::move(title)});};
+    section(StyleLayout,"Placement on screen");
     if(index==0) {
-      add("Band height",layerConfig.height,10,100,5,"%");add("Band position",layerConfig.position,0,100,5,"% from top");
-      add("Gap between slices",layerConfig.gap,0,80,2," px");add("Slice angle",layerConfig.angle,-35,35,2," degrees");
+      add("Picker height",layerConfig.height,10,100,5,"%");add("Picker position",layerConfig.position,0,100,5,"%");
+      section(StyleLayout,"Slices");
+      add("Gap between slices",layerConfig.gap,0,80,2," px");add("Slice angle",layerConfig.angle,-35,35,2,"°");
+      section(StyleAppearance,"Corners & borders");
       add("Corner radius",layerConfig.radius,0,80,4," px");add("Border width",layerConfig.borderWidth,0,12,1," px");
     } else {
-      add("Band height",s.height,10,100,5,"%");add("Band position",s.position,0,100,5,"% from top");
+      add("Picker height",s.height,10,100,5,"%");add("Picker position",s.position,0,100,5,"%");
+      section(StyleLayout,index==7?"Fan":index==8?"Globe":index==2 || index==3?"Grid":"Cards");
       if(index==7) {
-        add("Spread",s.fanSpread,30,360,15," degrees");
+        add("Spread",s.fanSpread,30,360,15,"°");
         const float base=fanBaseDegrees(s);
         SelectorRow aim{"Aim angle",std::to_string(static_cast<int>(fanDirectionDegrees(s)))+"°",false,[p=&s](int d){p->fanRotation=std::fmod(p->fanRotation+d*5+360.F,360.F);}};
         aim.number=fanDirectionDegrees(s);aim.low=0;aim.high=360;aim.step=1;aim.set=[p=&s,base](float v){p->fanRotation=std::fmod(v-base+360.F,360.F);};rows.push_back(aim);
         add("Wallpaper count",s.fanCount,3,24,1,"");add("Gap",s.fanGap,0,80,1," px");
+        section(StyleLayout,"Fan centre");
         const std::vector<std::string> edges{"bottom","left","top","right"};
         choice("Screen edge",{"Bottom","Left","Top","Right"},std::ranges::find(edges,s.edge)-edges.begin(),[p=&s,edges](int at){
           int turns=(at-(std::ranges::find(edges,p->edge)-edges.begin())+4)%4;
@@ -2899,7 +2867,7 @@ private:
         add("Rows",s.rows,2,8,1,"");
         add("Cell gap",s.gap,0,160,2," px");
       } else {
-        choice("Card sizing",{"Locked proportions","Independent width & height"},s.independentCardSize?1:0,[p=&s](int at){p->independentCardSize=at==1;});
+        choice("Card sizing",{"Keep proportions","Separate width & height"},s.independentCardSize?1:0,[p=&s](int at){p->independentCardSize=at==1;});
         if(s.independentCardSize){add("Card width",s.cardWidth,10,90,1,"%");add("Card height",s.cardHeight,10,100,1,"%");}
         else {
           const float ratio=s.cardHeight/s.cardWidth;
@@ -2911,59 +2879,70 @@ private:
         }
         if(index!=4)add("Card spacing",s.gap,0,160,4," px");
         if(index==1) {
-          add("Perspective angle",s.angle,0,75,2," degrees");add("Depth falloff",s.falloff,0,800,20," px");
+          add("Perspective angle",s.angle,0,75,2,"°");add("Depth falloff",s.falloff,0,800,20," px");
         } else if(index==4) {
           add("Ring width",s.ringWidth,10,90,2,"%");add("Ring height",s.ringHeight,10,90,2,"%");
-          add("Card tilt",s.angle,0,45,2," degrees");
+          add("Card tilt",s.angle,0,45,2,"°");
         } else if(index==5) {
-          add("Curve angle",s.angle,0,160,5," degrees");
+          add("Curve angle",s.angle,0,160,5,"°");
           const std::vector<std::string> edges{"bottom","left","top","right"};
           choice("Screen edge",{"Bottom","Left","Top","Right"},std::ranges::find(edges,s.edge)-edges.begin(),[p=&s,edges](int at){p->edge=edges[at];});
-        } else add("Card tilt",s.angle,0,45,2," degrees");
+        } else add("Card tilt",s.angle,0,45,2,"°");
       }
+      if(hasPreviewCard(static_cast<GalleryView>(index))) {
+        section(StyleLayout,"Selected wallpaper");
+        choice("Selected size",{"Same as other cards","Custom size","Fixed shape"},!s.separatePreview?0:s.previewAspect=="free"?1:2,[p=&s](int at){
+          p->separatePreview=at!=0;if(at==1)p->previewAspect="free";else if(at==2 && p->previewAspect=="free")p->previewAspect="display";
+        });
+        if(s.separatePreview) {
+          if(s.previewAspect=="free") {
+            add("Selected width",s.previewWidth,10,90,1,"%");add("Selected height",s.previewHeight,10,100,1,"%");
+          } else {
+            const std::vector<std::string> aspects{"display","16:9","16:10","21:9","4:3","3:2","1:1","9:16"};
+            choice("Selected shape",{"Match display","16:9","16:10","21:9","4:3","3:2","1:1","9:16"},std::ranges::find(aspects,s.previewAspect)-aspects.begin(),[p=&s,aspects](int at){p->previewAspect=aspects[at];});
+            // Both limits scale together; the chosen aspect stays locked inside them.
+            const float ratio=s.previewHeight/s.previewWidth;
+            const float maxWidth=std::min(90.F,100.F/ratio),minSize=std::max(10.F,10.F/ratio)/maxWidth*100;
+            add("Selected scale",s.previewWidth,minSize,100,1,"%");
+            auto& size=rows.back();size.number=s.previewWidth/maxWidth*100;size.value=std::to_string(static_cast<int>(std::round(size.number)))+"%";
+            size.set=[p=&s,ratio,maxWidth](float size){p->previewWidth=std::clamp(maxWidth*size/100,10.F,90.F);p->previewHeight=std::clamp(p->previewWidth*ratio,10.F,100.F);};
+            size.adjust=[set=size.set,value=size.number,minSize](int d){set(std::clamp(value+d,minSize,100.F));};
+          }
+        }
+      }
+      section(StyleAppearance,index==3 || index==7 || index==8?"Borders":"Corners & borders");
       if(index!=3 && index!=7 && index!=8)add("Corner radius",s.radius,0,80,4," px");
       add("Border width",s.borderWidth,0,12,1," px");
     }
-    rows.push_back({"Border colour",selectorBorderRole().empty()?"Choose colour…":"Theme · "+selectorBorderRole(),true,[this](int){openBorderPicker();}});
+    rows.push_back({"Border colour",selectorBorderRole().empty()?selectorBorderColor():"Theme · "+selectorBorderRole(),true,[this](int){openBorderPicker();}});
     auto effectChoice=[&](const std::string& label,std::string& value,EffectRole role,const std::string& fallback,const std::string& fallbackLabel) {
       std::vector<std::string> ids{fallback},names{fallbackLabel};
       for(const auto& e:effectLibrary.effects)if(e.supports(role) && (e.enabled || e.id==value)){ids.push_back(e.id);names.push_back(e.name);}
       // The legacy Slide departure is now unambiguously named Slide apart.
-      if(role==Departure && value=="slide")value="slide-apart";
-      const auto found=std::ranges::find(ids,value);
+      const auto found=std::ranges::find(ids,role==Departure && value=="slide"?std::string("slide-apart"):value);
       choice(label,names,found==ids.end()?0:found-ids.begin(),[p=&value,ids](int at){*p=ids[at];});rows.back().role=role;
     };
+    auto duration=[&](const std::string& label,int& value,float low,float high) {
+      add(label,value,low,high,100,"");rows.back().value=secondsLabel(value);
+    };
+    section(StyleAnimation,"Other wallpapers leave");
     effectChoice("Departure effect",s.departureEffect,Departure,"default","Picker default");
-    add("Departure duration",s.departureDuration,500,10000,100," ms");
-    effectChoice("Expansion",s.expansionEffect,Expansion,"default","Picker default");
-    add("Expansion duration",s.expansionDuration,500,10000,100," ms");
-    add("Fullscreen hold",s.fullscreenHold,0,3000,100," ms");
-    if(hasPreviewCard(static_cast<GalleryView>(index))) {
-      choice("Card preview",{"Match cards","Free size","Fixed aspect ratio"},!s.separatePreview?0:s.previewAspect=="free"?1:2,[p=&s](int at){
-        p->separatePreview=at!=0;if(at==1)p->previewAspect="free";else if(at==2 && p->previewAspect=="free")p->previewAspect="display";
-      });
-      if(s.separatePreview) {
-        if(s.previewAspect=="free") {
-          add("Preview width",s.previewWidth,10,90,1,"%");add("Preview height",s.previewHeight,10,100,1,"%");
-        } else {
-          const std::vector<std::string> aspects{"display","16:9","16:10","21:9","4:3","3:2","1:1","9:16"};
-          choice("Aspect ratio",{"Match display","16:9","16:10","21:9","4:3","3:2","1:1","9:16"},std::ranges::find(aspects,s.previewAspect)-aspects.begin(),[p=&s,aspects](int at){p->previewAspect=aspects[at];});
-          // Both limits scale together; the chosen aspect stays locked inside them.
-          const float ratio=s.previewHeight/s.previewWidth;
-          const float maxWidth=std::min(90.F,100.F/ratio),minSize=std::max(10.F,10.F/ratio)/maxWidth*100;
-          add("Preview size",s.previewWidth,minSize,100,1,"%");
-          auto& size=rows.back();size.number=s.previewWidth/maxWidth*100;size.value=std::to_string(static_cast<int>(std::round(size.number)))+"%";
-          size.set=[p=&s,ratio,maxWidth](float size){p->previewWidth=std::clamp(maxWidth*size/100,10.F,90.F);p->previewHeight=std::clamp(p->previewWidth*ratio,10.F,100.F);};
-          size.adjust=[set=size.set,value=size.number,minSize](int d){set(std::clamp(value+d,minSize,100.F));};
-        }
-      }
+    duration("Departure duration",s.departureDuration,500,10000);
+    section(StyleAnimation,"Chosen wallpaper opens");
+    effectChoice("Expansion effect",s.expansionEffect,Expansion,"default","Picker default");
+    duration("Expansion duration",s.expansionDuration,500,10000);
+    section(StyleAnimation,"Before your windows return");
+    duration("Fullscreen hold",s.fullscreenHold,0,3000);
+    for(std::size_t i=0;i<sections.size();++i) {
+      rows[sections[i].first].section=sections[i].title;
+      const auto end=i+1<sections.size()?sections[i+1].first:rows.size();
+      for(auto row=sections[i].first;row<end;++row)rows[row].tab=sections[i].tab;
     }
     return rows;
   }
   void adjustLayerSetting(int row,int direction) {
-    auto rows=selectorRows();if(row<0 || row>=static_cast<int>(rows.size()))return;
-    settingsRow=row;rows[row].adjust(direction);
-    settingsStatus="Unsaved "+std::string(galleryNames[selectorIndex()])+" settings. Save or try the layer.";invalidate();
+    auto rows=selectorRows();if(row<0 || row>=static_cast<int>(rows.size()) || rows[row].tab!=styleTab)return;
+    rows[row].adjust(direction);replayStyleAnimation(row);styleEdited(row);
   }
   void resetSelector() {
     if(selectorIndex()==0) {
@@ -2972,107 +2951,33 @@ private:
       layerConfig.angle=defaults.angle;layerConfig.radius=defaults.radius;layerConfig.borderWidth=defaults.borderWidth;layerConfig.borderColor=defaults.borderColor;
       layerConfig.borderThemeRole=defaults.borderThemeRole;
     } else layerConfig.layouts[selectorIndex()]=defaultLayoutStyle(static_cast<GalleryView>(selectorIndex()));
-    editingBorder=false;settingsRow=0;pageScroll=0;settingsStatus="This layout's defaults restored. Save to keep them.";invalidate();
+    editingBorder=animationPreviewReady=false;settingsStatus="Defaults restored. Save to keep them.";invalidate();
   }
-  void saveLayerSettings(bool preview) {
-    if (busy) return;
+  // With use, a style that isn't in use yet replaces the one that is. Returns whether it was saved.
+  bool saveLayerSettings(bool preview,bool use) {
+    if (busy) {settingsStatus="Still working. Try saving again in a moment.";invalidate();return false;}
+    bool saved=false;
     try {
-      if (editingBorder && !commitBorderColour())return;
-      layerConfig.directory = directory.string(); saveLayerConfig(layerConfig); savedLayerView=layerConfig.view;
-      settingsStatus = "Saved. Buckets set to Use default will use this style.";
+      if (editingBorder && !commitBorderColour())return false;
+      refreshPickerBucket();
+      const auto view=layerConfig.view;const std::string name(galleryNames[selectorIndex()]);
+      const bool switching=use && currentPickerStyle()!=view;
+      applyPickerStyle(layerConfig,switching);layerConfig=savedLayerConfig;layerConfig.view=view;saved=true;
+      settingsStatus=name+(switching?" is now used in the fullscreen picker and Library.":" saved.");
       if (preview) {
         const auto executable = fs::read_symlink("/proc/self/exe").string();
         work([this, executable, view=layerConfig.view] {
           const auto result = runTool({executable, "--layer", "--view", view}, std::chrono::hours(24), &alive);
-          const auto message = result.code ? "Layer failed: " + result.error.substr(0, 180) : "Selector closed. Settings are saved.";
-          DeferredCall::callLater([this, message] { if (alive) { settingsStatus = message; invalidate(); } });
+          const auto message = result.code ? "The picker failed: " + result.error.substr(0, 180) : "Picker closed. Your settings are saved.";
+          DeferredCall::callLater([this, message] { if (alive) { settingsStatus = message; refreshPickerBucket(); invalidate(); } });
           return message;
         });
       }
     } catch (const std::exception& e) { settingsStatus = e.what(); }
-    invalidate();
+    invalidate();return saved;
   }
-  void restartSelectionPreview() {
-    selectionPreview.cancelDeparture();selectionPreviewStarted=false;selectionPreviewElapsed=0;
-    const int index=selectorIndex();selectionPreview.layer=true;
-    selectionPreview.setView(static_cast<GalleryView>(index));selectionPreview.style=editorStyle(layerConfig,index);
-    std::vector<Item> samples;for(int i=0;i<12;++i){auto path=pickerAsset(i==5?"previews/cool.png":"previews/warm.png").string();samples.push_back({path,"Sample",path});}
-    selectionPreview.setItems(std::move(samples));selectionPreview.select(5,false);
-    prepareEffectSamples();window.requestFrameTick();
-  }
-  void advanceSelectionPreview(float dt) {
-    const auto& style=layerConfig.layouts[selectorIndex()];
-    if(!selectionPreviewStarted) {
-      TransitionNode sample;sampleB.paint(sample);
-      if(!selectionPreview.ready() || !sample.current.valid()){window.requestFrameTick();return;}
-      selectionPreviewStarted=selectionPreview.beginDeparture(0,selectionPreviewHeight,sample.current);
-      selectionPreviewElapsed=0;
-    } else selectionPreviewElapsed+=std::min(dt,50.F);
-    const SelectionTiming timing{float(style.departureDuration),float(style.expansionDuration),float(style.fullscreenHold),float(savedTransition.revealDuration)};
-    const float finish=timing.revealProgress(selectionPreviewElapsed);
-    selectionPreview.setDepartureProgress(std::min(1.F,selectionPreviewElapsed/style.departureDuration),std::min(1.F,selectionPreviewElapsed/style.expansionDuration));
-    if(selectionPreviewNode)selectionPreviewNode->setOpacity(1-finish*finish*(3-2*finish));
-    if(selectionPreviewDesktop) {
-      selectionPreviewDesktop->progress=float(selectionPreviewElapsed>=std::max(style.departureDuration,style.expansionDuration));
-      selectionPreviewDesktop->markPaintDirty();
-    }
-    if(selectionPreviewElapsed<timing.revealStart()+timing.reveal+500)window.requestFrameTick();
-    window.requestRedraw();
-  }
-  float selectionPreviewHeight=300;
-  void renderSelectionPreview(float left,float area,float w,float h) {
-    secondaryButton(left,126,140,"← Picker settings",[this]{selectionPreviewPage=false;selectionPreview.cancelDeparture();invalidate();});
-    secondaryButton(w-170,126,140,"Replay selection",[this]{restartSelectionPreview();invalidate();});
-    const auto& style=layerConfig.layouts[selectorIndex()];
-    paragraph(left,180,"Departure: "+effectName(style.departureEffect)+" · Expansion: "+effectName(style.expansionEffect),area,13,2);
-    selectionPreviewHeight=std::max(180.F,h-340);
-    rect(*root,left,232,area,selectionPreviewHeight,rgbHex(appColours.palette.sidebar),8);
-    // A mock desktop under the animation makes actual transparency visible.
-    auto desktop=std::make_unique<TransitionNode>();TransitionNode oldDesktop;sampleA.paint(oldDesktop);sampleB.paint(*desktop);
-    desktop->previous=oldDesktop.current;desktop->config.effect="crossfade";
-    desktop->progress=float(selectionPreviewElapsed>=std::max(style.departureDuration,style.expansionDuration));
-    selectionPreviewDesktop=desktop.get();desktop->setPosition(left,232);desktop->setSize(area,selectionPreviewHeight);root->addChild(std::move(desktop));
-    rect(*root,left+area*.12F,232+selectionPreviewHeight*.2F,area*.48F,selectionPreviewHeight*.5F,rgbHex(appColours.palette.container),8);
-    text(*root,left+area*.12F+16,248+selectionPreviewHeight*.2F,"Desktop window",15,ink,area*.4F);
-    selectionPreview.setSize(area,selectionPreviewHeight,layerConfig.angle,window.effectiveBufferScale());
-    auto node=std::make_unique<GalleryNode>(selectionPreview);selectionPreviewNode=node.get();node->setPosition(left,232);node->setSize(area,selectionPreviewHeight);root->addChild(std::move(node));
-    paragraph(left,h-88,"Preview the complete animation before saving. Your desktop is not changed.",area,12,2);
-    window.requestFrameTick();
-  }
-  void renderLayerSettings(float left,float area,float w,float h) {
-    if(selectionPreviewPage){renderSelectionPreview(left,area,w,h);return;}
-    if(editingBorder){renderBorderPicker(left,area,w,h);return;}
-    if(selectorLibrary){renderPickerLibrary(left,area,w,h);return;}
-    button(left,126,140,"← All styles",[this]{selectorLibrary=true;selectorAdvanced=false;invalidate();});
-    secondaryButton(left+150,126,area-300,"Preview mix",[this]{selectionPreviewPage=true;restartSelectionPreview();invalidate();});
-    button(w-170,126,140,selectorAdvanced?"Placement":"Fine controls",[this]{selectorAdvanced=!selectorAdvanced;invalidate();},false);
-    auto rows=selectorRows();settingsRow=std::clamp(settingsRow,0,static_cast<int>(rows.size())-1);
-    beginScroll(174,h-112,selectorRowY(rows.size()-1)+92);
-    if(!selectorAdvanced)renderPlacement(left,area);
-    for(int i=0;i<static_cast<int>(rows.size());++i){
-      const auto& row=rows[i];if(!selectorAdvanced && visualSetting(row.label))continue;
-      const float y=selectorRowY(i);const auto section=selectorSection(row,i);
-      if(!section.empty())text(*root,left,y-26,section,12,accent,area);
-      text(*root,left,y+10,row.label,13,settingsRow==i?accent:ink,area-260);
-      if(row.color){
-        rect(*root,w-246,y+7,24,24,rgbHex(std::stoul(resolvedBorderColour(selectorBorderColor(),selectorBorderRole()).substr(1),nullptr,16)),4);
-        button(w-212,y,182,row.value,[this,i]{adjustLayerSetting(i,1);},editingBorder);
-      }else if(!row.options.empty()) {
-        if(row.role)button(w-112,y,82,"Browse",[this,role=*row.role]{browsePickerEffects(role);});
-        dropdownButton(w-270,y,row.role?150:240,row.options,row.choice,[this,set=row.choose,i](int at){set(at);settingsRow=i;settingsStatus="Unsaved layout changes.";invalidate();});
-      }else {
-        text(*root,w-164,y+10,row.value,13,ink,134);
-        slider(left,y+32,area,row.number,row.low,row.high,row.step,[this,set=row.set,i](float v){set(v);settingsRow=i;settingsStatus="Unsaved layout changes.";});
-      }
-      auto help=std::string(settingHelp(row.label));
-      paragraph(left,y+64,help,area,12,2);
-    }
-    endScroll();
-    text(*root,left,h-82,settingsStatus,12,muted,area);
-    button(left,h-60,92,"Reset",[this]{resetSelector();});
-    primaryButton(w-306,h-60,92,"Save",[this]{saveLayerSettings(false);});
-    primaryButton(w-204,h-60,174,busy?"Selector open…":"Save & try layer",[this]{saveLayerSettings(true);});
-  }
+  float selectionPreviewHeight=300,selectionPreviewScale=1;
+  #include "picker_styles.inc"
   std::vector<std::string> colorRoles() const {
     std::vector<std::string> roles;
     for (const auto& item : palette["colors"].items()) roles.push_back(item.key());
@@ -3087,7 +2992,7 @@ private:
     rect(*root,left,162,area,previewHeight,rgbHex(appColours.palette.container),8);
     thumbnail(imageAdjustmentPreview(adjustmentSource,imageOriginal?ImageAdjustments{}:imageDraft),
               left,162,area,previewHeight,8,1024,true);
-    secondaryButton(left,controlsY,area/2-4,imageOriginal?"Showing original":"Show original",[this]{imageOriginal=!imageOriginal;invalidate();},38,imageOriginal);
+    button(left,controlsY,area/2-4,imageOriginal?"Showing original":"Show original",[this]{imageOriginal=!imageOriginal;invalidate();},imageOriginal);
     button(left+area/2+4,controlsY,area/2-4,"Reset adjustments",[this]{if(!busy){imageDraft={};imageOriginal=false;invalidate();}});
     const std::array<std::string,4> labels{"Hue","Saturation","Brightness","Contrast"};
     const std::array<int ImageAdjustments::*,4> fields{&ImageAdjustments::hue,&ImageAdjustments::saturation,&ImageAdjustments::brightness,&ImageAdjustments::contrast};
@@ -3188,10 +3093,10 @@ private:
         targetButton(left,y,area,"hellwal","Apps configured with Hellwal templates");
         paragraph(left,y+48,"Requires your own Hellwal templates. Leave this off if you have not configured them.",area,12,2);
         y+=112;
-        secondaryButton(left,y,area,std::string("Live Noctalia favourites: ")+(themeSettings.noctaliaSavedPalettes?"On":"Off"),[this]{
+        button(left,y,area,std::string("Live Noctalia favourites: ")+(themeSettings.noctaliaSavedPalettes?"On":"Off"),[this]{
           if(busy)return;
           themeSettings.noctaliaSavedPalettes=!themeSettings.noctaliaSavedPalettes;persistThemeSettings();
-        },38,themeSettings.noctaliaSavedPalettes);
+        },themeSettings.noctaliaSavedPalettes);
         paragraph(left,y+48,"Legacy integration: running Noctalia owns its colours through its favourites. Import themes above to manage them here instead.",area,12,3);
       }
       endScroll();
@@ -3213,9 +3118,12 @@ private:
   void setGalleryView(GalleryView view) {
     layerSettings = colors = about = editingBorder = libraryReveal = false;
     gallery.preview = false; gallery.style=galleryStyle(view);gallery.setView(view); gallery.select(selected,false);
-    try { writeSettings(settingsPath("picker.toml"), {{"version",1},{"view",galleryIds[static_cast<int>(view)]}}); }
+    try { saveLibraryView(view); }
     catch(const std::exception& e) { status=e.what(); }
     invalidate();
+  }
+  static void saveLibraryView(GalleryView view) {
+    writeSettings(settingsPath("picker.toml"), {{"version",1},{"view",galleryIds[static_cast<int>(view)]}});
   }
   void navigateGallery(int step,bool repeat=false) {
     if(filtered.empty())return;
@@ -3298,7 +3206,7 @@ private:
     }
     if(!remote && !editingPath)button(w-312,80,92,libraryFilters.empty()?"Filters":"Filters •",[this]{openLibraryTools();});
     if (!remote || editingPath) button(w-212,80,88,editingPath?"Cancel":"Folder…",[this]{if(editingPath){editingPath=false;invalidate();}else chooseFolder();});
-    button(w-116,80,86,editingPath?"Open":discovering?"Cancel":remote?(onlineProvider=="Bing"?"Load":"Search"):"Refresh",[this]{if(discovering){cancelLibrarySearch();status="Search cancelled.";invalidate();}else if(editingPath)openFolder();else if(remote){whCollection=Json::object();searchRemote();}else rescan();},editingPath || (remote && !discovering));
+    button(w-116,80,86,editingPath?"Open":discovering?"Cancel":remote?(onlineProvider=="Bing"?"Load":"Search"):"Refresh",[this]{if(discovering){cancelLibrarySearch();status="Search cancelled.";invalidate();}else if(editingPath)openFolder();else if(remote){whCollection=Json::object();searchRemote();}else rescan();},false,38,editingPath || (remote && !discovering)?ButtonTone::Primary:ButtonTone::Normal);
     if(editingPath){
       paragraph(left,140,"Enter a folder path, or use Browse to choose a folder.",area,13,2);
       button(left,188,136,"Browse…",[this]{chooseFolder();});
@@ -3348,7 +3256,7 @@ private:
       paragraph(left+20,y+48,hint,area-40,13,3);
       if(!remote && !searching) {
         if(noMatches)button(left+20,y+115,158,"Clear search & filters",[this]{query.clear();libraryFilters=Json::object();saveLibraryFilters();});
-        else if(activeBucket=="all")button(left+20,y+115,150,"Choose folder…",[this]{chooseFolder();},true);
+        else if(activeBucket=="all")primaryButton(left+20,y+115,150,"Choose folder…",[this]{chooseFolder();});
         else button(left+20,y+115,150,"Open Buckets",[this,activeBucket]{openBuckets();selectedBucket=activeBucket;});
       }
     }
@@ -3451,7 +3359,7 @@ private:
   void rebuild() {
     dirty = false; hits.clear(); squareHints.clear(); dropdownHits=0; controls.clear(); controlBounds.clear(); previewNode = nullptr; galleryNode=nullptr;selectionPreviewNode=nullptr;selectionPreviewDesktop=nullptr;
     visibleThumbnails.clear();
-    scrollContent = nullptr; scrollLimit = 0; placementBounds={};colourPlane={};hueStrip={}; effectCards.clear();effectTileNodes.clear();motionTileFrames.clear();
+    scrollContent = nullptr; scrollLimit = 0; placementBounds={};colourPlane={};hueStrip={}; effectCards.clear();styleCards.clear();effectTileNodes.clear();motionTileFrames.clear();
     const auto currentPage = pageId();
     if (scrollPage != currentPage) { pageScroll = 0; draggingScroll = false; scrollPage = currentPage; }
     if (!effectsActive()) previewTimer.stop();
@@ -3459,7 +3367,8 @@ private:
     window.setSceneRoot(nullptr);
     root = std::make_unique<RectNode>();
     if (!galleryActive()) gallery.release();
-    if (!(layerSettings && !effectsTab && selectionPreviewPage)) {
+    if (!animationPreviewActive()) {
+      animationPreviewReady=false;
       selectionPreview.cancelDeparture();
       selectionPreview.release();
     }
@@ -3504,7 +3413,7 @@ private:
         schedule?(automationPage=="rule"?(ruleIndex<0?"New rule":"Edit rule"):automationTitle):
         bucketsPage?(workspacePage?"Workspaces":"Buckets"):colors?(imageAdjustmentsPage?"Image adjustments":"Theme colours"):
         about?"About Ballpaper":layerSettings?(appearanceTab?"App Settings":effectsTab?(effectAssignment?"Choose a transition":effectsTitle):
-        editingBorder?"Border colour":"Picker Styles"):showSources?"Library":"Wallpaper details";
+        editingBorder?"Border colour":selectorLibrary?"Picker Styles":"Edit "+std::string(galleryNames[selectorIndex()])):showSources?"Library":"Wallpaper details";
     // Measure the title in its displayed font so the source tabs cannot truncate it.
     const float titleWidth=std::ceil(window.renderTarget().renderer().measureText(title,25,TextFont{.weight=FontWeight::SemiBold}).width);
     const float sourceStart=left+titleWidth+12;
@@ -3535,8 +3444,8 @@ private:
     if (layerSettings) {
       if (effectsTab && !effectAssignment) {
         button(left,80,140,"My effects",[this]{effectMenu=true;addingEffects=importingEffect=editingEffectSearch=false;effectQuery.clear();invalidate();},effectMenu&&!addingEffects&&!importingEffect);
-        secondaryButton(left+150,80,168,"Preview & timing",[this]{effectMenu=importingEffect=editingEffectSearch=false;closeEffectMenu();},38,!effectMenu&&!importingEffect);
-      } else if(!effectAssignment && !appearanceTab)text(*root,left,84,editingBorder?"Choose a custom colour or follow your theme.":selectorLibrary?"Choose a layout for the fullscreen picker.":"Arrange this layout, then save it for your hotkey.",13,muted,area);
+        button(left+150,80,168,"Preview & timing",[this]{effectMenu=importingEffect=editingEffectSearch=false;closeEffectMenu();},!effectMenu&&!importingEffect);
+      } else if(editingBorder)text(*root,left,84,"Choose a custom colour or follow your theme.",13,muted,area);
       if (effectsTab) renderEffects(left, area, w, h);
       else if (appearanceTab) renderAppearance(left, area, w, h);
       else renderLayerSettings(left, area, w, h);
@@ -3553,7 +3462,7 @@ private:
     text(*root,left,212,"Inspired by skwd-wall, by liixini. MIT-licensed reference.",14,muted,area);
     text(*root,left,248,"Native UI components: Noctalia Authors, MIT.",14,muted,area);
     text(*root,left,284,"C++ · Wayland · EGL · no Qt or GTK",14,accent,area);
-    text(*root,left,322,"Eight views. One library. Your atmosphere.",18,ink,area);
+    text(*root,left,322,"Nine views. One library. Your atmosphere.",18,ink,area);
     endScroll();
     finishScene();
   }
@@ -3569,10 +3478,10 @@ int main(int argc, char** argv) {
     const std::string help = "Usage: ballpaper [--layer | --settings | --appearance | --effects] [--directory PATH] [--output NAME] [--view MODE] [--windowed]\n"
       "       --layer applies to all displays unless --output NAME is specified.\n"
       "       The app starts windowed; --windowed remains accepted for compatibility.\n"
-      "Layer mode: --view MODE or 1–9/G chooses layout; hover/arrows/wheel browse; Enter/click applies; Escape cancels; F2 selector settings; F3 appearance; F4 effects.\n"
+      "Layer mode: --view MODE or 1–9/G chooses layout; hover/arrows/wheel browse; Enter/click applies; Escape cancels; F2 picker styles; F3 appearance; F4 effects.\n"
       "Picker: 1–9/G switches Slices, Depth, Wall, Hex, Sandy, Hand, Collection, Fan, Globe; Space previews; F11 toggles fullscreen.\n"
       "Globe: drag or use all four arrows to rotate; release a drag to stop; click a tile or Enter to apply.\n"
-      "Z/X browse left/right; Ctrl+L changes folder; Ctrl+F searches; F2 selector settings; F3 appearance; F4 effects.\n";
+      "Z/X browse left/right; Ctrl+L changes folder; Ctrl+F searches; F2 picker styles; F3 appearance; F4 effects.\n";
     for (int i = 1; i < argc; ++i) {
       const std::string option = argv[i];
       if(option=="--windowed")continue; // Windowed is now the default.

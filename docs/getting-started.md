@@ -43,8 +43,8 @@ slider or enter a whole percentage and press **Enter**. A limit of 0 disables
 the threshold.
 
 The library starts in Wall view. Open the **View** menu to choose another layout.
-The eight layouts are Slices, Depth, Wall, Hex, Sandy, Hand, Collection and Fan.
-Press **1–8** to select a layout or **G/Tab** to cycle. Your selected wallpaper,
+The nine layouts are Slices, Depth, Wall, Hex, Sandy, Hand, Collection, Fan and
+Globe. Press **1–9** to select a layout or **G/Tab** to cycle. Your selected wallpaper,
 search and display target stay selected when you switch.
 
 The app starts in a regular window. **F11** toggles fullscreen;
@@ -84,17 +84,19 @@ Scroll long pages with the wheel, touchpad, scrollbar or Page Up/Down. The sideb
 page tabs and bottom actions stay in place. Use each settings page's **Save**
 control to keep your changes. Bucket edits save immediately.
 
-**Picker Styles** shows a library of layouts. Choose a card, then drag within its
-miniature screen to adjust position, height, size or angle. The remaining settings
-have descriptions; **Fine controls** opens exact numbers when needed.
-Depth, Sandy, Hand and Collection have **Selected card (orange)** controls below
-the departure settings. **Card preview** offers **Match cards**, **Free size**, or
-**Fixed aspect ratio**. Free size shows width and height sliders; Fixed aspect ratio
-shows a ratio dropdown and one proportional size slider. Normal cards keep their
-proportions locked unless **Independent width & height** is selected.
-Choose **Save** to keep the layout.
-For Fan, **Place focus** sets the origin and **Aim fan** points it toward any
-spot in the miniature. **Fan opening** independently controls how wide it spreads.
+**Picker Styles** shows a library of layouts. Click **Use** to switch the
+fullscreen picker and Library to one, or **Customise** to change how it looks. The
+editor keeps a live preview beside three tabs: **Layout** (drag the preview to
+change position, height, size or angle, or use the sliders), **Appearance**
+(corners and borders) and **Animation**.
+Depth, Sandy, Hand and Collection have a **Selected wallpaper** card in **Layout**.
+**Selected size** offers **Same as other cards**, **Custom size** or **Fixed shape**.
+Cards keep their proportions unless **Separate width & height** is selected.
+Choose **Save** to keep your changes, or **Save & use** to keep them and switch to a
+style that is not in use yet. The arrow beside a changed setting returns it to
+its default, and leaving with unsaved changes asks what to do with them.
+For Fan, **Fan centre** sets the origin and **Aim** points it toward any
+spot in the preview. **Fan opening** independently controls how wide it spreads.
 Border colours have a visual picker. Check **Use theme colour** to select a
 colour that follows the saved Ballpaper palette, or leave it unchecked for a
 fixed custom colour. Hex input remains optional.
@@ -116,8 +118,8 @@ Theme-linked borders follow the saved source.
 **Transitions** shows searchable preview cards. Hover to play a preview, select a card
 to edit it, or use **Hide** and **Add effects** to organise your library.
 Role tags distinguish Departure, Expansion and Automatic swap.
-In a layer picker, choose departure and expansion independently and use
-**Preview mix** before saving. Both motions finish before the fullscreen hold
+In a layer picker, choose departure and expansion independently and watch them
+on the **Animation** tab before saving. Both motions finish before the fullscreen hold
 and window reveal. The chosen wallpaper stays intact throughout. Wallpaper
 transitions play behind windows for automated swaps, and above the app for
 Library and Wallhaven selections before revealing your windows again.

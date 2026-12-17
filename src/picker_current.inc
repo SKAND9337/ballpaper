@@ -81,7 +81,7 @@
     button(left,y,area,enabled?"Disable image exports":"I applied the configuration · enable exports",[this,target,enabled]{
       try{configureBackgroundTarget(target,!enabled);status=enabled?"Exports disabled.":"Exports enabled. External configuration is confirmed by you, not verified by Ballpaper.";}
       catch(const std::exception& e){status=e.what();}invalidate();
-    },enabled);
+    });
     paragraph(left,y+48,"Enabling confirms you applied the settings above. It does not verify or change another application's configuration.",area,11,3);
     if(login && enabled && entry.value("exported",false) && entry.value("updates_ready",false))button(left,y+100,area,"Apply prepared login image",[this]{applyPreparedGreeter();});
     endScroll();text(*root,left,h-38,status,11,muted,area);
@@ -178,8 +178,7 @@
   void displayFavouriteButton(float x,float y,const CurrentWallpaper& row) {
     const bool active=row.item.metadata.value("favorite",false);
     const auto hint=active?"Remove favourite":isCachedWallhaven(row.item.path)?"Favourite and keep":"Add to favourites";
-    squareIconButton(x,y,active?"heart-filled":"heart",hint,[this,row]{toggleDisplayFavourite(row);},
-                     active,ButtonTone::Secondary);
+    squareIconButton(x,y,active?"heart-filled":"heart",hint,[this,row]{toggleDisplayFavourite(row);},active);
   }
   void wallpaperDetails(Item item,const std::string& bucket={}) {
     try {
@@ -236,7 +235,7 @@
     beginScroll(134,h-70,150+currentRows.size()*192);
     if(currentRows.empty()){
       paragraph(left,150,currentWallpapersLoading?"Reading your displays…":"No wallpapers to show. Set a wallpaper or start a schedule, then refresh.",area,15,3);
-      if(!currentWallpapersLoading)button(left,220,152,"Browse wallpapers",[this]{showLibrary();},true);
+      if(!currentWallpapersLoading)primaryButton(left,220,152,"Browse wallpapers",[this]{showLibrary();});
     }
     for(std::size_t i=0;i<currentRows.size();++i) {
       const auto row=currentRows[i];const auto& item=row.item;const float y=144+i*192;

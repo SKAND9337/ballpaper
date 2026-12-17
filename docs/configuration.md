@@ -75,8 +75,8 @@ expansion grows the selected shape. Both start together, using
 `fullscreen_hold_ms` clock starts only when both finish. A long departure does
 not slow expansion, but delays the hold and window reveal.
 
-Use **Layer picker → choose a layout → Departure / Expansion** to choose from
-the shared effect library. **Preview mix** plays the complete sequence without
+Use **Picker Styles → Customise → Animation** to choose from
+the shared effect library. Its preview plays the complete sequence without
 changing the wallpaper. The selected image remains intact while expanding and
 holding. The service installs the same image beneath it before windows return.
 Legacy `selection_effect` and `selection_duration_ms` fields are ignored and
@@ -229,7 +229,8 @@ Script this with `ballpaperctl buckets add-folder BUCKET FOLDER...` and
 the bucket's optional `folders` array, alongside individually selected `members`.
 
 Each bucket has a **Layer picker style** dropdown. **Use default** follows the
-layout chosen on the Layer picker page; other choices override it for that bucket.
+layout in use on the **Picker Styles** page; other choices override it for that
+bucket. **Use** on that page sets the current bucket back to **Use default**.
 The picker uses the current workspace's assigned bucket when available. Switching
 layouts inside the picker also remembers the choice for that bucket. Layout size
 and appearance settings remain shared. `--view` overrides the initial layout for

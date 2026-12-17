@@ -44,7 +44,16 @@ try:
     time.sleep(.8)
     # Make an unsaved geometry edit, then save just the library via Folder.
     keys('-k', '2', '-k', 'Down', '-k', 'Down', '-k', 'Right')
-    keys('-M', 'ctrl', 'l', '-m', 'ctrl', '~/saved wallpapers', '-k', 'Return')
+    keys('-M', 'ctrl', 'l', '-m', 'ctrl')
+    # Leaving the editor asks about the edit first. Don't Save continues to the folder field.
+    pointer = sp.Popen([str(BIN/'pointer-test-driver'), 'HEADLESS-1'], env=env, stdin=sp.PIPE, stdout=sp.PIPE, text=True, start_new_session=True)
+    processes.append(pointer)
+    assert pointer.stdout.readline().strip() == 'ready'
+    for command in ('move 773 543 1440 1000', 'click'):
+        pointer.stdin.write(command+'\n')
+        pointer.stdin.flush()
+        assert pointer.stdout.readline().strip() == 'ok'
+    keys('~/saved wallpapers', '-k', 'Return')
     wait_for(lambda: saved()['directory'] == str(new_library), 'Folder was not saved')
     assert saved()['layouts']['depth']['card_width_percent'] == 29, 'Folder committed unsaved layout changes'
     keys('-M', 'ctrl', 'l', '-m', 'ctrl', '/does/not/exist', '-k', 'Return')
@@ -54,7 +63,8 @@ try:
     # A fresh app reads the saved folder and exposes the new controls.
     app = start([str(BIN/'ballpaper'), '--settings'], env, 'reopened')
     time.sleep(.8)
-    keys('-k', '2', '-k', 'Up', '-k', 'Right', '-M', 'ctrl', 's', '-m', 'ctrl')
+    # Selected size: Fixed shape, then Selected shape: 16:9.
+    keys('-k', '2', *['-k', 'Down']*7, '-k', 'Right', '-k', 'Right', '-k', 'Down', '-k', 'Right', '-M', 'ctrl', 's', '-m', 'ctrl')
     state = saved()
     assert state['layouts']['depth']['separate_preview']
     assert state['layouts']['depth']['preview_aspect'] == '16:9'

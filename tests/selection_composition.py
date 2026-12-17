@@ -137,7 +137,7 @@ try:
     def click(x,y):
         for cmd in (f'move {x} {y} 1024 768','click'):
             pointer.stdin.write(cmd+'\n');pointer.stdin.flush();assert pointer.stdout.readline().strip()=='ok'
-    click(500,142);time.sleep(.8);frame('preview-ui')
+    click(928,149);time.sleep(.8);frame('preview-ui')  # Animation tab.
     assert app.poll() is None,'Preview app exited'
     assert coverage(frame(),green)<.05,'Preview test is still looking at the underlying window'
     assert current()==str(LIBRARY/'01.png'),'Preview changed wallpaper'

@@ -5,7 +5,7 @@ import json
 import os
 import subprocess as sp
 import time
-from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, ROOT, png, start, stop, wait_for, processes, logs
+from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, ROOT, png, start, start_keyboard, stop, wait_for, processes, logs
 
 env=dict(os.environ,XDG_RUNTIME_DIR=str(RUNTIME),XDG_STATE_HOME=str(ARTIFACTS/'state'),
          XDG_CONFIG_HOME=str(ARTIFACTS/'config'),XDG_CACHE_HOME=str(ARTIFACTS/'cache'),
@@ -32,26 +32,28 @@ try:
     start(['sway','-c',str(conf)],env,'sway')
     env['WAYLAND_DISPLAY']=wait_for(lambda:next((p.name for p in RUNTIME.glob('wayland-*') if p.is_socket()),None),'Sway failed')
     env['SWAYSOCK']=str(wait_for(lambda:next(RUNTIME.glob('sway-ipc.*.sock'),None),'Sway IPC failed'))
+    start_keyboard(env)  # A slow first frame must not miss keys from a short-lived keyboard.
     app=start([str(BIN/'ballpaper'),'--settings','--directory',str(LIBRARY)],env,'app');time.sleep(.7)
     pointer=sp.Popen([str(ROOT/'build/pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True)
     processes.append(pointer);assert pointer.stdout.readline().strip()=='ready'
     shot('picker-library');click(300,210);shot('picker-slices-editor')
-    # A 1000x760 screen is drawn as 342x260 at x422, y278.
-    click(550,198);click(593,460)
+    # A 1000x760 screen is drawn as 322x245 at x228, y170, with the drag tools below it.
+    click(471,468);click(389,341)
     state=save_layer();assert 38<state['height_percent']<42,state['height_percent']
-    click(280,198);click(593,486)
+    click(306,468);click(389,368)
     state=save_layer();assert state['position_percent']>97,state['position_percent']
-    click(820,198);move(500,400);point('down');move(696,400);point('up')
+    click(306,512);move(389,300);point('down');move(486,300);point('up')
     state=save_layer();assert 20<state['angle']<23,state['angle'];shot('picker-slices-placed')
-    keys('-k','8');click(508,382)
+    keys('-k','8');click(308,268)
     state=save_layer();fan=state['layouts']['fan']
     assert 24<fan['focus_x_percent']<26 and 39<fan['focus_y_percent']<41,fan
     shot('picker-fan-focus')
-    keys('-k','2');click(680,198);click(696,499)
+    keys('-k','2');click(306,512);click(453,292)
     state=save_layer();depth=state['layouts']['depth']
-    assert 59<depth['card_width_percent']<62 and 69<depth['card_height_percent']<72,depth
+    # Dragging keeps the proportions of the default 52% by 88% card.
+    assert 39<depth['card_width_percent']<41 and 66<depth['card_height_percent']<69,depth
     assert state['layouts']['wall']['height_percent']==100
-    shot('picker-card-size');click(900,145);shot('picker-fine-controls')
+    shot('picker-card-size')
     keys('-k','F4');shot('effect-library')
     keys('-M','ctrl','f','-m','ctrl','crossfade','-k','Return');shot('effect-search')
     click(350,250);keys('-M','ctrl','s','-m','ctrl')
@@ -88,8 +90,8 @@ try:
     time.sleep(2.5)
     # Hide and restore the imported effect; the saved default must remain valid.
     click(280,98);move(700,450);point('wheel 100');shot('effect-custom-in-library')
-    # At the bottom, the single custom tile is the left card in the last row.
-    click(540,625)
+    # The custom tile is the last card, on the right of the bottom row.
+    click(924,617)
     library=read_data(settings/'effects.toml');assert effect_id in library['hidden'],library['hidden']
     assert read_data(settings/'transitions.toml')['effect']==effect_id
     click(270,145);click(540,383)

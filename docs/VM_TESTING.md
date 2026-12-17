@@ -28,34 +28,35 @@ cd ~/Exchange/ballpaper-preview
 ./run-ballpaper --layer --directory "$PWD/library"
 ```
 
-Open `./run-ballpaper --settings` and adjust band height/position, gaps, angle,
+Open `./run-ballpaper --settings` and adjust picker height/position, gaps, angle,
 corner radius, border width and colour. Save, then try the layer. Verify the
 settings survive closing/reopening the app and launching `./run-ballpaper --layer`
 without a directory argument. Test both fullscreen and a narrow band.
 
-Choose **Layout** in Selector settings and try each of the seven layouts. Also
-test `./run-ballpaper --layer --view hand`, then 1–7/G to switch while retaining the
+Click **Use** on each layout in **Picker Styles** and try it. Also
+test `./run-ballpaper --layer --view hand`, then 1–9/G to switch while retaining the
 selected wallpaper. The layer must contain only wallpaper cards (plus Sandy's
 particle ring), with no toolbar, badges or labels. Verify saved layout selection,
 hover/click, Enter, held-key release and F2 settings handoff. Check desktop pixels
 remain visible outside the configured band, including while cards animate.
 
-In the app's Layer picker library, choose a card or press 1–8. Drag its position,
-height, size and angle in the visual editor. Open Fine controls for exact values.
+In **Picker Styles**, choose **Customise** on a card or press 1–9. Drag its position,
+height, size and angle in the preview, then check every tab. Leave with unsaved changes
+and check Cancel, Don't Save and Save.
 Change each layout's card/grid controls, Save, reopen and verify the changes.
 Wall and Hex should initially fill the screen even if Slices uses a narrow band.
 Change Depth's card size, perspective and corners; Sandy's card and ring sizes;
 Hand's curve, spacing and all four screen edges; Collection's size and spacing.
 Reset one layout and verify the others retain their settings. At 720×540 use the
-wheel, touchpad, scrollbar or Page Up/Down to reach the remaining controls. Save & try layer
+wheel, touchpad, scrollbar or Page Up/Down to reach the remaining controls. Save & try
 must show the chosen layout, and Escape must return to its settings.
 
 Scroll Wall and Hex with single wheel notches, fast bursts and small touchpad
 gestures. They should move smoothly by rows, stop at the library boundaries,
 and reverse promptly without hover pulling the viewport back. Reopen each grid
-to check thumbnail reuse. Set different Default transitions for two pickers in
-Selector settings, then apply from each; verify the global Effects setting stays
-unchanged. “Global setting” restores inheritance for an individual picker.
+to check thumbnail reuse. Set different departure and expansion effects for two
+styles on their **Animation** tabs, then apply from each; verify the **Transitions**
+page stays unchanged. **Picker default** restores a style's own animation.
 
 In layer mode, check that only wallpaper slices cover the configured band. Hover and
 arrows/wheel should share one expanding selection that stays in the centre; Enter or click applies and
@@ -76,7 +77,8 @@ out and back in restores the account's normal startup. No host service should
 be stopped.
 
 Run `./run-ballpaper --directory "$PWD/library"` for the windowed main picker.
-Use the tabs or 1–7 to check Slices, Depth, Wall, Hex, Sandy, Hand and Collection.
+Use the **View** menu or 1–9 to check Slices, Depth, Wall, Hex, Sandy, Hand,
+Collection, Fan and Globe.
 Switch views while a wallpaper is selected: selection, search and output target
 should survive. Hover/arrows browse without applying; click/Enter applies.
 Hold an arrow, release it, and check that movement settles promptly. Check Hex
@@ -84,7 +86,7 @@ corners do not activate a card and overlapping cards pick the visible front card
 Space previews the whole image; Escape returns. Videos show a poster and badge
 until applied to the desktop. Reopen the picker and check the last view is restored.
 
-Check all seven views at the guest's normal 1280×720 size. Press F11 to enter and
+Check all nine views at the guest's normal 1280×720 size. Press F11 to enter and
 leave fullscreen, then resize smaller and larger.
 Check the minimum 720×540 layout, text, clipped filenames,
 selection borders, scrolling, keyboard input and clipboard paste. Try images

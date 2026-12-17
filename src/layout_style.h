@@ -54,6 +54,7 @@ struct LayoutStyle {
   bool separatePreview=false;
   float previewWidth=52, previewHeight=88;
   std::string previewAspect="free";
+  bool operator==(const LayoutStyle&) const = default;
 };
 inline bool hasPreviewCard(GalleryView view) {
   return view==GalleryView::Depth || view==GalleryView::Sandy || view==GalleryView::Hand || view==GalleryView::Collection;
