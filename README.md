@@ -93,7 +93,7 @@ interchangeable views:
 | Hand | Overlapping cards fanned around the selection |
 | Collection | Tilted, layered wallpaper spread |
 | Fan | Tapered wallpaper cards radiating from a shared focal point |
-| Globe (prototype) | Wallpapers wrapped around a freely rotating sphere |
+| Globe (prototype) | Wallpapers on a sphere you can spin in any direction and zoom |
 
 Choose from the **View** menu, use **1–9**, or press **G/Tab** to cycle. Switching keeps the
 selected wallpaper, search and display target. The last view is saved in
@@ -114,7 +114,8 @@ Wall and Hex scroll smoothly by rows with the wheel or touchpad. Scrolling stops
 at the start/end of the library rather than wrapping. Nearby rows are prefetched,
 and grid thumbnails are sized for their cells. Generated thumbnails are reused
 across launches in `~/.cache/ballpaper/thumbnails`, invalidated when the source file
-changes, and pruned toward a 192 MiB disk budget. Original wallpapers are untouched.
+changes, and pruned toward a 192 MiB disk budget per thumbnail size. Original
+wallpapers are untouched.
 
 
 The app starts in a normal window. **F11** or the expand/restore button toggles
@@ -249,16 +250,15 @@ Existing Slices settings are preserved when upgrading; other layouts start with
 their own defaults.
 
 **Globe** is prototype layout **9** (`ballpaper --layer --view globe`). Wallpapers
-cover a large shaded sphere. Drag with the left mouse button in any direction,
-including over the poles, or use the four arrow keys. The wheel also rotates it.
-Release after a drag to stop; click a wallpaper to apply it, or press **Enter** to
-apply the highlighted tile nearest the centre after keyboard rotation. **Escape**
+cover a large shaded sphere. Drag with the left mouse button in any direction, or
+use the arrow keys; hold two to roll diagonally. The wheel also rotates it;
+**Ctrl**+wheel, **+** and **-** zoom. Release after a drag to stop; click a wallpaper to apply it, or press **Enter**
+to apply the highlighted tile nearest the centre after keyboard rotation. **Escape**
 cancels. The Library's View menu also offers Globe; **Space** previews the selection.
-Each pole is one circular wallpaper cap, without the pinched wedges. Hidden tiles
-reorient in quarter turns to arrive as upright as possible for the current rolling
-direction; visible images never flip. Reversing direction can leave a visible image
-tilted until it passes behind the globe again. Short libraries still repeat images
-to cover the sphere. Globe remains an experimental picker layout.
+The library is a wrapping grid seen through the sphere, so the tiles facing you are
+always upright and undistorted, and only tiles near the rim are foreshortened.
+Short libraries still repeat images to cover the sphere. Globe remains an
+experimental picker layout.
 
 **Fan** is layout **8** (`ballpaper --layer --view fan`). Every wallpaper is a
 radial sector of the same circle. Widths, taper and reach are automatic, so there

@@ -5,22 +5,19 @@ using namespace ballpaper;
 int main() {
   using Clock=std::chrono::steady_clock;
   for(std::size_t count:{500,5000,10000}) {
-    GlobeRotation rotation;
-    double meshMs=0,turnMs=0;std::size_t vertices=0;int turns=0;
+    GlobePan pan;
+    double layoutMs=0,meshMs=0;std::size_t vertices=0,cards=0;
     constexpr int frames=12;
     for(int frame=0;frame<frames;++frame) {
-      rotation.turn(.04F,.03F);
+      pan={pan.x+.4F,pan.y+.3F};
       auto start=Clock::now();
-      const GlobeGrid grid(count);
-      for(int slot=0;slot<grid.slots();++slot) {
-        auto patch=grid.patch(slot);patch.rotation=rotation;
-        if(auto turn=globeIncomingTurn(patch,.04F,.03F))turns+=*turn;
-      }
-      turnMs+=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+      const auto layout=galleryLayout(GalleryView::Globe,count,0,0,1920,1080,0,false,nullptr,-1,0,pan);
+      layoutMs+=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
       start=Clock::now();
-      for(const auto& card:galleryLayout(GalleryView::Globe,count,0,0,1920,1080,0,false,nullptr,-1,0,rotation))vertices+=cardMesh(card).size()/5;
+      for(const auto& card:layout)vertices+=cardMesh(card).size()/5;
       meshMs+=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+      cards+=layout.size();
     }
-    std::cout<<count<<" images: mesh="<<meshMs/frames<<" ms, orientation="<<turnMs/frames<<" ms, vertices="<<vertices/frames<<", checksum="<<turns<<'\n';
+    std::cout<<count<<" images: layout="<<layoutMs/frames<<" ms, mesh="<<meshMs/frames<<" ms, tiles="<<cards/frames<<", vertices="<<vertices/frames<<'\n';
   }
 }

@@ -142,6 +142,8 @@ public:
     });
     runtime.connection.setPointerEventCallback([this](const PointerEvent& event) { pointer(event); });
     runtime.connection.setKeyboardEventCallback([this](const KeyboardEvent& event) { keyboard(event); });
+    // Losing focus never delivers the release, so a held arrow must not stay latched.
+    runtime.connection.setKeyboardFocusCallback([this](wl_surface*,bool entered){if(!entered)gallery.releaseGlobeArrows();});
     runtime.connection.setOutputChangeCallback([this] { invalidate(); });
     if (!window.initialize(nullptr, {.width = 1160, .height = 760, .minWidth = 720, .minHeight = 540,
         .title = "Ballpaper", .appId = "ballpaper"})) throw std::runtime_error("Cannot create Ballpaper window");
@@ -181,7 +183,7 @@ public:
     thumbnails.clear();
     alive = false;if(themeJob)*themeJob=false;if(themeCatalogJob)*themeCatalogJob=false;
     for (auto& worker : workers) if (worker.valid()) worker.wait();
-    runtime.connection.setPointerEventCallback({}); runtime.connection.setKeyboardEventCallback({});
+    runtime.connection.setPointerEventCallback({}); runtime.connection.setKeyboardEventCallback({}); runtime.connection.setKeyboardFocusCallback({});
     runtime.connection.setOutputChangeCallback({});
     window.setSceneRoot(nullptr); root.reset();
   }
@@ -946,13 +948,16 @@ private:
         const bool smooth=event.axisSource==WL_POINTER_AXIS_SOURCE_FINGER || event.axisSource==WL_POINTER_AXIS_SOURCE_CONTINUOUS;
         const double lines=event.axisLines?event.axisLines:event.axisValue/(smooth?40.0:15.0);
         const int steps=browseWheel.take(lines,event.axisGestureSerial,event.time,event.axisSource);
-        if(steps){selected=gallery.browseWheel(steps);invalidate();window.requestFrameTick();}
+        if(steps && gallery.globe() && (runtime.connection.keyboardModifiers()&KeyMod::Ctrl)){selected=gallery.zoomGlobe(-steps);invalidate();}
+        else if(steps){selected=gallery.browseWheel(steps);invalidate();window.requestFrameTick();}
       }
     }
   }
 
   void keyboard(const KeyboardEvent& event) {
     if(!event.pressed) {
+      if(event.sym==XKB_KEY_Left || event.sym==XKB_KEY_Right || event.sym==XKB_KEY_Up || event.sym==XKB_KEY_Down)
+        gallery.globeArrow(event.sym==XKB_KEY_Left?-1:event.sym==XKB_KEY_Right?1:0,event.sym==XKB_KEY_Up?-1:event.sym==XKB_KEY_Down?1:0,false);
       if(event.key==galleryHeldKey && galleryRepeating && galleryActive()) {
         selected=gallery.stopRepeating();invalidate();window.requestFrameTick();
       }
@@ -1239,10 +1244,11 @@ private:
     if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_9){setGalleryView(static_cast<GalleryView>(event.sym-XKB_KEY_1));return;}
     if(event.sym==XKB_KEY_g || event.sym==XKB_KEY_Tab){setGalleryView(static_cast<GalleryView>((static_cast<int>(gallery.view)+1)%galleryIds.size()));return;}
     if(gallery.globe() && (event.sym==XKB_KEY_Left || event.sym==XKB_KEY_Right || event.sym==XKB_KEY_Up || event.sym==XKB_KEY_Down)) {
-      selected=gallery.rotateGlobe(event.sym==XKB_KEY_Left?-.09F:event.sym==XKB_KEY_Right?.09F:0,
-        event.sym==XKB_KEY_Up?-.09F:event.sym==XKB_KEY_Down?.09F:0);
+      selected=gallery.globeArrow(event.sym==XKB_KEY_Left?-1:event.sym==XKB_KEY_Right?1:0,event.sym==XKB_KEY_Up?-1:event.sym==XKB_KEY_Down?1:0,true);
       invalidate();return;
     }
+    if(gallery.globe() && (event.sym==XKB_KEY_plus || event.sym==XKB_KEY_equal || event.sym==XKB_KEY_KP_Add)){selected=gallery.zoomGlobe(1);invalidate();return;}
+    if(gallery.globe() && (event.sym==XKB_KEY_minus || event.sym==XKB_KEY_KP_Subtract)){selected=gallery.zoomGlobe(-1);invalidate();return;}
     int step=0;
     const int columns=gallery.columns();
     if(event.sym==XKB_KEY_Left || event.sym==XKB_KEY_z || event.sym==XKB_KEY_Z)step=-1;
@@ -3349,7 +3355,7 @@ private:
       if (isVideo(items[filtered[selected]].path) && fs::exists(items[filtered[selected]].path))
         text(*root,left,h-20,status.empty()?"Set & lock rotation keeps this video playing until you unlock the display.":status,11,muted,area);
     }
-    if(gallery.globe() && !selectionMode && !remote && !filtered.empty() && !isVideo(items[filtered[selected]].path))text(*root,left,h-20,"Drag or use arrow keys to rotate · Click or Enter to set",11,muted,area);
+    if(gallery.globe() && !selectionMode && !remote && !filtered.empty() && !isVideo(items[filtered[selected]].path))text(*root,left,h-20,"Drag or use arrow keys to rotate · +/- to zoom · Click or Enter to set",11,muted,area);
     if(libraryReveal)renderTransitionDialog(w,h);
     if(gallery.moving())window.requestFrameTick();
   }
@@ -3517,7 +3523,7 @@ int main(int argc, char** argv) {
       "       The app starts windowed; --windowed remains accepted for compatibility.\n"
       "Layer mode: --view MODE or 1–9/G chooses layout; hover/arrows/wheel browse; Enter/click applies; Escape cancels; F2 picker styles; F3 appearance; F4 effects.\n"
       "Picker: 1–9/G switches Slices, Depth, Wall, Hex, Sandy, Hand, Collection, Fan, Globe; Space previews; F11 toggles fullscreen.\n"
-      "Globe: drag or use all four arrows to rotate; release a drag to stop; click a tile or Enter to apply.\n"
+      "Globe: drag or use the arrows to rotate, two at once for diagonals; release a drag to stop; Ctrl+wheel, + and - zoom; click a tile or Enter to apply.\n"
       "Z/X browse left/right; Ctrl+L changes folder; Ctrl+F searches; F2 picker styles; F3 appearance; F4 effects.\n";
     for (int i = 1; i < argc; ++i) {
       const std::string option = argv[i];

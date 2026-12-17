@@ -8,6 +8,7 @@
 #include "process.h"
 #include "core/deferred_call.h"
 #include "core/timer_manager.h"
+#include "core/input/key_modifiers.h"
 #include "colour_picker.h"
 #include <algorithm>
 #include <chrono>
@@ -40,8 +41,10 @@ public:
     order.resize(items.size()); std::iota(order.begin(), order.end(), 0);
     root.setStyle({.fill = {0, 0, 0, 0}, .border = {0, 0, 0, 0}, .fillMode = FillMode::None}); root.setClipChildren(true);
     surface.setRenderContext(&runtime.renderer); surface.setSceneRoot(&root);
-    surface.holdFirstFrameUntil([this] {
-      return sliceView() ? !panels.empty() && readyAt(motion.position) : gallery.ready();
+    // A cold library can take a minute to decode, so placeholders show once the wait passes the budget.
+    surface.holdFirstFrameUntil([this, opened = std::chrono::steady_clock::now()] {
+      if(sliceView())return !panels.empty() && readyAt(motion.position);
+      return gallery.ready() || std::chrono::steady_clock::now()-opened>=std::chrono::milliseconds(300);
     });
     surface.setConfigureCallback([this](auto, auto) { rebuild(); });
     surface.setScaleChangedCallback([this](float) { rebuild(); });
@@ -53,6 +56,8 @@ public:
       if(!sliceView() && departure==Departure::Idle)updateGalleryInput();
     });
     runtime.connection.setKeyboardEventCallback([this](const KeyboardEvent& event) { keyboard(event); });
+    // Losing focus never delivers the release, so a held arrow must not stay latched.
+    runtime.connection.setKeyboardFocusCallback([this](wl_surface*,bool entered){if(!entered)gallery.releaseGlobeArrows();});
     runtime.connection.setPointerEventCallback([this](const PointerEvent& event) { pointer(event); });
     if (!surface.initialize()) throw std::runtime_error("This compositor cannot create a wallpaper selection layer");
     refreshBorderTheme();themeColourTimer.startRepeating(std::chrono::seconds(1),[this]{if(refreshBorderTheme())rebuild();});
@@ -63,7 +68,7 @@ public:
     alive = false;
     departurePlayer.clear();
     if (worker.valid()) worker.wait();
-    runtime.connection.setKeyboardEventCallback({}); runtime.connection.setPointerEventCallback({});
+    runtime.connection.setKeyboardEventCallback({}); runtime.connection.setKeyboardFocusCallback({}); runtime.connection.setPointerEventCallback({});
     surface.setSceneRoot(nullptr); releasePanels();
   }
   SelectorExit run() { runtime.run([this] { return running && surface.isRunning(); }); return exit; }
@@ -455,6 +460,8 @@ private:
   void keyboard(const KeyboardEvent& event) {
     if (event.preedit) return;
     if (!event.pressed) {
+      if(gallery.globe() && (event.sym==XKB_KEY_Left || event.sym==XKB_KEY_Right || event.sym==XKB_KEY_Up || event.sym==XKB_KEY_Down))
+        gallery.globeArrow(event.sym==XKB_KEY_Left?-1:event.sym==XKB_KEY_Right?1:0,event.sym==XKB_KEY_Up?-1:event.sym==XKB_KEY_Down?1:0,false);
       if (heldArrow && event.key == heldArrow) {
         heldArrow = 0;
         if (repeatingArrow && !busy) {
@@ -483,10 +490,10 @@ private:
     if(event.sym>=XKB_KEY_1 && event.sym<=XKB_KEY_9){switchView(static_cast<GalleryView>(event.sym-XKB_KEY_1));return;}
     if(event.sym==XKB_KEY_g || event.sym==XKB_KEY_Tab){switchView(static_cast<GalleryView>((static_cast<int>(gallery.view)+1)%galleryIds.size()));return;}
     if(gallery.globe() && (event.sym==XKB_KEY_Left || event.sym==XKB_KEY_Right || event.sym==XKB_KEY_Up || event.sym==XKB_KEY_Down)) {
-      const float dx=event.sym==XKB_KEY_Left?-.09F:event.sym==XKB_KEY_Right?.09F:0;
-      const float dy=event.sym==XKB_KEY_Up?-.09F:event.sym==XKB_KEY_Down?.09F:0;
-      selected=gallery.rotateGlobe(dx,dy);return;
+      selected=gallery.globeArrow(event.sym==XKB_KEY_Left?-1:event.sym==XKB_KEY_Right?1:0,event.sym==XKB_KEY_Up?-1:event.sym==XKB_KEY_Down?1:0,true);return;
     }
+    if(gallery.globe() && (event.sym==XKB_KEY_plus || event.sym==XKB_KEY_equal || event.sym==XKB_KEY_KP_Add)){selected=gallery.zoomGlobe(1);return;}
+    if(gallery.globe() && (event.sym==XKB_KEY_minus || event.sym==XKB_KEY_KP_Subtract)){selected=gallery.zoomGlobe(-1);return;}
     int direction = event.sym == XKB_KEY_Left || event.sym == XKB_KEY_Up || event.sym == XKB_KEY_z || event.sym == XKB_KEY_Z ? -1
       : event.sym == XKB_KEY_Right || event.sym == XKB_KEY_Down || event.sym == XKB_KEY_x || event.sym == XKB_KEY_X ? 1 : 0;
     if(!sliceView()) {
@@ -527,6 +534,13 @@ private:
       if(event.type==PointerEvent::Type::Button && event.button==BTN_LEFT) {
         if(event.pressed)gallery.beginGlobeDrag(pointerX,pointerY-bandTop);
         else if(auto hit=gallery.endGlobeDrag(pointerX,pointerY-bandTop)){focusFromPointer(*hit);activate();}
+      }
+      if(event.type==PointerEvent::Type::Axis && (runtime.connection.keyboardModifiers()&KeyMod::Ctrl)) {
+        if(event.axis!=0)return;
+        const bool smooth=event.axisSource==WL_POINTER_AXIS_SOURCE_FINGER || event.axisSource==WL_POINTER_AXIS_SOURCE_CONTINUOUS;
+        const int steps=browseWheel.take(event.axisLines?event.axisLines:event.axisValue/(smooth?40.0:15.0),event.axisGestureSerial,event.time,event.axisSource);
+        if(steps)selected=gallery.zoomGlobe(-steps);
+        return;
       }
       if(event.type==PointerEvent::Type::Axis) {
         const float turn=std::clamp(float(event.axisValue)*.006F,-.3F,.3F);

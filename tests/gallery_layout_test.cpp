@@ -58,18 +58,18 @@ int main(){
         }
       }
     }
-    // Globe: geometry and picking agree after unrestricted rotations, including poles.
-    GlobeRotation orientation;
+    // Globe: geometry and picking agree for any pan, with no holes inside the silhouette.
+    GlobePan pan;
     for(int step=0;step<32;++step) {
-      orientation.turn(.37F,.29F);
+      pan={pan.x+3.7F,pan.y-2.9F};
       for(std::size_t count:{1,2,24,73,500}) {
-        const auto globe=galleryLayout(GalleryView::Globe,count,0,0,1280,720,0,false,nullptr,-1,0,orientation);
-        require(!globe.empty(),"Globe disappeared across a pole");
+        const auto globe=galleryLayout(GalleryView::Globe,count,0,0,1280,720,0,false,nullptr,-1,0,pan);
+        require(!globe.empty(),"Globe disappeared while panning");
         for(float y=-.85F;y<.9F;y+=.17F)for(float x=-.85F;x<.9F;x+=.19F) {
           if(x*x+y*y>.94F)continue;
           bool found=false;
           for(const auto& c:globe)if(c.hit(640+x*331.2F,360+y*331.2F))found=true;
-          require(found,"Globe has an unselectable hole or longitude seam");
+          require(found,"Globe has an unselectable hole or seam");
         }
         for(const auto& c:globe) {
           require(c.index<count && c.globe.has_value(),"Invalid globe wallpaper identity");
@@ -82,57 +82,35 @@ int main(){
         }
       }
     }
-    for(std::size_t count:{1,2,24,50,73,500}) {
-      const GlobeGrid grid(count);std::set<std::size_t> identities;int caps=0;
+    for(std::size_t count:{1,2,24,50,73,500,2962}) {
+      const GlobeGrid grid(count);std::set<std::size_t> identities;
       for(int slot=0;slot<grid.slots();++slot) {
-        auto patch=grid.patch(slot);identities.insert(grid.index(slot,count));
+        identities.insert(grid.index(slot,count));
         require(grid.index(grid.slot(grid.index(slot,count)),count)==grid.index(slot,count),"Globe selection lost its wallpaper slot");
-        if(!patch.pole)continue;
-        ++caps;GlobeRotation facing;facing.turn(0,-patch.latitude);
-        const auto cards=galleryLayout(GalleryView::Globe,count,0,0,1280,720,0,false,nullptr,-1,0,facing);
-        const auto cap=std::find_if(cards.begin(),cards.end(),[&](const auto& c){return c.globe->pole==patch.pole;});
-        require(cap!=cards.end(),"Pole cap disappeared when facing camera");
-        const float r=331.2F*std::sin(patch.latitudeSpan);
-        for(float y=-.8F;y<=.8F;y+=.2F)for(float x=-.8F;x<=.8F;x+=.2F) {
-          if(x*x+y*y>.8F)continue;
-          const auto hit=cap->hit(640+x*r,360+y*r);
-          require(hit.has_value(),"Pole still has a gap between wedges");
-          const auto texture=cap->globe->textureUV((*hit)[0],(*hit)[1]);
-          require(std::abs(texture[0]-(.5F+x/2))<.001F && std::abs(texture[1]-(.5F+y/2))<.001F,"Pole image pinches at the centre");
-        }
-        for(int turn=0;turn<4;++turn) {
-          auto source=*cap;source.globe->imageTurn=turn;
-          const auto end=departingCard(source,GalleryView::Globe,true,1,1280,720);
-          const auto corner=end.project(0,0),opposite=end.project(1,1);const auto uv=end.globe->textureUV(0,0);
-          require(std::abs(corner.x)<.01F && std::abs(corner.y)<.01F && std::abs(opposite.x-1280)<.01F && std::abs(opposite.y-720)<.01F && std::abs(uv[0])+std::abs(uv[1])<.001F,"Pole selection does not expand to an upright complete wallpaper");
-        }
       }
-      require(caps==2 && identities.size()==count,"Single-image caps dropped library wallpapers");
-    }
-    // Arrival orientation is adjusted on the hidden hemisphere, never on-screen.
-    for(auto motion:{std::array{0.F,.06F},std::array{0.F,-.06F},std::array{.04F,.05F}}) {
-      const GlobeGrid grid(50);std::vector<int> turns(grid.slots());GlobeRotation rolling;
-      int changed=0,upright=0;
-      for(int step=0;step<210;++step) {
-        rolling.turn(motion[0],motion[1]);
-        for(int slot=0;slot<grid.slots();++slot) {
-          auto patch=grid.patch(slot);patch.rotation=rolling;
-          const auto next=globeIncomingTurn(patch,motion[0],motion[1]);
-          if(patch.point(.5F,.5F).z>=0)require(!next,"Visible wallpaper changed orientation");
-          if(next && *next!=turns[slot]){turns[slot]=*next;++changed;}
-          if(step>100 && patch.point(.5F,.5F).z>.98F) {
-            const auto down=patch.imageDown(turns[slot]);
-            require(down.y>0,"Wallpaper returned upside down after rolling");++upright;
-          }
-        }
+      require(identities.size()==count,"Globe dropped library wallpapers");
+      require(grid.rows<=grid.columns && std::abs(grid.cellAngle*grid.rows-3.14159265F)<.0001F,"A cell can appear twice on screen");
+      for(std::size_t index:{std::size_t(0),count/2,count-1}) {
+        const auto cards=galleryLayout(GalleryView::Globe,count,0,0,1280,720,0,false,nullptr,-1,0,grid.centre(index));
+        require(!cards.empty() && cards.back().index==index,"Centring a wallpaper did not bring it to the front");
       }
-      require(changed>0 && upright>0,"Blind-side orientation never updated");
     }
-    const auto original=orientation.apply({.2F,.3F,.4F});
-    for(int i=0;i<10000;++i)orientation.turn(.013F,-.017F);
-    for(int i=0;i<10000;++i)orientation.turn(-.013F,.017F);
-    const auto restored=orientation.apply({.2F,.3F,.4F});
-    require(std::abs(original.x-restored.x)+std::abs(original.y-restored.y)+std::abs(original.z-restored.z)<.001F,"Globe rotation drifts or locks at poles");
+    // Facing tiles are undistorted at any pan; only the rim foreshortens.
+    for(float shift:{0.F,.37F,11.5F,-40.25F}) {
+      const auto cards=galleryLayout(GalleryView::Globe,2962,0,0,1280,720,0,false,nullptr,-1,0,{shift,shift*.6F});
+      for(auto c=cards.rbegin();c!=cards.rend();++c) {
+        const auto a=c->project(0,.5F),b=c->project(1,.5F),t=c->project(.5F,0),d=c->project(.5F,1);
+        const float across=std::hypot(b.x-a.x,b.y-a.y),down=std::hypot(d.x-t.x,d.y-t.y);
+        const float aspect=std::max(across,down)/std::max(.001F,std::min(across,down));
+        const float distance=std::hypot(c->x-640,c->y-360)/331.2F;
+        if(distance<.1F)require(aspect<1.02F,"Centre tile is distorted");
+        if(distance<.5F)require(aspect<1.12F,"Facing tiles are distorted beyond globe foreshortening");
+      }
+    }
+    GlobeGrid wrapping(2962);GlobePan travelled=wrapping.wrap({.2F,.3F});
+    for(int i=0;i<10000;++i)travelled=wrapping.wrap({travelled.x+.013F,travelled.y-.017F});
+    for(int i=0;i<10000;++i)travelled=wrapping.wrap({travelled.x-.013F,travelled.y+.017F});
+    require(std::abs(travelled.x-.2F)+std::abs(travelled.y-.3F)<.05F,"Globe panning drifts");
     const auto globe=galleryLayout(GalleryView::Globe,73,0,0,1280,720);
     for(const auto& c:globe) {
       const auto mesh=cardMesh(c);
@@ -146,7 +124,7 @@ int main(){
     // every thumbnail. Verify the reduced mesh still follows the sphere at
     // physical-pixel scale, including rotated limb tiles and HiDPI output.
     for(std::size_t count:{5000,10000})for(float scale:{1.F,2.F}) {
-      const auto dense=galleryLayout(GalleryView::Globe,count,0,0,1920,1080,0,false,nullptr,-1,0,orientation);
+      const auto dense=galleryLayout(GalleryView::Globe,count,0,0,1920,1080,0,false,nullptr,-1,0,pan);
       std::size_t vertices=0;
       for(const auto& card:dense) {
         const auto mesh=cardMesh(card,0,scale);vertices+=mesh.size()/5;
@@ -155,7 +133,6 @@ int main(){
           require(std::isfinite(mesh[i]) && std::isfinite(mesh[i+1]),"Dense globe has invalid vertices");
           require(std::hypot(mesh[i]-960,mesh[i+1]-540)<496.9F,"Dense globe escaped its silhouette");
         }
-        if(card.globe->pole)continue;
         for(std::size_t i=0;i<mesh.size();i+=15) {
           const float u=(mesh[i+3]+mesh[i+8]+mesh[i+13])/3,v=(mesh[i+4]+mesh[i+9]+mesh[i+14])/3;
           const auto exact=card.project(u,v);

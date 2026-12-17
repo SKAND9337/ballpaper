@@ -71,11 +71,11 @@ and actual desktop rendering of an imported shader.
 
 `nix develop --command python3 tests/fan_aim.py` checks arbitrary fan aiming from
 a corner, the rendered layer, persistence and compact controls.
-`nix develop --command python3 tests/globe_picker.py` checks globe rotation,
-selection, pole caps and a 5,000-image library in private headless Sway.
+`nix develop --command python3 tests/globe_picker.py` checks globe panning, zoom,
+selection, whole facing tiles and a 5,000-image library in private headless Sway.
 `nix develop --command meson test -C build --benchmark globe-geometry --verbose`
-reports CPU mesh generation and hidden-tile orientation times for 500, 5,000
-and 10,000 images. These timings exclude thumbnail decoding and GPU rendering.
+reports CPU layout and mesh generation times for 500, 5,000 and 10,000 images.
+These timings exclude thumbnail decoding and GPU rendering.
 `nix develop --command python3 tests/border_colours.py` checks visual colour
 selection, theme checkboxes for all layouts, cancellation and live theme borders.
 

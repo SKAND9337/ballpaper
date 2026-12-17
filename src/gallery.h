@@ -25,6 +25,10 @@ public:
   bool moving() const { return globe()?false:grid()?gridMotion.moving(gridTarget):motion.moving(target); }
   bool globe() const {return view==GalleryView::Globe && !preview;}
   std::size_t rotateGlobe(float horizontal,float vertical);
+  std::size_t globeArrow(int x,int y,bool pressed);
+  void releaseGlobeArrows(){globeArrows=0;}
+  std::size_t zoomGlobe(int steps);
+  float globeRadius() const;
   bool beginGlobeDrag(float x,float y);
   std::size_t dragGlobe(float x,float y);
   std::optional<std::size_t> endGlobeDrag(float x,float y);
@@ -65,10 +69,17 @@ private:
   };
   AsyncTextureCache& cache;
   std::vector<Item> items;
-  std::map<std::size_t,std::unique_ptr<Asset>> assets;
-  GlobeRotation globeRotation;
-  std::vector<int> globeImageTurns;
+  std::map<std::size_t,std::unique_ptr<Asset>> assets,fallback,base;
+  std::vector<std::size_t> baseOrder;
+  std::size_t baseNext=0,basePending=0;
+  bool basePumping=false;
+  const Asset* shown(std::size_t index) const;
+  ImageDecodeRequest request(std::size_t index,int size) const;
+  void prefetchBase();
+  GlobePan globePan;
+  float globeZoom=1;
   bool globeDragging=false,globeDragged=false;
+  int globeArrows=0;
   float globeStartX=0,globeStartY=0,globeLastX=0,globeLastY=0;
   CarouselMotion motion,gridMotion;
   double gridTarget=0;

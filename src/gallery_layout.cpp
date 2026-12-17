@@ -61,17 +61,16 @@ std::vector<float> cardMesh(const GalleryCard& card,float padding,float pixelSca
     const auto& patch=*card.globe;
     struct Vertex {float u,v,z;std::array<float,5> projected;};
     auto vertex=[&](float u,float v){
-      const auto p=patch.point(u,v);const auto uv=patch.textureUV(u,v);
+      const auto p=patch.point(u,v);
       return Vertex{u,v,p.z,{
         card.x+std::lerp((u-.5F)*card.width,patch.radius*p.x-patch.centerX,patch.amount),
-        card.y+std::lerp((v-.5F)*card.height,patch.radius*p.y-patch.centerY,patch.amount),1,uv[0],uv[1]}};
+        card.y+std::lerp((v-.5F)*card.height,patch.radius*p.y-patch.centerY,patch.amount),1,u,v}};
     };
     auto emit=[&](const Vertex& v){vertices.insert(vertices.end(),v.projected.begin(),v.projected.end());};
     // Bound curvature error in physical pixels. Tiny tiles in large libraries
     // need far fewer triangles than the broad patches in a short library.
-    // Keep the existing cap detail for its square-to-disk mapping.
     const float detail=std::sqrt(std::max(1.F,patch.radius*pixelScale)/.8F);
-    const int steps=patch.pole?32:std::clamp(int(std::ceil(std::max(patch.longitudeSpan,patch.latitudeSpan)*detail)),2,12);
+    const int steps=std::clamp(int(std::ceil(patch.cellAngle*detail)),2,12);
     vertices.reserve(steps*steps*30);
     std::array<Vertex,33*33> lattice;
     for(int y=0;y<=steps;++y)for(int x=0;x<=steps;++x)
@@ -119,17 +118,13 @@ std::optional<std::array<float,2>> GalleryCard::hit(float px,float py) const {
   if(globe) {
     const float sx=(px-x+globe->centerX)/globe->radius,sy=(py-y+globe->centerY)/globe->radius;
     const float d=sx*sx+sy*sy;if(d>1)return {};
-    const auto p=globe->rotation.inverse({sx,sy,std::sqrt(std::max(0.F,1-d))});
-    if(globe->pole) {
-      if(p.y*globe->pole<std::cos(globe->latitudeSpan)-.000001F)return {};
-      const float r=std::sin(globe->latitudeSpan);
-      return GlobePatch::square(p.x/r,-globe->pole*p.z/r);
-    }
-    const float lon=std::remainder(std::atan2(p.x,p.z)-globe->longitude,2*pi);
-    const float lat=std::asin(std::clamp(p.y,-1.F,1.F))-globe->latitude;
-    const float u=lon/globe->longitudeSpan+.5F,v=lat/globe->latitudeSpan+.5F;
-    if(u<0 || u>1 || v<0 || v>1)return {};
-    return std::array{u,v};
+    // Invert the lens: angular distance from the centre along the same bearing.
+    const float r=std::sqrt(d),scale=r>.000001F?std::asin(std::min(1.F,r))/r/globe->cellAngle:1/globe->cellAngle;
+    const float u=sx*scale-globe->offsetX+.5F,v=sy*scale-globe->offsetY+.5F;
+    // Rounding must not leave a point on a shared edge outside both neighbours.
+    constexpr float edge=.0001F;
+    if(u<-edge || u>1+edge || v<-edge || v>1+edge)return {};
+    return std::array{std::clamp(u,0.F,1.F),std::clamp(v,0.F,1.F)};
   }
   // Invert the same projected plane used for rendering, including perspective.
   float dx=px-x,dy=py-y;
@@ -173,7 +168,7 @@ int galleryCapacity(GalleryView view,float width,float height,const LayoutStyle*
   return view==GalleryView::Collection || view==GalleryView::Sandy?9:7;
 }
 std::vector<GalleryCard> galleryLayout(GalleryView view,std::size_t count,std::size_t selected,double position,
-                                     float width,float height,float angle,bool preview,const LayoutStyle* style,double scrollRow,float displayAspect,const GlobeRotation& globeRotation) {
+                                     float width,float height,float angle,bool preview,const LayoutStyle* style,double scrollRow,float displayAspect,GlobePan globePan,float globeZoom) {
   std::vector<GalleryCard> cards;
   if(!count || width<=0 || height<=0) return cards;
   const auto settings=style?*style:defaultLayoutStyle(view);
@@ -181,21 +176,24 @@ std::vector<GalleryCard> galleryLayout(GalleryView view,std::size_t count,std::s
   if(preview || (count==1 && view!=GalleryView::Fan && view!=GalleryView::Globe && !separate)) return {{selected,width/2,height/2,width*.92F,height*.94F,0,0,0,1,100,0,0,0,settings.radius}};
   if(view==GalleryView::Globe) {
     const GlobeGrid grid(count);
-    const float radius=std::min(width,height)*.46F;
-    for(int slot=0;slot<grid.slots();++slot) {
-      auto patch=grid.patch(slot);patch.rotation=globeRotation;patch.radius=radius;
-      const auto center=patch.point(.5F,.5F);
-      // Include patches crossing the limb; the mesh clips triangles at z=0.
-      const float extent=patch.pole?patch.latitudeSpan:(patch.longitudeSpan+patch.latitudeSpan)/2;
-      if(center.z < -std::sin(std::min(pi/2,extent)))continue;
-      GalleryCard c;c.index=grid.index(slot,count);
-      c.x=width/2+radius*center.x;c.y=height/2+radius*center.y;
-      c.width=patch.pole?2*radius*std::sin(patch.latitudeSpan):radius*patch.longitudeSpan;
-      c.height=patch.pole?c.width:radius*patch.latitudeSpan;
-      c.shape=6;c.radius=0;c.z=center.z;
-      patch.centerX=radius*center.x;patch.centerY=radius*center.y;c.globe=patch;
-      cards.push_back(c);
-    }
+    const float radius=std::min(width,height)*.46F*globeZoom;
+    // Include cells crossing the rim; the mesh clips triangles at z=0.
+    const float reach=pi/2/grid.cellAngle+1;
+    for(int row=int(std::floor(globePan.y-reach));row<=int(std::ceil(globePan.y+reach));++row)
+      for(int column=int(std::floor(globePan.x-reach));column<=int(std::ceil(globePan.x+reach));++column) {
+        GlobePatch patch;patch.radius=radius;patch.cellAngle=grid.cellAngle;
+        patch.offsetX=column-globePan.x;patch.offsetY=row-globePan.y;patch.slot=grid.slot(column,row);
+        if(std::hypot(patch.offsetX,patch.offsetY)>reach)continue;
+        const auto center=patch.point(.5F,.5F);
+        const float side=radius*grid.cellAngle;
+        // A zoomed globe overflows the screen; tiles beyond it cost draws and decodes.
+        if(std::abs(radius*center.x)>width/2+side || std::abs(radius*center.y)>height/2+side)continue;
+        GalleryCard c;c.index=grid.index(patch.slot,count);
+        c.x=width/2+radius*center.x;c.y=height/2+radius*center.y;
+        c.width=c.height=side;c.shape=6;c.radius=0;c.z=center.z;
+        patch.centerX=radius*center.x;patch.centerY=radius*center.y;c.globe=patch;
+        cards.push_back(c);
+      }
     std::stable_sort(cards.begin(),cards.end(),[](auto& a,auto& b){return a.z<b.z;});
     return cards;
   }

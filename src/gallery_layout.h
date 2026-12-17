@@ -30,5 +30,5 @@ std::vector<float> cardMesh(const GalleryCard&, float padding=0, float pixelScal
 int galleryColumns(GalleryView view,float width,const LayoutStyle* style=nullptr,std::size_t count=0);
 int galleryCapacity(GalleryView view,float width,float height,const LayoutStyle* style=nullptr,std::size_t count=0);
 std::vector<GalleryCard> galleryLayout(GalleryView view,std::size_t count,std::size_t selected,double position,
-                                     float width,float height,float angle=0,bool preview=false,const LayoutStyle* style=nullptr,double scrollRow=-1,float displayAspect=0,const GlobeRotation& globeRotation={});
+                                     float width,float height,float angle=0,bool preview=false,const LayoutStyle* style=nullptr,double scrollRow=-1,float displayAspect=0,GlobePan globePan={},float globeZoom=1);
 }

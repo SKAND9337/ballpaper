@@ -4,6 +4,7 @@
 #include "render/backend/render_backend.h"
 #include "render/core/shader_program.h"
 #include <set>
+#include <numeric>
 #include <algorithm>
 #include <cmath>
 #include <cairo.h>
@@ -38,7 +39,7 @@ uniform vec2 image_size,card_size,canvas_size,origin,pixel_scale,surface_size;
 uniform float opacity,ready,failed,chosen,hovered,video,slope,slice_width;
 uniform int shape;
 uniform vec4 globe_light;
-uniform float globe_gap,globe_cap,image_angle;
+uniform float globe_gap;
 uniform float chrome,corner_radius,border_width,unfold,selection_mode,checked;
 uniform vec2 vertical_clip;
 uniform vec2 ring_size;
@@ -47,12 +48,9 @@ uniform vec3 radial_angles;
 uniform vec3 border_color;
 varying vec2 uv;
 vec2 photoUV(vec2 p,vec2 size){
-  float c=cos(image_angle),s=sin(image_angle);
-  vec2 oriented=vec2(abs(c)*size.x+abs(s)*size.y,abs(s)*size.x+abs(c)*size.y);
-  float ratio=(card_size.x/card_size.y)/(oriented.x/oriented.y);
+  float ratio=(card_size.x/card_size.y)/(size.x/size.y);
   vec2 crop=ratio<1.0?vec2(ratio,1.0):vec2(1.0,1.0/ratio);
-  vec2 q=(p-.5)*crop;
-  return .5+vec2(c*q.x+s*q.y,-s*q.x+c*q.y);
+  return .5+(p-.5)*crop;
 }
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float box(vec2 p,vec2 halfsize,float r){vec2 q=abs(p)-halfsize+r;return length(max(q,0.0))+min(max(q.x,q.y),0.0)-r;}
@@ -88,10 +86,6 @@ void main(){
     // Tiny coverage overlap prevents antialiasing from exposing a hairline seam.
     side+=radial_angles.z>0.0?radial_angles.z*.5:-aa*.75;
     distance=max(max(radial_size.x-r,r-radial_size.y),side);
-  }
-  if(globe_cap>.5){
-    float circle=(length(uv-.5)-.5)*min(card_size.x,card_size.y);
-    distance=mix(distance,min(circle,0.0),globe_light.w);
   }
   distance=mix(distance,box(p,card_size*.5,0.0),unfold);
   float coverage=clamp(.5-distance/aa,0.0,1.0);
@@ -188,8 +182,57 @@ void main(){
 };
 }
 Gallery::~Gallery(){release();}
-void Gallery::release(){for(auto& [i,a]:assets){a->subscription.disconnect();cache.release(a->request);}assets.clear();}
-void Gallery::setItems(std::vector<Item> value){release();items=std::move(value);selected=0;target=0;motion={};gridMotion={};gridTarget=0;hovered.reset();globeRotation={};globeImageTurns.clear();globeDragging=false;prepare();}
+void Gallery::release(){
+  for(auto& [i,a]:assets){a->subscription.disconnect();cache.release(a->request);}assets.clear();
+  for(auto& [i,a]:fallback)cache.release(a->request);fallback.clear();
+  for(auto& [i,a]:base){a->subscription.disconnect();cache.release(a->request);}base.clear();
+  baseOrder.clear();baseNext=basePending=0;
+}
+ImageDecodeRequest Gallery::request(std::size_t index,int size)const{
+  const auto& item=items[index];
+  ImageDecodeRequest result{.path=(item.preview.empty() || fs::exists(item.path))?item.path:item.preview,.targetSize=size,.mipmap=true};
+  result.generation=cache.generation(result.path);
+  return result;
+}
+// A small copy of every wallpaper decodes in the background, so tiles draw at once wherever the view moves.
+void Gallery::prefetchBase(){
+  if(basePumping || items.empty())return;
+  basePumping=true;
+  if(baseOrder.empty() && base.empty()) {
+    baseOrder.resize(items.size());std::iota(baseOrder.begin(),baseOrder.end(),std::size_t{0});
+    std::vector<float> distance(items.size());
+    if(globe()) {
+      const GlobeGrid grid(items.size());
+      for(std::size_t i=0;i<items.size();++i) {
+        const auto c=grid.centre(i);
+        const float dx=std::abs(c.x-globePan.x),dy=std::abs(c.y-globePan.y);
+        distance[i]=std::hypot(std::min(dx,grid.columns-dx),std::min(dy,grid.rows-dy));
+      }
+    } else for(std::size_t i=0;i<items.size();++i)distance[i]=std::abs(float(i)-float(selected));
+    std::stable_sort(baseOrder.begin(),baseOrder.end(),[&](auto a,auto b){return distance[a]<distance[b];});
+  }
+  // A short queue keeps visible decodes from waiting behind the backfill.
+  while(basePending<8 && baseNext<baseOrder.size()) {
+    const auto i=baseOrder[baseNext++];
+    if(base.contains(i))continue;
+    auto a=std::make_unique<Asset>();auto* stable=a.get();
+    a->request=request(i,64);
+    if(a->request.path.starts_with("https://"))continue;
+    cache.acquire(a->request);++basePending;base.emplace(i,std::move(a));
+    stable->subscription=cache.subscribeReady(stable->request,[this,stable](TextureHandle t){
+      stable->texture=t;stable->failed=!t.valid();--basePending;if(changed)changed();prefetchBase();
+    });
+  }
+  basePumping=false;
+}
+const Gallery::Asset* Gallery::shown(std::size_t index)const{
+  const auto current=assets.find(index);
+  if(current!=assets.end() && (current->second->texture.valid() || current->second->failed))return current->second.get();
+  if(const auto old=fallback.find(index);old!=fallback.end())return old->second.get();
+  if(const auto small=base.find(index);small!=base.end() && small->second->texture.valid())return small->second.get();
+  return current==assets.end()?nullptr:current->second.get();
+}
+void Gallery::setItems(std::vector<Item> value){release();items=std::move(value);selected=0;target=0;motion={};gridMotion={};gridTarget=0;hovered.reset();globePan={};globeZoom=1;globeDragging=false;prepare();}
 void Gallery::focus(std::size_t index) {
   if(index>=items.size() || index==selected)return;
   selected=index;if(changed)changed();
@@ -205,8 +248,7 @@ void Gallery::select(std::size_t index,bool animate){
   selected=index;target=static_cast<long long>(index);
   if(globe()) {
     motion={static_cast<double>(target),0};
-    const GlobeGrid grid(items.size());const auto patch=grid.patch(grid.slot(index));
-    globeImageTurns.clear();globeRotation={};globeRotation.turn(-patch.longitude,0);globeRotation.turn(0,-patch.latitude);
+    globePan=GlobeGrid(items.size()).centre(index);
     prepare();if(changed)changed();return;
   }
   if(animate && view!=GalleryView::Wall && view!=GalleryView::Hex) {
@@ -243,35 +285,46 @@ std::size_t Gallery::browseWheel(int direction) {
   select(repeatTarget(direction>0?1:-1));
   return selected;
 }
-void Gallery::setView(GalleryView value){view=value;motion={static_cast<double>(selected),0};target=selected;gridTarget=0;gridMotion={};if(grid())ensureSelectionVisible(false);hovered.reset();globeRotation={};globeImageTurns.clear();globeDragging=false;prepare();}
+void Gallery::setView(GalleryView value){view=value;motion={static_cast<double>(selected),0};target=selected;gridTarget=0;gridMotion={};if(grid())ensureSelectionVisible(false);hovered.reset();globePan={};globeZoom=1;globeDragging=false;globeArrows=0;prepare();}
 void Gallery::setSize(float w,float h,float a,float pixelScale){width=w;height=h;angle=a;scale=pixelScale;if(grid()){
   if(layoutColumns!=columns() || layoutRows!=capacity()/columns()) {
     layoutColumns=columns();layoutRows=capacity()/columns();ensureSelectionVisible(false);
   }
   gridTarget=std::clamp(gridTarget,0.0,maxScroll());gridMotion.position=std::clamp(gridMotion.position,0.0,maxScroll());}prepare();}
 bool Gallery::advance(float dt){if(!moving())return false;if(grid())gridMotion.advance(gridTarget,dt);else motion.advance(target,dt);prepare();return true;}
+// Held arrows combine, so two at once roll the globe diagonally.
+std::size_t Gallery::globeArrow(int x,int y,bool pressed) {
+  const int bit=x<0?1:x>0?2:y<0?4:8;
+  globeArrows=pressed?globeArrows|bit:globeArrows&~bit;
+  if(!pressed || !globe() || items.empty())return selected;
+  const int sx=((globeArrows&2)?1:0)-((globeArrows&1)?1:0),sy=((globeArrows&8)?1:0)-((globeArrows&4)?1:0);
+  const float step=sx && sy?.09F/std::sqrt(2.F):.09F;
+  return rotateGlobe(-sx*step,-sy*step);
+}
 std::size_t Gallery::rotateGlobe(float horizontal,float vertical) {
   if(!globe() || items.empty())return selected;
-  globeRotation.turn(horizontal,vertical);
-  const GlobeGrid grid(items.size());globeImageTurns.resize(grid.slots());
-  for(int slot=0;slot<grid.slots();++slot) {
-    auto patch=grid.patch(slot);patch.rotation=globeRotation;
-    if(const auto turn=globeIncomingTurn(patch,horizontal,vertical))globeImageTurns[slot]=*turn;
-  }
+  // Angles are surface travel at the centre, so the grid follows the pointer.
+  const GlobeGrid grid(items.size());
+  globePan=grid.wrap({globePan.x-horizontal/grid.cellAngle,globePan.y-vertical/grid.cellAngle});
   const auto cards=layout();
   if(!cards.empty())selected=cards.back().index;
   hovered.reset();prepare();if(changed)changed();return selected;
 }
+std::size_t Gallery::zoomGlobe(int steps) {
+  if(!globe() || items.empty() || !steps)return selected;
+  globeZoom=std::clamp(globeZoom*std::pow(1.25F,float(steps)),1.F,4.F);
+  hovered.reset();prepare();if(changed)changed();return selected;
+}
+float Gallery::globeRadius() const {return std::max(1.F,std::min(width,height)*.46F*globeZoom);}
 bool Gallery::beginGlobeDrag(float x,float y) {
-  if(!globe() || std::hypot(x-width/2,y-height/2)>std::min(width,height)*.46F)return false;
+  if(!globe() || std::hypot(x-width/2,y-height/2)>globeRadius())return false;
   globeDragging=true;globeDragged=false;globeStartX=globeLastX=x;globeStartY=globeLastY=y;return true;
 }
 std::size_t Gallery::dragGlobe(float x,float y) {
   if(!globeDragging)return selected;
   if(!globeDragged && std::hypot(x-globeStartX,y-globeStartY)<5)return selected;
   globeDragged=true;
-  const float radius=std::max(1.F,std::min(width,height)*.46F);
-  const auto result=rotateGlobe((x-globeLastX)/radius,(y-globeLastY)/radius);
+  const auto result=rotateGlobe((x-globeLastX)/globeRadius(),(y-globeLastY)/globeRadius());
   globeLastX=x;globeLastY=y;return result;
 }
 std::optional<std::size_t> Gallery::endGlobeDrag(float x,float y) {
@@ -280,12 +333,11 @@ std::optional<std::size_t> Gallery::endGlobeDrag(float x,float y) {
   return globeDragged?std::nullopt:hit(x,y);
 }
 std::vector<GalleryCard> Gallery::layout()const{
-  auto cards=galleryLayout(view,items.size(),selected,motion.position,width,height,angle,preview,style?&*style:nullptr,grid()&&!preview?gridMotion.position:-1,displayAspect,globeRotation);
-  for(auto& card:cards)if(card.globe && card.globe->slot<int(globeImageTurns.size()))card.globe->imageTurn=globeImageTurns[card.globe->slot];
+  auto cards=galleryLayout(view,items.size(),selected,motion.position,width,height,angle,preview,style?&*style:nullptr,grid()&&!preview?gridMotion.position:-1,displayAspect,globePan,globeZoom);
   if((preview || (items.size()==1 && view!=GalleryView::Fan && view!=GalleryView::Globe)) && !cards.empty()) {
-    auto found=assets.find(selected);
-    if(found!=assets.end() && found->second->texture.valid()) {
-      const auto& t=found->second->texture;const float ratio=static_cast<float>(t.width)/t.height;
+    const Asset* found=shown(selected);
+    if(found && found->texture.valid()) {
+      const auto& t=found->texture;const float ratio=static_cast<float>(t.width)/t.height;
       cards[0].width=std::min(width*.94F,height*.94F*ratio);cards[0].height=cards[0].width/ratio;
     }
   } else if(!layer && view==GalleryView::Collection && !cards.empty() && height>16) {
@@ -310,20 +362,29 @@ bool Gallery::ready()const{
   if(items.empty())return false;
   for(const auto& card:layout()) {
     if(grid() && (card.y+card.height/2<=0 || card.y-card.height/2>=height))continue;
-    auto found=assets.find(card.index);
-    if(found==assets.end() || (!found->second->texture.valid() && !found->second->failed))return false;
+    const Asset* found=shown(card.index);
+    if(!found || (!found->texture.valid() && !found->failed))return false;
     if(card.secondaryIndex && card.secondaryMix>0) {
-      auto other=assets.find(*card.secondaryIndex);
-      if(other==assets.end() || (!other->second->texture.valid() && !other->second->failed))return false;
+      const Asset* other=shown(*card.secondaryIndex);
+      if(!other || (!other->texture.valid() && !other->failed))return false;
     }
   }
   return true;
 }
 void Gallery::prepare(){
   if(width<=1 || height<=1 || items.empty())return;
-  const float cell=globe()?std::min(width,height)*scale*2/std::sqrt(std::max(50.F,float(items.size()))): grid()&&!preview?std::max(width/columns(),height/(capacity()/columns()))*scale*1.3F:1024;
+  const float cell=globe()?globeRadius()*GlobeGrid(items.size()).cellAngle*scale: grid()&&!preview?std::max(width/columns(),height/(capacity()/columns()))*scale*1.3F:1024;
   const int size=globe() && cell<=64?64:globe() && cell<=128?128:cell<=256?256:cell<=512?512:cell<=768?768:1024;
-  if(decodeSize!=size){release();decodeSize=size;}
+  if(decodeSize!=size) {
+    // Old-size textures stay on screen until the new size decodes, so zooming never blanks tiles.
+    for(auto& [i,a]:assets) {
+      a->subscription.disconnect();
+      if(!a->texture.valid()){cache.release(a->request);continue;}
+      if(const auto old=fallback.find(i);old!=fallback.end())cache.release(old->second->request);
+      fallback[i]=std::move(a);
+    }
+    assets.clear();decodeSize=size;
+  }
   std::set<std::size_t> needed;
   std::vector<std::size_t> priority;
   auto need=[&](std::size_t i){if(needed.insert(i).second)priority.push_back(i);};
@@ -343,21 +404,26 @@ void Gallery::prepare(){
     for(int i=first;i<last;++i)need(i);
   }
   for(auto i:priority)if(!assets.contains(i)){
-    auto a=std::make_unique<Asset>();auto* stable=a.get();const auto& item=items[i];
-    a->request={.path=(item.preview.empty() || fs::exists(item.path))?item.path:item.preview,.targetSize=size,.mipmap=true};
-    a->request.generation=cache.generation(a->request.path);
+    auto a=std::make_unique<Asset>();auto* stable=a.get();
+    a->request=request(i,size);
     cache.acquire(a->request);assets.emplace(i,std::move(a));
     stable->subscription=cache.subscribeReady(stable->request,[this,stable](TextureHandle t){stable->texture=t;stable->failed=!t.valid();if(changed)changed();});
   }
   std::erase_if(assets,[&](auto& entry){if(needed.contains(entry.first))return false;entry.second->subscription.disconnect();cache.release(entry.second->request);return true;});
+  std::erase_if(fallback,[&](auto& entry){
+    const auto current=assets.find(entry.first);
+    if(needed.contains(entry.first) && current!=assets.end() && !current->second->texture.valid() && !current->second->failed)return false;
+    cache.release(entry.second->request);return true;
+  });
   cache.trimUnused(grid() || globe()?48:8);
+  prefetchBase();
 }
 std::optional<std::size_t> Gallery::hit(float x,float y)const{
   if(x<0 || x>=width || ((!allowOverflow || grid()) && (y<0 || y>=height)))return {};
   auto cards=layout();for(auto i=cards.rbegin();i!=cards.rend();++i)if(i->alpha>.05F && i->hit(x,y)) {
     if(i->secondaryIndex) {
-      auto primary=assets.find(i->index),other=assets.find(*i->secondaryIndex);
-      if((primary==assets.end() || !primary->second->texture.valid()) && other!=assets.end() && other->second->texture.valid())return *i->secondaryIndex;
+      const Asset* primary=shown(i->index);const Asset* other=shown(*i->secondaryIndex);
+      if((!primary || !primary->texture.valid()) && other && other->texture.valid())return *i->secondaryIndex;
     }
     return i->index;
   }return {};
@@ -396,8 +462,8 @@ bool Gallery::beginDeparture(float top,float screenHeight,TextureHandle texture)
   if(chosen==cards.rend()) {
     // Fan hit testing can select the visible fallback of an unreadable sector.
     chosen=std::find_if(cards.rbegin(),cards.rend(),[this](const auto& c){
-      const auto primary=assets.find(c.index);
-      return c.secondaryIndex==selected && (primary==assets.end() || !primary->second->texture.valid());
+      const Asset* primary=shown(c.index);
+      return c.secondaryIndex==selected && (!primary || !primary->texture.valid());
     });
     if(chosen!=cards.rend()){chosen->index=selected;chosen->secondaryIndex.reset();chosen->secondaryMix=0;}
   }
@@ -444,9 +510,8 @@ void Gallery::draw(RenderBackend& backend,const CustomDrawContext& c)const{
   const auto border=style?std::stoul(resolvedBorderColour(style->borderColor,style->borderThemeRole).substr(1),nullptr,16):0xffffff;
   glUniform3f(loc("border_color"),((border>>16)&255)/255.F,((border>>8)&255)/255.F,(border&255)/255.F);
   auto draw=[&](const GalleryCard& card,bool particles,bool chosenDeparture=false){
-    const auto found=assets.find(card.index);const Asset* a=found==assets.end()?nullptr:found->second.get();
-    const auto other=card.secondaryIndex?assets.find(*card.secondaryIndex):assets.end();
-    const Asset* b=other==assets.end()?nullptr:other->second.get();
+    const Asset* a=shown(card.index);
+    const Asset* b=card.secondaryIndex?shown(*card.secondaryIndex):nullptr;
     if((!a || !a->texture.valid()) && b && b->texture.valid())a=b;
     const bool blend=!chosenDeparture && a && a!=b && a->texture.valid() && b && b->texture.valid();
     glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,blend?b->texture.id.value():0);
@@ -462,8 +527,6 @@ void Gallery::draw(RenderBackend& backend,const CustomDrawContext& c)const{
     glUniform4f(loc("globe_light"),card.globe?card.x-card.globe->centerX:0,card.globe?card.y-card.globe->centerY:0,
       card.globe?card.globe->radius:1,card.globe?card.globe->amount:0);
     glUniform1f(loc("globe_gap"),settings.gap);
-    glUniform1f(loc("globe_cap"),card.globe && card.globe->pole);
-    glUniform1f(loc("image_angle"),card.globe?card.globe->imageAngle():0);
     glUniform1f(loc("checked"),card.index<items.size() && checked.contains(items[card.index].path));
     glUniform1f(loc("corner_radius"),card.radius);glUniform2f(loc("card_size"),card.width,card.height);glUniform1f(loc("ready"),valid);
     glUniform1f(loc("failed"),a && a->failed);glUniform1f(loc("chosen"),card.index==selected);
