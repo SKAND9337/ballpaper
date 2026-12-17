@@ -71,7 +71,7 @@ std::vector<float> cardMesh(const GalleryCard& card,float padding,float pixelSca
     // need far fewer triangles than the broad patches in a short library.
     const float detail=std::sqrt(std::max(1.F,patch.radius*pixelScale)/.8F);
     const int steps=std::clamp(int(std::ceil(patch.cellAngle*detail)),2,12);
-    vertices.reserve(steps*steps*30);
+    vertices.reserve(static_cast<std::size_t>(steps) * steps * 30);
     std::array<Vertex,33*33> lattice;
     for(int y=0;y<=steps;++y)for(int x=0;x<=steps;++x)
       lattice[y*(steps+1)+x]=vertex(float(x)/steps,float(y)/steps);
