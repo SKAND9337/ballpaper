@@ -27,13 +27,31 @@ constexpr std::size_t maxFile = 128 * 1024 * 1024;
 constexpr std::size_t maxImagePixels = 64 * 1024 * 1024;
 // Small raw RGBA thumbnails avoid decoding a multi-megapixel source on every
 // grid visit. Source metadata and decode options invalidate the cache naturally.
+// Scaling inside libwebp skips the full-size RGBA buffer and the separate resize pass.
+std::optional<LoadedImageFile> decodeWebpScaled(const std::vector<std::uint8_t>& bytes,int target) {
+  WebPDecoderConfig config;
+  if(!WebPInitDecoderConfig(&config) || WebPGetFeatures(bytes.data(),bytes.size(),&config.input)!=VP8_STATUS_OK)return {};
+  const int width=config.input.width,height=config.input.height;
+  if(width<=0 || height<=0 || width>32768 || height>32768 || std::size_t(width)>maxImagePixels/std::size_t(height))return {};
+  if(std::max(width,height)<=target)return {};
+  const auto extent=fitImageWithin(width,height,target,target);
+  LoadedImageFile image{std::vector<std::uint8_t>(std::size_t(extent.width)*extent.height*4),extent.width,extent.height,width,height};
+  config.options.use_scaling=1;config.options.scaled_width=extent.width;config.options.scaled_height=extent.height;
+  config.output.colorspace=MODE_RGBA;config.output.is_external_memory=1;
+  config.output.u.RGBA.rgba=image.rgba.data();config.output.u.RGBA.stride=extent.width*4;config.output.u.RGBA.size=image.rgba.size();
+  if(WebPDecode(bytes.data(),bytes.size(),&config)!=VP8_STATUS_OK)return {};
+  applyImageOrientation(image.rgba,image.width,image.height,exifOrientation(bytes.data(),bytes.size()));
+  if(image.width!=extent.width)std::swap(image.sourceWidth,image.sourceHeight);
+  return image;
+}
 fs::path thumbnailPath(const fs::path& source,int target,bool square) {
   if(target<=0 || target>1024)return {};
   std::string key=fs::absolute(source).string()+"|"+std::to_string(fs::file_size(source))+"|"
     +std::to_string(fs::last_write_time(source).time_since_epoch().count())+"|"+std::to_string(target)+(square?"|square-v1":"|fit-v1");
   std::uint64_t hash=14695981039346656037ULL;
   for(unsigned char byte:key){hash^=byte;hash*=1099511628211ULL;}
-  return cachePath()/"thumbnails"/(std::to_string(hash)+".rgba");
+  // One directory and budget per size, so a large view cannot evict the small globe set.
+  return cachePath()/"thumbnails"/std::to_string(target)/(std::to_string(hash)+".rgba");
 }
 std::optional<LoadedImageFile> readThumbnail(const fs::path& path,int limit) {
   if(path.empty())return {};
@@ -71,6 +89,9 @@ void writeThumbnail(const fs::path& path,const LoadedImageFile& image) {
   }
   std::sort(entries.begin(),entries.end(),[](const auto& a,const auto& b){return a.time<b.time;});
   for(const auto& item:entries){if(bytes<=192*1024*1024)break;fs::remove(item.path,error);if(!error)bytes-=item.size;}
+  // Thumbnails from before the per-size layout are never read again.
+  for(const auto& item:fs::directory_iterator(path.parent_path().parent_path(),error))
+    if(item.path().extension()==".rgba")fs::remove(item.path(),error);
 }
 
 }
@@ -128,6 +149,12 @@ RasterDecoder::loadFile(const std::string& path, int targetSize, bool centerSqua
   std::vector<std::uint8_t> bytes(static_cast<std::size_t>(length));
   file.seekg(0);
   if (!file.read(reinterpret_cast<char*>(bytes.data()), length)) return std::unexpected("Image read failed");
+  const bool webp = bytes.size() >= 12 && std::memcmp(bytes.data(), "RIFF", 4) == 0 && std::memcmp(bytes.data() + 8, "WEBP", 4) == 0;
+  if (auto scaled = webp && targetSize > 0 && !centerSquareCrop ? decodeWebpScaled(bytes, targetSize) : std::nullopt) {
+    try {writeThumbnail(thumbnail,*scaled);}catch(const fs::filesystem_error&) {}
+    adjustImagePixels(scaled->rgba,adjustments,scaled->width,scaled->height);
+    return std::move(*scaled);
+  }
   auto decoded = decode(bytes.data(), bytes.size(), maxImagePixels);
   if (!decoded) return std::unexpected(decoded.error());
   LoadedImageFile image{std::move(decoded->pixels), decoded->width, decoded->height, decoded->width, decoded->height};

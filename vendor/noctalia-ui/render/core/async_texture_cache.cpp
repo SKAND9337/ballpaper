@@ -19,7 +19,7 @@ namespace {
 
   constexpr Logger kLog("async-tex");
   constexpr std::size_t kMinWorkers = 2;
-  constexpr std::size_t kMaxWorkers = 2;
+  constexpr std::size_t kMaxWorkers = 8;
   constexpr std::size_t kMaxUnusedResidentEntries = 128;
   constexpr std::size_t kMaxUnusedResidentBytes = 32 * 1024 * 1024;
 
