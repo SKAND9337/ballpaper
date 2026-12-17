@@ -86,14 +86,16 @@ inline std::optional<int> globeIncomingTurn(GlobePatch patch,float horizontal,fl
   if(patch.point(.5F,.5F).z>=-std::sin(std::min(pi/2,patch.angularExtent()))-.01F)return {};
   const float angle=std::hypot(horizontal,vertical);if(angle<.000001F)return {};
   const float dx=horizontal/angle*.12F,dy=vertical/angle*.12F;
-  float bestDepth=0;std::optional<int> result;
+  float bestDepth=0;std::optional<GlobePatch> arrival;
   for(int step=0;step<53;++step) {
     patch.rotation.turn(dx,dy);
     const float depth=patch.point(.5F,.5F).z;
-    if(depth>bestDepth){bestDepth=depth;result=patch.uprightTurn();}
+    if(depth>bestDepth){bestDepth=depth;arrival=patch;}
     if(depth>.8F)break;
   }
-  return result;
+  // Only the best arrival contributes; do not recompute image tangents at
+  // every intermediate step for every hidden tile on each pointer event.
+  return arrival?std::optional<int>{arrival->uprightTurn()}:std::nullopt;
 }
 // The outer latitude bands are single caps. Grow the remaining bands so every
 // wallpaper still has a slot, including the images formerly in the pole wedges.

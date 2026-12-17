@@ -54,29 +54,43 @@ GalleryCard departingEffectCard(const GalleryCard& source,std::string_view effec
   // Exactly the basic Crossfade shader's image-to-transparent interpolation.
   card.alpha*=1-t*t*(3-2*t);return card;
 }
-std::vector<float> cardMesh(const GalleryCard& card,float padding) {
+std::vector<float> cardMesh(const GalleryCard& card,float padding,float pixelScale) {
   std::vector<float> vertices;
   if(card.globe) {
     // Curved tiles, with horizon clipping before projection. UVs stay on each photo.
-    struct Vertex {float u,v,z;};
-    auto vertex=[&](float u,float v){return Vertex{u,v,card.globe->point(u,v).z};};
-    auto emit=[&](Vertex v){auto p=card.project(v.u,v.v);const auto uv=card.globe->textureUV(v.u,v.v);vertices.insert(vertices.end(),{p.x,p.y,p.w,uv[0],uv[1]});};
-    const int steps=card.globe->pole?32:12;
+    const auto& patch=*card.globe;
+    struct Vertex {float u,v,z;std::array<float,5> projected;};
+    auto vertex=[&](float u,float v){
+      const auto p=patch.point(u,v);const auto uv=patch.textureUV(u,v);
+      return Vertex{u,v,p.z,{
+        card.x+std::lerp((u-.5F)*card.width,patch.radius*p.x-patch.centerX,patch.amount),
+        card.y+std::lerp((v-.5F)*card.height,patch.radius*p.y-patch.centerY,patch.amount),1,uv[0],uv[1]}};
+    };
+    auto emit=[&](const Vertex& v){vertices.insert(vertices.end(),v.projected.begin(),v.projected.end());};
+    // Bound curvature error in physical pixels. Tiny tiles in large libraries
+    // need far fewer triangles than the broad patches in a short library.
+    // Keep the existing cap detail for its square-to-disk mapping.
+    const float detail=std::sqrt(std::max(1.F,patch.radius*pixelScale)/.8F);
+    const int steps=patch.pole?32:std::clamp(int(std::ceil(std::max(patch.longitudeSpan,patch.latitudeSpan)*detail)),2,12);
     vertices.reserve(steps*steps*30);
+    std::array<Vertex,33*33> lattice;
+    for(int y=0;y<=steps;++y)for(int x=0;x<=steps;++x)
+      lattice[y*(steps+1)+x]=vertex(float(x)/steps,float(y)/steps);
     for(int y=0;y<steps;++y)for(int x=0;x<steps;++x) {
-      const float u=float(x)/steps,v=float(y)/steps,d=1.F/steps;
-      const auto a=vertex(u,v),b=vertex(u+d,v),c=vertex(u,v+d),e=vertex(u+d,v+d);
+      const auto a=lattice[y*(steps+1)+x],b=lattice[y*(steps+1)+x+1],
+        c=lattice[(y+1)*(steps+1)+x],e=lattice[(y+1)*(steps+1)+x+1];
       for(auto triangle:{std::array{a,b,c},std::array{c,b,e}}) {
-        std::vector<Vertex> polygon;
+        // Clipping a triangle against one plane produces at most four vertices.
+        std::array<Vertex,4> polygon;std::size_t size=0;
         for(int i=0;i<3;++i) {
           const auto from=triangle[i],to=triangle[(i+1)%3];
-          if(from.z>=0 || card.globe->amount<.9999F)polygon.push_back(from);
-          if((from.z>=0)!=(to.z>=0) && card.globe->amount>=.9999F) {
+          if(from.z>=0 || patch.amount<.9999F)polygon[size++]=from;
+          if((from.z>=0)!=(to.z>=0) && patch.amount>=.9999F) {
             const float t=from.z/(from.z-to.z);
-            polygon.push_back({std::lerp(from.u,to.u,t),std::lerp(from.v,to.v,t),0});
+            polygon[size++]=vertex(std::lerp(from.u,to.u,t),std::lerp(from.v,to.v,t));
           }
         }
-        for(std::size_t i=1;i+1<polygon.size();++i){emit(polygon[0]);emit(polygon[i]);emit(polygon[i+1]);}
+        for(std::size_t i=1;i+1<size;++i){emit(polygon[0]);emit(polygon[i]);emit(polygon[i+1]);}
       }
     }
     return vertices;

@@ -142,6 +142,29 @@ int main(){
       }
     }
     const auto source=globe.back();
+    // Dense libraries must not rebuild the small-library triangle count for
+    // every thumbnail. Verify the reduced mesh still follows the sphere at
+    // physical-pixel scale, including rotated limb tiles and HiDPI output.
+    for(std::size_t count:{5000,10000})for(float scale:{1.F,2.F}) {
+      const auto dense=galleryLayout(GalleryView::Globe,count,0,0,1920,1080,0,false,nullptr,-1,0,orientation);
+      std::size_t vertices=0;
+      for(const auto& card:dense) {
+        const auto mesh=cardMesh(card,0,scale);vertices+=mesh.size()/5;
+        if(card.globe->point(.5F,.5F).z>.1F)require(!mesh.empty(),"Dense globe lost a visible tile");
+        for(std::size_t i=0;i<mesh.size();i+=5) {
+          require(std::isfinite(mesh[i]) && std::isfinite(mesh[i+1]),"Dense globe has invalid vertices");
+          require(std::hypot(mesh[i]-960,mesh[i+1]-540)<496.9F,"Dense globe escaped its silhouette");
+        }
+        if(card.globe->pole)continue;
+        for(std::size_t i=0;i<mesh.size();i+=15) {
+          const float u=(mesh[i+3]+mesh[i+8]+mesh[i+13])/3,v=(mesh[i+4]+mesh[i+9]+mesh[i+14])/3;
+          const auto exact=card.project(u,v);
+          const float x=(mesh[i]+mesh[i+5]+mesh[i+10])/3,y=(mesh[i+1]+mesh[i+6]+mesh[i+11])/3;
+          require(std::hypot(exact.x-x,exact.y-y)*scale<.6F,"Dense globe mesh is visibly faceted");
+        }
+      }
+      require(vertices<count*40,"Dense globe tessellation no longer scales with tile size");
+    }
     const auto end=departingCard(source,GalleryView::Globe,true,1,1280,720);
     const auto corner=end.project(0,0),opposite=end.project(1,1);
     require(std::abs(corner.x)<.01F && std::abs(corner.y)<.01F && std::abs(opposite.x-1280)<.01F && std::abs(opposite.y-720)<.01F,"Globe selection does not unfold to the screen");

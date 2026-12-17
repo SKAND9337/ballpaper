@@ -104,6 +104,7 @@ test('appearance', executable('appearance-test', 'tests/appearance_test.cpp', de
 test('app-palette', executable('app-palette-test', 'tests/app_palette_test.cpp', dependencies: common_dep))
 test('transition-configuration', executable('transition-config-test', 'tests/transition_config_test.cpp', dependencies: common_dep))
 test('gallery-layout', executable('gallery-layout-test', 'tests/gallery_layout_test.cpp', 'src/gallery_layout.cpp', include_directories: include_directories('src')))
+benchmark('globe-geometry', executable('globe-benchmark', 'tests/globe_benchmark.cpp', 'src/gallery_layout.cpp', include_directories: include_directories('src')))
 test('carousel-motion', executable('carousel-test', 'tests/carousel_test.cpp', dependencies: common_dep))
 test('layer-configuration', executable('layer-config-test', 'tests/layer_config_test.cpp', dependencies: common_dep))
 pointer_xml = files('tests/wlr-virtual-pointer-unstable-v1.xml')

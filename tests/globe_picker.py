@@ -2,6 +2,7 @@
 """Globe rendering, free rotation and click/drag separation on private headless Sway."""
 import json
 import os
+import struct
 import subprocess as sp
 import time
 from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, png, start, start_keyboard, stop, wait_for, processes, logs
@@ -148,10 +149,35 @@ try:
     app=start([str(BIN/'ballpaper'),'--settings','--view','globe','--directory',str(LIBRARY)],env,'globe-settings')
     time.sleep(1);assert app.poll() is None,'Globe settings failed to open'
     shot('globe-settings')
+    stop(app)
+    # Exercise the library size that exposed excessive per-tile mesh work.
+    for i in range(50,5000):
+        (LIBRARY/f'{i:04}.png').write_bytes((LIBRARY/f'{i%50:02}.png').read_bytes())
+    ctl('apply',background);wait_for(lambda: current()==str(background),'Dense reset failed')
+    move(20,20);app=launch('globe-dense')
+    # Newly decoded thumbnails should match the small on-screen tile size.
+    def small_thumbnails():
+        count=0
+        for path in (ARTIFACTS/'cache/ballpaper/thumbnails').glob('*.rgba'):
+            with path.open('rb') as file:header=file.read(20)
+            if len(header)==20:
+                _,w,h,_,_=struct.unpack('=5I',header)
+                count+=max(w,h)<=64
+        return count>=1000
+    wait_for(small_thumbnails,'Dense globe did not load appropriately sized thumbnails',timeout=45)
+    shot('globe-dense')
+    before=frame();move(640,360);point('down')
+    for step in range(1,9):move(640+step*20,360-step*12)
+    point('up')
+    wait_for(lambda:difference(before,frame())>400,'Dense globe did not rotate')
+    assert app.poll() is None and current()==str(background),'Dense drag applied wallpaper'
+    shot('globe-dense-rotated')
+    keys('-k','Escape');wait_for(lambda:app.poll() is not None,'Dense globe did not close')
     print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS),checks=[
         'four arrow directions', 'pole-crossing drags', 'drag never applies',
         'cancel preserves wallpaper', 'front-tile click', 'Enter follows rotated selection', 'single-image pole caps and selection',
-        'upright arrival after a half-turn', 'windowed rotation and drag'])),flush=True)
+        'upright arrival after a half-turn', 'windowed rotation and drag',
+        '5000-image globe thumbnails, drag and cancel'])),flush=True)
 finally:
     for process in reversed(processes):stop(process)
     for log in logs:log.close()

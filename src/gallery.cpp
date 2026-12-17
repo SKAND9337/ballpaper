@@ -322,14 +322,17 @@ bool Gallery::ready()const{
 void Gallery::prepare(){
   if(width<=1 || height<=1 || items.empty())return;
   const float cell=globe()?std::min(width,height)*scale*2/std::sqrt(std::max(50.F,float(items.size()))): grid()&&!preview?std::max(width/columns(),height/(capacity()/columns()))*scale*1.3F:1024;
-  const int size=cell<=256?256:cell<=512?512:cell<=768?768:1024;
+  const int size=globe() && cell<=64?64:globe() && cell<=128?128:cell<=256?256:cell<=512?512:cell<=768?768:1024;
   if(decodeSize!=size){release();decodeSize=size;}
   std::set<std::size_t> needed;
   std::vector<std::size_t> priority;
   auto need=[&](std::size_t i){if(needed.insert(i).second)priority.push_back(i);};
   const auto cards=layout();
   // Visible cards first; speculative rows must never delay the viewport.
-  for(const auto& c:cards)if(!grid() || (c.y+c.height/2>0 && c.y-c.height/2<height))need(c.index);
+  if(globe()) {
+    // Layout is back-to-front for painting; load the readable centre first.
+    for(auto c=cards.rbegin();c!=cards.rend();++c)need(c->index);
+  } else for(const auto& c:cards)if(!grid() || (c.y+c.height/2>0 && c.y-c.height/2<height))need(c.index);
   if(selected<items.size())need(selected);
   for(const auto& c:cards)need(c.index);
   for(const auto& c:cards)if(c.secondaryIndex)need(*c.secondaryIndex);
@@ -347,7 +350,7 @@ void Gallery::prepare(){
     stable->subscription=cache.subscribeReady(stable->request,[this,stable](TextureHandle t){stable->texture=t;stable->failed=!t.valid();if(changed)changed();});
   }
   std::erase_if(assets,[&](auto& entry){if(needed.contains(entry.first))return false;entry.second->subscription.disconnect();cache.release(entry.second->request);return true;});
-  cache.trimUnused(grid()?48:8);
+  cache.trimUnused(grid() || globe()?48:8);
 }
 std::optional<std::size_t> Gallery::hit(float x,float y)const{
   if(x<0 || x>=width || ((!allowOverflow || grid()) && (y<0 || y>=height)))return {};
@@ -470,7 +473,7 @@ void Gallery::draw(RenderBackend& backend,const CustomDrawContext& c)const{
     glUniform3f(loc("radial_angles"),card.radialMin,card.radialMax,card.radialGap);
     glUniform1i(loc("shape"),particles?3:card.shape);glUniform1f(loc("opacity"),card.alpha*c.opacity);
     float pad=particles?0:.08F;
-    const auto vertices=cardMesh(card,chosenDeparture && expansion=="slat-turn"?0:pad);
+    const auto vertices=cardMesh(card,chosenDeparture && expansion=="slat-turn"?0:pad,std::max(c.pixelScaleX,c.pixelScaleY));
     auto point=static_cast<GLuint>(glGetAttribLocation(id,"point")),texture=static_cast<GLuint>(glGetAttribLocation(id,"texcoord"));
     glBindBuffer(GL_ARRAY_BUFFER,0);glVertexAttribPointer(point,3,GL_FLOAT,GL_FALSE,5*sizeof(float),vertices.data());glVertexAttribPointer(texture,2,GL_FLOAT,GL_FALSE,5*sizeof(float),vertices.data()+3);
     glEnableVertexAttribArray(point);glEnableVertexAttribArray(texture);glDrawArrays(GL_TRIANGLES,0,vertices.size()/5);glDisableVertexAttribArray(point);glDisableVertexAttribArray(texture);
