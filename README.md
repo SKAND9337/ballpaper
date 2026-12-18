@@ -260,6 +260,16 @@ always upright and undistorted, and only tiles near the rim are foreshortened.
 Short libraries still repeat images to cover the sphere. Globe remains an
 experimental picker layout.
 
+Once the library has been scanned, moons orbit the Globe and filter it: colour
+moons across the top, tag moons on the left, look-alike moons on the right, each
+row under its own header. While the moons show, zooming magnifies the globe's
+surface instead of growing the globe, so the moons stay where they are. A tag
+moon is a user tag, an XMP keyword, a folder or a filename series, and shows its
+name on hover. Click a moon to narrow the globe to it and click it again to drop
+it; one moon per row can be active, and rows combine. **Backspace** clears every
+moon. The wheel or a drag along a row slides moons that do not fit. Keywords are
+read from embedded XMP and `.xmp` sidecars and are never written back.
+
 **Fan** is layout **8** (`ballpaper --layer --view fan`). Every wallpaper is a
 radial sector of the same circle. Widths, taper and reach are automatic, so there
 are no independent angles or widths to match. The default 360° spread fills the
