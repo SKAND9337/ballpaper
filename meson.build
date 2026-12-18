@@ -23,6 +23,13 @@ layer_h = custom_target('layer-shell-header', input: layer_xml,
 layer_c = custom_target('layer-shell-code', input: layer_xml,
   output: 'wlr-layer-shell-protocol.c', depends: layer_h,
   command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+screencopy_xml = files('data/wlr-screencopy-unstable-v1.xml')
+screencopy_h = custom_target('screencopy-header', input: screencopy_xml,
+  output: 'screencopy-client.h', command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+screencopy_c = custom_target('screencopy-code', input: screencopy_xml,
+  output: 'screencopy-code.c', depends: screencopy_h, command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+screencopy_server_h = custom_target('screencopy-server-header', input: screencopy_xml,
+  output: 'screencopy-server.h', command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
 
 protocols = dependency('wayland-protocols', version: '>=1.31')
 blur_xml = protocols.get_variable(pkgconfig: 'pkgdatadir') / 'staging/ext-background-effect/ext-background-effect-v1.xml'
@@ -72,7 +79,7 @@ native = static_library('ballpaper-native', 'src/runtime.cpp', 'src/decoder.cpp'
 native_dep = declare_dependency(link_with: native,
   dependencies: [noctalia_ui_dep, dependency('libwebp'), common_dep])
 
-executable('ballpaper', ['src/picker.cpp', 'src/file_chooser.cpp', 'src/layout_editor.cpp', 'src/gallery.cpp', 'src/gallery_layout.cpp', 'src/glass.cpp', 'src/compositor_blur.cpp', blur_h, blur_c, 'src/slices.cpp', 'src/slice_node.cpp', 'src/background.cpp', layer_h, layer_c], dependencies: native_dep, install: true)
+executable('ballpaper', ['src/picker.cpp', 'src/file_chooser.cpp', 'src/layout_editor.cpp', 'src/gallery.cpp', 'src/gallery_layout.cpp', 'src/glass.cpp', 'src/compositor_blur.cpp', blur_h, blur_c, 'src/slices.cpp', 'src/desktop_capture.cpp', 'src/desktop_frost.cpp', screencopy_h, screencopy_c, 'src/slice_node.cpp', 'src/background.cpp', layer_h, layer_c], dependencies: native_dep, install: true)
 media_deps = [dependency('libavformat'), dependency('libavcodec'), dependency('libavutil'), dependency('libswscale'), dependency('libswresample'), dependency('libpulse')]
 executable('ballpaperd', ['src/daemon.cpp', 'src/background.cpp', 'src/video.cpp', 'src/media_stream.cpp', 'src/audio_output.cpp', layer_h, layer_c],
   dependencies: [native_dep, media_deps], install: true)
@@ -110,6 +117,8 @@ benchmark('globe-geometry', executable('globe-benchmark', 'tests/globe_benchmark
 test('facets', executable('facets-test', 'tests/facets_test.cpp', dependencies: common_dep))
 test('carousel-motion', executable('carousel-test', 'tests/carousel_test.cpp', dependencies: common_dep))
 test('layer-configuration', executable('layer-config-test', 'tests/layer_config_test.cpp', dependencies: common_dep))
+test('desktop-capture', executable('desktop-capture-test', ['tests/desktop_capture_test.cpp', 'src/desktop_capture.cpp', screencopy_h, screencopy_server_h, screencopy_c],
+  dependencies: [native_dep, dependency('wayland-server')]))
 pointer_xml = files('tests/wlr-virtual-pointer-unstable-v1.xml')
 pointer_h = custom_target('virtual-pointer-header', input: pointer_xml, output: 'virtual-pointer-client.h',
   command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
@@ -122,6 +131,7 @@ install_subdir('vendor/noctalia-ui/assets', install_dir: get_option('datadir') /
 install_data('README.md', 'THIRD_PARTY.md', 'PORTABLE_THEMES.md', install_dir: get_option('datadir') / 'doc/ballpaper')
 install_data('docs/backgrounds.md', install_dir: get_option('datadir') / 'doc/ballpaper/docs')
 install_data('LICENSE', 'data/wlr-layer-shell-LICENSE', 'data/notaker-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
+install_data('data/wlr-screencopy-unstable-v1.xml', install_dir: get_option('datadir') / 'licenses/ballpaper')
 install_data('vendor/noctalia-ui/LICENSE', rename: 'noctalia-ui-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
 install_data('vendor/compat/stb-LICENSE', 'data/ext-background-effect-LICENSE', install_dir: get_option('datadir') / 'licenses/ballpaper')
 

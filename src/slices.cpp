@@ -5,6 +5,7 @@
 #include "carousel.h"
 #include "gallery.h"
 #include "background.h"
+#include "desktop_frost.h"
 #include "process.h"
 #include "core/deferred_call.h"
 #include "core/timer_manager.h"
@@ -43,6 +44,7 @@ public:
     surface.setRenderContext(&runtime.renderer); surface.setSceneRoot(&root);
     // A cold library can take a minute to decode, so placeholders show once the wait passes the budget.
     surface.holdFirstFrameUntil([this, opened = std::chrono::steady_clock::now()] {
+      if(desktopCapture && desktopCapture->pending())return false;
       if(sliceView())return !panels.empty() && readyAt(motion.position);
       return gallery.ready() || std::chrono::steady_clock::now()-opened>=std::chrono::milliseconds(300);
     });
@@ -50,19 +52,51 @@ public:
     surface.setScaleChangedCallback([this](float) { rebuild(); });
     surface.setOutputChangedCallback([this](wl_output* output) {
       if (const auto* info = runtime.connection.findOutputByWl(output)) display = info->connectorName;
+      if(desktopCapture)surface.requestUpdate();
     });
     surface.setFrameTickCallback([this](float elapsed) { animate(elapsed); });
     surface.setPrepareFrameCallback([this](bool,bool) {
+      if(desktopCapture && !desktopCapture->pending()) {
+        // Automatic placement is only known after the first (transparent)
+        // buffer enters an output. Never flash a snapshot from another display.
+        root.setOpacity(display.empty()?0:1);
+        if(!display.empty()) {
+          frostNode->snapshot=desktopCapture->take(display);frostNode->markPaintDirty();
+          if(!frostNode->snapshot)std::cerr<<"ballpaper: Desktop frost capture unavailable; opening normal picker\n";
+          desktopCapture->changed={};desktopCapture=nullptr;
+        }
+      }
       if(!sliceView() && departure==Departure::Idle)updateGalleryInput();
     });
     runtime.connection.setKeyboardEventCallback([this](const KeyboardEvent& event) { keyboard(event); });
     // Losing focus never delivers the release, so a held arrow must not stay latched.
     runtime.connection.setKeyboardFocusCallback([this](wl_surface*,bool entered){if(!entered)gallery.releaseGlobeArrows();});
     runtime.connection.setPointerEventCallback([this](const PointerEvent& event) { pointer(event); });
+    if(this->config.desktopFrost) {
+      auto node=std::make_unique<DesktopFrostNode>();frostNode=node.get();root.addChild(std::move(node));
+      desktopCapture=&runtime.connection.extension<DesktopCapture>();
+      const auto started=std::chrono::steady_clock::now();
+      desktopCapture->changed=[this,started]{
+        if(!desktopCapture || desktopCapture->pending())return;
+        captureTimer.stop();
+        std::clog<<"ballpaper: Desktop capture completed in "
+          <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count()<<" ms\n";
+        surface.requestUpdate();
+      };
+      desktopCapture->start(display);
+      if(desktopCapture->pending())captureTimer.start(std::chrono::milliseconds(250),[this]{
+        if(!desktopCapture)return;
+        desktopCapture->cancel();
+        std::cerr<<"ballpaper: Desktop frost capture reached 250 ms deadline\n";
+        surface.requestUpdate();
+      });
+    }
     if (!surface.initialize()) throw std::runtime_error("This compositor cannot create a wallpaper selection layer");
     refreshBorderTheme();themeColourTimer.startRepeating(std::chrono::seconds(1),[this]{if(refreshBorderTheme())rebuild();});
   }
   ~Slices() {
+    captureTimer.stop();
+    if(desktopCapture){desktopCapture->changed={};desktopCapture->cancel();}
     themeColourTimer.stop();
     gallery.changed = {};
     alive = false;
@@ -94,6 +128,9 @@ private:
   ApplyWallpaper applyWallpaper;
   BackgroundSurface surface;
   RectNode root;
+  DesktopFrostNode* frostNode=nullptr;
+  DesktopCapture* desktopCapture=nullptr;
+  Timer captureTimer;
   Gallery gallery{runtime.textures};
   GalleryNode* galleryNode = nullptr;
   float pointerX=0,pointerY=0,hoverX=-1000,hoverY=-1000;
@@ -164,7 +201,8 @@ private:
     galleryNode = nullptr;
     for (auto& panel : panels) { panel->subscription.disconnect(); runtime.textures.release(panel->request); }
     panels.clear();
-    while (!root.children().empty()) root.removeChild(root.children().back().get());
+    for(std::size_t i=root.children().size();i>0;--i)
+      if(root.children()[i-1].get()!=frostNode)root.removeChild(root.children()[i-1].get());
   }
   std::size_t itemAt(long long index) const {
     const auto count = static_cast<long long>(order.size());
@@ -177,6 +215,7 @@ private:
     surface.setInputRegion({{0,start,static_cast<int>(surface.width()),std::max(0,end-start)}});
   }
   void rebuild() {
+    if(frostNode)frostNode->setSize(surface.width(),surface.height());
     if(departure==Departure::Moving){restorePicker();return;}
     if(departure==Departure::Installing || departure==Departure::Revealing) {
       root.setSize(surface.width(),surface.height());

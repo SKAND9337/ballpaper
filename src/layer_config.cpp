@@ -65,6 +65,7 @@ LayerConfig parseLayerConfig(const Json& json,int legacyGlobalDuration) {
   c.borderColor = json.value("border_color", c.borderColor); c.directory = json.value("directory", c.directory);
   c.borderThemeRole=json.value("border_theme_role",std::string{});
   c.view = json.value("view", c.view);
+  c.desktopFrost = json.value("desktop_frost", false);
   if(json.contains("layouts"))for(std::size_t i=0;i<c.layouts.size();++i) {
     const auto key=std::string(galleryIds[i]);if(!json["layouts"].contains(key))continue;
     const auto& j=json["layouts"][key];auto& s=c.layouts[i];
@@ -116,7 +117,7 @@ void saveLayerConfig(const LayerConfig& c) {
   }
   writeSettings(layerConfigPath(), {{"version", 1}, {"height_percent", c.height}, {"position_percent", c.position},
     {"gap", c.gap}, {"angle", c.angle}, {"corner_radius", c.radius}, {"border_width", c.borderWidth},
-    {"border_color", c.borderColor}, {"border_theme_role",c.borderThemeRole}, {"directory", c.directory}, {"view", c.view}, {"layouts", layouts}});
+    {"border_color", c.borderColor}, {"border_theme_role",c.borderThemeRole}, {"directory", c.directory}, {"view", c.view}, {"layouts", layouts}, {"desktop_frost",c.desktopFrost}});
 }
 float sliceDistance(float x, float y, float width, float height, float slope, float radius) {
   // Round a sheared rectangle in perpendicular side-distance space. Shared with the shader for hit-testing.

@@ -38,7 +38,7 @@ Json makeLookPack() {
   for(const auto& name:allowed) {
     const auto path=destination(name);if(!fs::is_regular_file(path))continue;
     auto value=name=="palette"?Json::parse(std::ifstream(path)):readSettings(path);
-    if(name=="layer")value.erase("directory");if(name=="palette")value.erase("wallpaper");
+    if(name=="layer"){value.erase("directory");value.erase("desktop_frost");}if(name=="palette")value.erase("wallpaper");
     pack["settings"][name]=value;
   }
   // A fresh installation still has an exportable default appearance.
@@ -59,7 +59,12 @@ fs::path importLookPack(const Json& pack) {
   try {
     for(const auto& [name,original]:pack["settings"].items()) {
       auto value=original;
-      if(name=="layer") {value.erase("directory");const auto existing=readSettings(layerConfigPath());if(existing.contains("directory"))value["directory"]=existing["directory"];}
+      if(name=="layer") {
+        value.erase("directory");const auto existing=readSettings(layerConfigPath());
+        if(existing.contains("directory"))value["directory"]=existing["directory"];
+        // Desktop capture is a local opt-in, never enabled by someone else's look pack.
+        value["desktop_frost"]=existing.value("desktop_frost",false);
+      }
       if(name=="palette") {value.erase("wallpaper");writeState(palettePath(),value);}else writeSettings(destination(name),value);
     }
   }catch(...) {

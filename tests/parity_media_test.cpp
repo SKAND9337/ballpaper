@@ -52,16 +52,22 @@ int main() {
     writeSettings(settingsPath("hooks.toml"),{{"argv",{"private-command"}}});
     saveOnlineSources({.bing=true});
     auto pack=makeLookPack();check(!pack["settings"].contains("hooks") && !pack["settings"]["layer"].contains("directory") && !pack["settings"]["palette"].contains("wallpaper"),"Look pack exported private paths or commands");
+    check(!pack["settings"]["layer"].contains("desktop_frost"),"Look pack exported the local capture opt-in");
     writeSettings(root/"look.toml",pack);check(readSettings(root/"look.toml")==pack,"Look pack TOML roundtrip failed");
     auto badPack=pack;badPack["settings"]["appearance"]["background_opacity"]=200;
     rejects([&]{importLookPack(badPack);});check(loadAppearance().opacity==43,"Invalid pack changed existing appearance");
     badPack=pack;badPack["settings"]["hooks"]={{"version",1}};rejects([&]{importLookPack(badPack);});
     badPack=pack;badPack["settings"]["schedule_transition"]={{"effect","custom-abc"}};rejects([&]{validateLookPack(badPack);});
     pack["settings"]["appearance"]["background_opacity"]=64;pack["settings"]["layer"]["directory"]="/unwanted";
+    pack["settings"]["layer"]["desktop_frost"]=true;
     const auto backup=importLookPack(pack);
     check(loadAppearance().opacity==64 && readSettings(backup/"appearance.toml")["background_opacity"]==43,"Look import or backup failed");
     check(!pack["settings"].contains("online-sources") && loadOnlineSources()==OnlineSources{.bing=true},"Look pack carried online source choices");
     check(loadLayerConfig().directory==layout.directory,"Look import replaced wallpaper directory");
+    check(!loadLayerConfig().desktopFrost,"Look import enabled desktop capture without opt-in");
+    layout.desktopFrost=true;saveLayerConfig(layout);
+    pack["settings"]["layer"]["desktop_frost"]=false;importLookPack(pack);
+    check(loadLayerConfig().desktopFrost,"Look import discarded the local capture opt-in");
     fs::remove_all(root);std::cout<<"Provider, palette, effect and playback checks passed\n";return 0;
   }catch(const std::exception& e){std::cerr<<e.what()<<'\n';fs::remove_all(root);return 1;}
 }

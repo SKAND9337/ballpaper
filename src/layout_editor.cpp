@@ -86,6 +86,7 @@ std::string_view placementHelp(int index, PlacementTool tool) {
   return {};
 }
 std::string_view settingHelp(std::string_view label) {
+  if(label=="Frozen desktop frost")return "Freeze and frost your desktop behind every fullscreen picker.";
   if(label=="Picker height")return "How much of your screen the picker covers.";
   if(label=="Picker position")return "0% is the top of the screen, 100% is the bottom.";
   if(label=="Card sizing")return "Keep the card shape, or set width and height separately.";

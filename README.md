@@ -240,7 +240,27 @@ is unchanged.
 
 Effects process Ballpaper's pixels only. Transparent holes reveal the actual
 live windows and desktop beneath; they do not distort those applications.
-No compositor shader extensions, screen capture or Umbriel-specific API is used.
+No compositor shader extensions or Umbriel-specific API is used.
+
+**Frozen desktop frost** is an optional backdrop for every fullscreen picker.
+It defaults to **Off**, including for existing configurations. Enable it under
+**Picker Styles → Customise → Appearance → Desktop backdrop · all pickers**, then
+save. Alternatively, set `desktop_frost = true` at the top level of
+`~/.config/ballpaper/layer.toml`. It does not affect the Library window.
+
+When enabled, Ballpaper captures the desktop before showing picker content,
+without the cursor, then blurs and darkens it with its own GLSL. The image stays
+frozen until the picker closes; no capture or blur runs continuously. Captures
+stay in memory and are discarded on exit. Switching picker layouts reuses the
+same image. Importing a look pack preserves your local opt-in choice.
+
+This currently requires the Wayland `wlr-screencopy` capture protocol, not native
+compositor blur or custom effects. If capture is unavailable, fails, or exceeds
+250 ms, the normal transparent picker opens instead. With automatic output
+placement, candidate outputs are captured before mapping; only the selected
+output is retained. An explicit `--output` captures only that output. Startup
+capture and shader preparation timings are printed to the terminal; preparation
+is CPU submission time, not a GPU timer.
 
 
 **Reset** restores only the style being edited. Wall and Hex default to a

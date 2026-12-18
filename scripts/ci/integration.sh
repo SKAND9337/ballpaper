@@ -9,3 +9,4 @@ unset BALLPAPER_LIBRARY_ASSETS_DIR
 python3 tests/integration.py
 python3 tests/native_video.py
 python3 tests/app_behavior.py
+python3 tests/desktop_frost.py

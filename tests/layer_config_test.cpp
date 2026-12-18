@@ -16,6 +16,12 @@ int main() {
   try {
     require(loadLayerConfig().height == 100, "Missing config must preserve fullscreen default");
     require(loadLayerConfig().view == "slices", "Old config must retain Slices");
+    require(!loadLayerConfig().desktopFrost && !parseLayerConfig({{"version",1}}).desktopFrost,
+      "Desktop capture must be opt-in for new and existing configurations");
+    auto frosted=loadLayerConfig();frosted.desktopFrost=true;saveLayerConfig(frosted);
+    require(loadLayerConfig().desktopFrost,"Desktop frost opt-in did not persist");
+    frosted.desktopFrost=false;saveLayerConfig(frosted);
+    require(!loadLayerConfig().desktopFrost,"Desktop frost opt-out did not persist");
     require(loadLayerConfig().layouts[0].slatPageTurns==2,"Picker default page turns changed");
     LayerConfig c{.height=55, .position=25, .gap=12, .angle=-16, .radius=24, .borderWidth=3,
       .borderColor="#12abcd", .directory="/wallpapers with spaces", .view="hand"};

@@ -100,6 +100,10 @@ and permissive notice retained in its header. The argument named `namespace`
 was renamed to `namespace_` for C++ generated-header compatibility. Ballpaper binds
 up to version 4; it does not use Umbriel compositor code.
 
+`data/wlr-screencopy-unstable-v1.xml` is the wlroots screen capture protocol,
+copyright © 2018 Simon Ser and © 2019 Andri Yngvason, MIT. Its full licence is
+retained in the XML and installed with Ballpaper's licence notices.
+
 `tests/wlr-virtual-pointer-unstable-v1.xml` also comes from the local Umbriel
 protocols tree, with its original permissive notice intact. It is used only by
 the isolated input test driver, which is not installed with Ballpaper.

@@ -106,6 +106,14 @@ try:
     # Keyboard navigation follows the tabs, and the animation plays in the editor.
     keys('-k','2',*['-k','Down']*8);shot('appearance')
     keys('-k','Right');save();assert layout('depth')['corner_radius']==28,'Arrow keys did not reach Appearance'
+    # Capturing the desktop requires a deliberate saved choice, shared by all styles.
+    assert saved().get('desktop_frost',False) is False,'Existing configuration opted into capture'
+    keys('-k','Down','-k','Down','-k','Down','-k','Right');shot('frost-opt-in')
+    assert saved()['desktop_frost'] is False,'Editing the capture choice saved it immediately'
+    save();assert saved()['desktop_frost'] is True,'Frost opt-in was not reachable in Appearance'
+    keys('-k','3');save();assert saved()['desktop_frost'] is True,'Changing styles lost the global opt-in'
+    keys('-k','2',*['-k','Down']*11,'-k','Left');save()
+    assert saved()['desktop_frost'] is False,'Could not turn desktop capture off'
     click(1010,149);time.sleep(.8)
     before=preview();time.sleep(.5);assert preview()!=before,'Animation did not play';shot('animation')
     # Afterwards it stays finished while the page redraws, until Space plays it again.

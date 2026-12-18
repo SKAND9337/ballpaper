@@ -7,6 +7,7 @@ struct LayerConfig {
   std::string borderColor = "#ffffff", directory, view = "slices";
   std::array<LayoutStyle,galleryIds.size()> layouts=defaultLayoutStyles();
   std::string borderThemeRole;
+  bool desktopFrost = false;
   bool operator==(const LayerConfig&) const = default;
 };
 fs::path layerConfigPath();

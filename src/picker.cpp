@@ -3009,6 +3009,9 @@ private:
       add("Border width",s.borderWidth,0,12,1," px");
     }
     rows.push_back({"Border colour",selectorBorderRole().empty()?selectorBorderColor():"Theme · "+selectorBorderRole(),true,[this](int){openBorderPicker();}});
+    section(StyleAppearance,"Desktop backdrop · all pickers");
+    choice("Frozen desktop frost",{"Off","On"},layerConfig.desktopFrost?1:0,
+      [this](int at){layerConfig.desktopFrost=at==1;});
     auto effectChoice=[&](const std::string& label,std::string& value,EffectRole role,const std::string& fallback,const std::string& fallbackLabel) {
       std::vector<std::string> ids{fallback},names{fallbackLabel};
       for(const auto& e:effectLibrary.effects)if(e.supports(role) && (e.enabled || e.id==value)){ids.push_back(e.id);names.push_back(e.name);}
