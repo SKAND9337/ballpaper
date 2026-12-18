@@ -36,7 +36,7 @@ blur_c = custom_target('background-effect-code', input: blur_xml, output: 'ext-b
 
 common_deps = [noctalia_theme_dep, dependency('nlohmann_json'), dependency('tomlplusplus'), dependency('threads'), dependency('libcurl'), dependency('libsecret-1'), dependency('gio-unix-2.0')]
 common = static_library('ballpaper-common', 'src/model.cpp', 'src/asset_paths.cpp', 'src/library.cpp', 'src/history.cpp', 'src/event_hooks.cpp', 'src/schedule.cpp', 'src/providers.cpp', 'src/online_sources.cpp', 'src/palette_library.cpp', 'src/playback_policy.cpp', 'src/bucket_loader.cpp', 'src/look_pack.cpp', 'src/ipc.cpp', 'src/process.cpp', 'src/theme.cpp', 'src/theme_model.cpp', 'src/native_theme.cpp', 'src/noctalia_transfer.cpp', 'src/theme_targets.cpp', 'src/noctalia_favorites.cpp', 'src/image_adjustments.cpp', 'src/app_palette.cpp', 'src/colour_picker.cpp', 'src/layer_config.cpp', 'src/appearance.cpp', 'src/buckets.cpp', 'src/workspaces.cpp', 'src/transition_config.cpp', 'src/effect_library.cpp', 'src/online.cpp', 'src/settings.cpp', 'src/wallhaven_api.cpp', 'src/wallhaven_sync.cpp', 'src/wallhaven_storage.cpp', 'src/wallpaper_actions.cpp', 'src/wallhaven_keyring.cpp',
-  'src/wallpaper_portal.cpp', 'src/wallpaper_service.cpp',
+  'src/wallpaper_portal.cpp', 'src/wallpaper_service.cpp', 'src/facets.cpp', 'src/xmp_keywords.cpp',
   dependencies: common_deps, include_directories: include_directories('src', 'vendor/noctalia-theme'))
 common_dep = declare_dependency(link_with: common, dependencies: common_deps,
   include_directories: include_directories('src'))
@@ -105,6 +105,7 @@ test('app-palette', executable('app-palette-test', 'tests/app_palette_test.cpp',
 test('transition-configuration', executable('transition-config-test', 'tests/transition_config_test.cpp', dependencies: common_dep))
 test('gallery-layout', executable('gallery-layout-test', 'tests/gallery_layout_test.cpp', 'src/gallery_layout.cpp', include_directories: include_directories('src')))
 benchmark('globe-geometry', executable('globe-benchmark', 'tests/globe_benchmark.cpp', 'src/gallery_layout.cpp', include_directories: include_directories('src')))
+test('facets', executable('facets-test', 'tests/facets_test.cpp', dependencies: common_dep))
 test('carousel-motion', executable('carousel-test', 'tests/carousel_test.cpp', dependencies: common_dep))
 test('layer-configuration', executable('layer-config-test', 'tests/layer_config_test.cpp', dependencies: common_dep))
 pointer_xml = files('tests/wlr-virtual-pointer-unstable-v1.xml')
