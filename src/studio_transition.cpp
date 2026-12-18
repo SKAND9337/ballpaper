@@ -1,10 +1,12 @@
 #include "studio_transition.h"
+#include "particle_swarm.h"
 #include "asset_paths.h"
 #include "transition_shaders.h"
 #include "studio_shaders.h"
 #include "render/backend/render_backend.h"
 #include "render/core/shader_program.h"
 #include <fstream>
+#include <algorithm>
 #include <stdexcept>
 namespace ballpaper {
 namespace {
@@ -59,7 +61,7 @@ mat3 studio_transpose(mat3 m) {
 }
 )";
     fragment += studio::common;
-    if (index != 2) { fragment += studio::environment; fragment += studio::world; loadEnvironment(); }
+    if (index < 2) { fragment += studio::environment; fragment += studio::world; loadEnvironment(); }
     fragment += index == 0 ? studio::sunlit_arcade : index == 1 ? studio::slat_turn : studio::photo_cutout;
     fragment += R"(
 void main() {
@@ -72,10 +74,12 @@ void main() {
 )";
     shader.create(transitionVertex, fragment.c_str()); return shader.id();
   }
+
 };
 int fitNumber(const std::string& fit) { return fit == "cover" ? 0 : fit == "contain" ? 1 : fit == "center" ? 3 : 2; }
 }
 void drawStudioTransition(const TransitionNode& node, RenderBackend& backend, const CustomDrawContext& c) {
+  if (node.config.effect == "particle-swarm") { drawParticleSwarm(node, backend, c); return; }
   auto& program = backend.extension<StudioProgram>();
   const int index = node.config.effect == "sunlit-arcade" ? 0 : node.config.effect == "slat-turn" ? 1 : 2;
   const auto id = program.initialize(index);
@@ -91,14 +95,17 @@ void drawStudioTransition(const TransitionNode& node, RenderBackend& backend, co
   glUniform1i(loc("opaque_stage"), node.opaqueStage);
   glUniform1i(loc("transparent_target"), node.transparentTarget);
   glUniform1i(loc("selection_expansion"), node.selectionExpansion);
-  // skwd's neutral Studio palette; the geometry and lighting remain the reference's originals.
+  glUniform1i(loc("cutout_shape"), std::ranges::find(cutoutShapes,node.config.cutoutShape)-cutoutShapes.begin());
+  glUniform1f(loc("cutout_sides"), node.config.cutoutSides);
+  glUniform1f(loc("slat_page_turns"), node.config.slatPageTurns);
+  // skwd's neutral Studio palette and original volumetric lighting.
   glUniform3f(loc("u_studio_surface"), 12/255.0F, 16/255.0F, 21/255.0F);
   glUniform3f(loc("u_studio_surface_variant"), 31/255.0F, 37/255.0F, 44/255.0F);
   glUniform3f(loc("u_studio_primary_container"), 181/255.0F, 191/255.0F, 203/255.0F);
   glUniform3f(loc("u_studio_secondary_container"), 70/255.0F, 73/255.0F, 78/255.0F);
   glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, node.current.id.value()); glUniform1i(loc("incoming"), 0);
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, old.id.value()); glUniform1i(loc("outgoing"), 1);
-  if (index != 2) {
+  if (index < 2) {
     glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, program.environment); glUniform1i(loc("u_studio_environment"), 2);
   }
   const GLfloat points[]{0,0, 1,0, 0,1, 0,1, 1,0, 1,1};

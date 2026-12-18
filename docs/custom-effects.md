@@ -11,6 +11,22 @@ The app preview and desktop use the same effect renderer. Imported effects are
 tagged **Automatic swap** and are used for wallpaper rotation. Picker departure
 and expansion have their own motion effects.
 
+**Spinning slats** has a **Page turns** control in its effect editor and in
+**Picker Styles → Animation** when selected as the expansion effect. Each turn
+means 180°: the default 2 is one full revolution; 0 disables the page rotation.
+Choose 0–8 independently of the individual slats' slower spin. The picker and
+automatic wallpaper rotation save their settings separately.
+**Photo cutout** defaults to Diamond and also offers
+Scalloped, Circle, Polygon and Star shapes. Polygon sides and star points are adjustable from 3 to 12 in the
+effect editor; Save retains the shape with your automatic rotation settings.
+
+**Particle swarm** lifts particles from concentrated accent/highlight regions in
+the outgoing wallpaper. Successive generations multiply into a swirling storm
+that obscures the whole page, change to the incoming highlights' colours and
+gather at those highlight points. The incoming paper appears beneath the dense
+storm and emerges as the particles coalesce. Regions are selected automatically
+from image samples; its default duration is 4.2 seconds.
+
 ## A working package
 
 Try [Soft diamond](../data/effects/soft-diamond.json), or create a file containing:

@@ -607,13 +607,25 @@ Unreadable images are skipped. A single image remains still.
 The effect library also includes three **skwd Studio** transitions from the
 [reference animation](https://github.com/user-attachments/assets/5c082aa5-d946-4b7d-b613-488ee1afcb64):
 **Sunlit arcade** (camera movement through lit columns), **Spinning slats**
-(a rotating three-dimensional assembly), and **Photo cutout** (a scalloped mask,
+(configurable page rotation with slower individual slats), and **Photo cutout** (a configurable mask,
 monochrome stage and colour reveal). Click the effect name to return to the library, or use
 the adjacent arrows / E to cycle effects. Choosing a Studio effect loads its
 original timing: 3.1 seconds for Arcade, 3.4 seconds for Slats/Cutout; duration
 remains editable. These effects follow their own choreography rather than the
 Slide/Wipe direction control. They use adapted MIT-licensed skwd shaders and
 lighting resources, with attribution in `THIRD_PARTY.md`; no Rust is required.
+
+Spinning slats has a **Page turns** slider in the transition editor and in
+**Picker Styles → Animation** for slat expansion. One turn means 180°; the default
+2 gives one full revolution. Choose 0–8 without changing the individual slat spin.
+
+Photo cutout defaults to Diamond, with Scalloped, Circle, Polygon and Star also available; polygons
+and stars have an adjustable 3–12 side/point count. **Particle swarm** is a new
+4.2-second effect: particles lift from concentrated accent/highlight regions,
+multiply into a swirling storm that obscures the page, change colour and gather
+at the incoming image's highlight points. The new image emerges as the storm
+coalesces. Save in the effect
+editor retains the cutout controls and duration for automatic rotation.
 
 The Effects library includes automatic wallpaper swaps, departures and expansions. Role tags and the role filter show where each effect can
 be used. Search includes names, descriptions and roles. **Hide** removes a card

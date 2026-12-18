@@ -25,8 +25,10 @@ Ballpaper converts the shaders to GLES 2 syntax, replaces texture reads with the
 shared wallpaper-fitting sampler, uses logical-pixel edge antialiasing for the
 photo cutout, and adds exact endpoint/opacity handling. Shader strings are
 embedded at build time; the packed lighting texture is installed beside the app.
-Geometry, sequencing, easing, lighting and the neutral arcade palette follow
-the reference. No wallpapers from the demonstration are bundled.
+Geometry, lighting and the neutral arcade palette follow the reference.
+Ballpaper extends the slat rotation through the full expansion and adds cutout
+shape controls. The `particle_*.glsl` shaders are original
+Ballpaper effects. No wallpapers from the demonstration are bundled.
 
 ## Community workspace transitions
 

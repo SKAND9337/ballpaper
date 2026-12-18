@@ -75,8 +75,8 @@ TextureHandle effectTexture(RenderBackend& backend,TextureHandle image,const Tra
     return {};
   }
 }
-TextureHandle slatExpansionTexture(RenderBackend& backend,TextureHandle image,float progress,float width,float height,float scale) {
-  TransitionConfig effect;effect.effect="slat-turn";
+TextureHandle slatExpansionTexture(RenderBackend& backend,TextureHandle image,float progress,float width,float height,float scale,int pageTurns) {
+  TransitionConfig effect;effect.effect="slat-turn";effect.slatPageTurns=pageTurns;
   return effectTexture(backend,image,effect,progress,width,height,scale);
 }
 }

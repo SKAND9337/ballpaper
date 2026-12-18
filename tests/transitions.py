@@ -13,11 +13,12 @@ parser=argparse.ArgumentParser()
 parser.add_argument('--umbriel',type=Path)
 parser.add_argument('--niri',type=Path)
 parser.add_argument('--community',action='store_true',help='Exercise all bundled community effects')
-parser.add_argument('--studio',action='store_true',help='Exercise the three reference Studio effects')
+parser.add_argument('--studio',action='store_true',help='Exercise the Studio effects')
+parser.add_argument('--desktop-only',action='store_true',help='Check desktop rotation without the legacy preview UI sequence')
 args=parser.parse_args()
 env=dict(os.environ,XDG_RUNTIME_DIR=str(RUNTIME),XDG_STATE_HOME=str(ARTIFACTS/'state'),
          XDG_CONFIG_HOME=str(ARTIFACTS/'config'),XDG_CACHE_HOME=str(ARTIFACTS/'cache'),
-         WLR_BACKENDS='headless',WLR_HEADLESS_OUTPUTS='1',WLR_RENDERER='gles2',LIBGL_ALWAYS_SOFTWARE='1',
+         WLR_BACKENDS='headless',WLR_HEADLESS_OUTPUTS='1',WLR_RENDERER=os.environ.get('BALLPAPER_TEST_RENDERER','gles2'),LIBGL_ALWAYS_SOFTWARE='1',
          BALLPAPER_SOCKET=str(RUNTIME/'ballpaper.sock'),DBUS_SYSTEM_BUS_ADDRESS='unix:path=/nonexistent')
 for key in ('WAYLAND_DISPLAY','DISPLAY','SWAYSOCK','NIRI_SOCKET','UMBRIEL_SOCKET','HYPRLAND_INSTANCE_SIGNATURE','DBUS_SESSION_BUS_ADDRESS'):env.pop(key,None)
 if 'BALLPAPER_TEST_BIN' in os.environ:env.pop('BALLPAPER_LIBRARY_ASSETS_DIR',None)
@@ -66,7 +67,7 @@ try:
     if args.niri:output=wait_for(lambda:ctl('status')['outputs'][0]['name'],'Niri output missing')
     ctl('buckets','create','Effect test');ctl('buckets','add','Effect test',paths[0]);ctl('buckets','activate','Effect test')
     results=[]
-    cases=[('sunlit-arcade','left'),('slat-turn','left'),('photo-cutout','left')] if args.studio else [('instant','left'),('crossfade','left'),('slide','left'),('wipe','left'),('dissolve','left'),('wipe','right'),('slide','up'),('wipe','down')]
+    cases=[('sunlit-arcade','left'),('slat-turn','left'),('photo-cutout','left'),('particle-swarm','left')] if args.studio else [('instant','left'),('crossfade','left'),('slide','left'),('wipe','left'),('dissolve','left'),('wipe','right'),('slide','up'),('wipe','down')]
     community=read_data(ROOT/'data/transitions/community/catalog.json')
     if args.community:cases=[(item['id'],'up' if item['id']=='workspace-transporter' else 'down') for item in community]+[(effect,direction) for effect in ('workspace-crt-scanline','workspace-melt') for direction in ('up','down')]+[('wipe','right')]
     for effect,direction in cases:
@@ -86,7 +87,7 @@ try:
         # Allow the background effect to settle before checking its endpoint.
         # Require exact desktop pixels after the rotation settles.
         wait_for(lambda:all(pixel(screen(),x,y)==blue for x,y in ((144,500),(720,500),(1296,500),(720,100),(720,900))),f'{effect} did not finish',timeout=3)
-        if args.community:
+        if args.community or args.studio:
             assert any(row != [red]*7 and row != [blue]*7 for row in samples),f'{effect} had no intermediate animation'
         if effect=='instant':assert all(c in (red,blue) for row in samples for c in row),'Instant blended'
         if effect=='crossfade':assert any(blue[0]+10<c[0]<red[0]-10 for row in samples for c in row),'Crossfade has no intermediate frames'
@@ -108,7 +109,7 @@ try:
     wait_for(lambda:ctl('status')['outputs'][0]['pending'] is None,'Rapid changes stuck')
     time.sleep(.9);assert pixel(screen(),720,500)==blue,'Rapid changes missed final image'
     # The UI is maximised by Sway; Umbriel rendering is exercised above without assuming its window placement.
-    if not args.umbriel and not args.niri:
+    if not args.umbriel and not args.niri and not args.desktop_only:
         ctl('buckets','activate','all');time.sleep(1.2)
         configure('crossfade',duration=600,interval=1000)
         assignment_state=ARTIFACTS/'state/ballpaper/state.json'
@@ -224,7 +225,7 @@ try:
             keys('-k','Right');time.sleep(.7);screenshot('community-library-transition')
         keys('-k','Escape','-k','Escape','-k','Escape');wait_for(lambda:app.poll() is not None,'Reopened app did not close')
         assert app.returncode==0
-    print(json.dumps(dict(result='passed',effects=results,library_preview=not bool(args.umbriel or args.niri),artifacts=str(ARTIFACTS)),indent=2),flush=True)
+    print(json.dumps(dict(result='passed',effects=results,library_preview=not bool(args.umbriel or args.niri or args.desktop_only),artifacts=str(ARTIFACTS)),indent=2),flush=True)
 finally:
     for process in reversed(processes):stop(process)
     for log in logs:log.close()

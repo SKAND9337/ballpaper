@@ -9,6 +9,9 @@ fs::path transitionConfigPath(TransitionUse use) {
   return settingsPath(use==TransitionUse::Library ? "library-transitions.toml" : "transitions.toml");
 }
 void validateTransitionConfig(const TransitionConfig& c) {
+  if(c.slatPageTurns<0 || c.slatPageTurns>maxSlatPageTurns)throw std::runtime_error("Slat page turns must be 0–8 (180 degrees each)");
+  if(std::ranges::find(cutoutShapes,c.cutoutShape)==cutoutShapes.end())throw std::runtime_error("Unknown cutout shape");
+  if(c.cutoutSides<3 || c.cutoutSides>12)throw std::runtime_error("Cutout sides must be 3–12");
   if(c.selection!="fixed" && c.selection!="random" && c.selection!="set")throw std::runtime_error("Unknown transition selection");
   if(c.effects.size()>256 || (c.selection=="set" && c.effects.empty()))throw std::runtime_error("Choose at least one effect for the random set");
   std::vector<std::string> seen;
@@ -46,6 +49,9 @@ TransitionConfig parseTransitionConfig(const Json& data,TransitionUse use) {
     data.value("duration_ms", 300), data.value("preview_interval_ms", 3000),
     data.value("window_reveal_start_percent", 70), data.value("window_reveal_duration_ms", 900)};
   c.effect=std::string(migratedEffect(c.effect));
+  c.cutoutShape=data.value("cutout_shape",c.cutoutShape);
+  c.cutoutSides=data.value("cutout_sides",6);
+  c.slatPageTurns=data.value("slat_page_turns",c.slatPageTurns);
   if(use==TransitionUse::Schedule){c.selection=data.value("selection","fixed");c.effects=data.value("effects",std::vector<std::string>{});}
   validateTransitionConfig(c);
   c.direction = effectiveTransitionDirection(c.effect, c.direction);
@@ -57,6 +63,8 @@ void saveTransitionConfig(const TransitionConfig& c, TransitionUse use) {
   Json data{{"version", 1}, {"effect", c.effect}, {"direction", effectiveTransitionDirection(c.effect, c.direction)},
     {"duration_ms", c.duration}, {"preview_interval_ms", c.interval},
     {"window_reveal_start_percent", c.revealStart}, {"window_reveal_duration_ms", c.revealDuration}};
+  data["cutout_shape"]=c.cutoutShape;data["cutout_sides"]=c.cutoutSides;
+  data["slat_page_turns"]=c.slatPageTurns;
   if(use==TransitionUse::Schedule){data["selection"]=c.selection;data["effects"]=c.effects;}
   writeSettings(transitionConfigPath(use),data);
 }

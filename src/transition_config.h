@@ -14,6 +14,7 @@ inline int communityTransitionIndex(std::string_view id) {
   int i=0;for(const auto& e:builtinEffects)if(e.renderer==EffectRenderer::Community){if(e.id==id)return i;++i;}return -1;
 }
 inline constexpr std::array<std::string_view,4> transitionDirections{"left","right","up","down"};
+inline constexpr std::array<std::string_view,5> cutoutShapes{"scalloped","circle","polygon","star","diamond"};
 inline TransitionMotion transitionMotion(std::string_view id) {
   if(id.starts_with("custom-"))return TransitionMotion::Cardinal;
   const auto* e=builtinEffect(id);return e?e->motion:TransitionMotion::Fixed;
@@ -36,6 +37,9 @@ struct TransitionConfig {
   std::string shader; // Resolved at load/configure time; never stored in settings.
   std::string selection = "fixed"; // Schedule only: fixed, random, or set.
   std::vector<std::string> effects;
+  std::string cutoutShape = "diamond";
+  int cutoutSides = 6;
+  int slatPageTurns = defaultSlatPageTurns;
   bool operator==(const TransitionConfig&) const = default;
 };
 enum class TransitionUse { Schedule, Library };

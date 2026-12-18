@@ -253,7 +253,7 @@
     layerConfig.view=draft.view;
     // These choices add rows, or turn the fan. Repeat them to find the defaults of what they affect.
     std::vector<SelectorRow> choices;
-    for(const auto* label:{"Card sizing","Selected size","Screen edge"}) {
+    for(const auto* label:{"Card sizing","Selected size","Screen edge","Expansion effect"}) {
       const auto untouched=selectorRows();
       const auto from=std::ranges::find(untouched,label,&SelectorRow::label),chosen=std::ranges::find(rows,label,&SelectorRow::label);
       if(from==untouched.end() || chosen==rows.end())continue;

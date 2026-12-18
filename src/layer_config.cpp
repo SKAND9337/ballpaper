@@ -25,6 +25,7 @@ void validateLayerConfig(const LayerConfig& c) {
     if(s.departureEffect!="default" && !supportsEffect(s.departureEffect,Departure) && s.departureEffect!="slide")throw std::runtime_error("Unknown layer departure effect");
     if(s.expansionEffect!="default" && !supportsEffect(s.expansionEffect,Expansion))throw std::runtime_error("Effect cannot expand a selection");
     range(s.expansionDuration,500,10000,"expansion duration");
+    range(s.slatPageTurns,0,maxSlatPageTurns,"slat page turns");
     range(s.departureDuration,500,10000,"departure duration");range(s.fullscreenHold,0,3000,"fullscreen hold");
     range(s.height,10,100,"layout height");range(s.position,0,100,"layout position");
     range(s.cardWidth,10,90,"card width");range(s.cardHeight,10,i==7?250:100,"card height");
@@ -90,6 +91,7 @@ LayerConfig parseLayerConfig(const Json& json,int legacyGlobalDuration) {
     const auto oldExpansion=s.departureEffect=="slide"?std::string("slide-apart"):s.departureEffect;
     s.expansionEffect=j.value("expansion_effect",oldExpansion=="default" || supportsEffect(oldExpansion,Expansion)?oldExpansion:std::string("unfold"));
     s.expansionDuration=j.value("expansion_duration_ms",s.departureDuration);
+    s.slatPageTurns=j.value("slat_page_turns",s.slatPageTurns);
   }
   validateLayerConfig(c); return c;
 }
@@ -110,7 +112,7 @@ void saveLayerConfig(const LayerConfig& c) {
       {"fan_rotation_degrees",s.fanRotation},
       {"fan_gap_px",s.fanGap},{"fan_opening_percent",s.fanOpening},{"fan_wallpaper_count",s.fanCount},
       {"departure_effect",s.departureEffect},{"departure_duration_ms",s.departureDuration},{"fullscreen_hold_ms",s.fullscreenHold},
-      {"expansion_effect",s.expansionEffect},{"expansion_duration_ms",s.expansionDuration}};
+      {"expansion_effect",s.expansionEffect},{"expansion_duration_ms",s.expansionDuration},{"slat_page_turns",s.slatPageTurns}};
   }
   writeSettings(layerConfigPath(), {{"version", 1}, {"height_percent", c.height}, {"position_percent", c.position},
     {"gap", c.gap}, {"angle", c.angle}, {"corner_radius", c.radius}, {"border_width", c.borderWidth},

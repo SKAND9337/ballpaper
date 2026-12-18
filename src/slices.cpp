@@ -143,6 +143,7 @@ private:
   int fullscreenHold=300;
   float expansionDuration=2200;
   std::string expansionEffect;
+  int slatPageTurns=defaultSlatPageTurns;
   bool wallpaperInstalled=false;
 
   void restorePicker() {
@@ -306,6 +307,7 @@ private:
         node.slope=card.slope;node.sliceWidth=card.sliceWidth;node.style.radius=card.radius;
         node.style.borderWidth=config.borderWidth*(1-card.unfold);node.flatten=card.unfold;
         node.expansionEffect=chosen?expansionEffect:"";node.expansionProgress=expansionProgress;
+        node.slatPageTurns=slatPageTurns;
         node.markPaintDirty();
       }
     } else gallery.setDepartureProgress(departureProgress,expansionProgress);
@@ -418,6 +420,7 @@ private:
     const auto& style=config.layouts[static_cast<int>(gallery.view)];
     departureDuration=style.departureDuration;fullscreenHold=style.fullscreenHold;
     expansionDuration=style.expansionDuration;
+    slatPageTurns=style.slatPageTurns;
     expansionEffect=style.expansionEffect=="default"?std::string(defaultMotion(gallery.view)):style.expansionEffect;
     revealDuration=settings.revealDuration;
     settings.effect="instant";

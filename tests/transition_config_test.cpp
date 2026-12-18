@@ -22,6 +22,32 @@ int main() {
     require(SelectionTiming{500,500,0,900}.revealProgress(500)==0,"Zero hold skipped the expansion");
     require(loadTransitionConfig() == TransitionConfig{}, "Missing config changed existing crossfade default");
     require(loadTransitionConfig(TransitionUse::Library)==TransitionConfig{},"Library default changed");
+    require(parseTransitionConfig(Json::object()).slatPageTurns==2,"Default page turns must be two half-turns");
+    for(int turns=0;turns<=maxSlatPageTurns;++turns) {
+      TransitionConfig slats;slats.effect="slat-turn";slats.slatPageTurns=turns;
+      for(auto use:{TransitionUse::Schedule,TransitionUse::Library}) {
+        saveTransitionConfig(slats,use);require(loadTransitionConfig(use)==slats,"Page turns did not persist");
+      }
+    }
+    for(int turns:{-1,maxSlatPageTurns+1}) {
+      bool rejected=false;try{parseTransitionConfig(Json{{"slat_page_turns",turns}});}catch(...){rejected=true;}
+      require(rejected,"Out-of-range page turns accepted");
+    }
+    for(auto shape:cutoutShapes) for(int sides:{3,6,12}) {
+      TransitionConfig cutout;cutout.effect="photo-cutout";cutout.cutoutShape=shape;cutout.cutoutSides=sides;
+      for(auto use:{TransitionUse::Schedule,TransitionUse::Library}) {
+        saveTransitionConfig(cutout,use);require(loadTransitionConfig(use)==cutout,"Cutout controls did not persist");
+      }
+    }
+    for(auto invalid: {Json{{"cutout_shape","unknown"}},Json{{"cutout_sides",2}},Json{{"cutout_sides",13}}}) {
+      bool rejected=false;try{parseTransitionConfig(invalid);}catch(...){rejected=true;}
+      require(rejected,"Invalid cutout geometry accepted");
+    }
+    require(parseTransitionConfig(Json::object()).cutoutShape=="diamond","Missing shape did not default to diamond");
+    require(parseTransitionConfig(Json{{"cutout_shape","scalloped"}}).cutoutShape=="scalloped","Explicit shape was overwritten by default");
+    TransitionConfig swarm;swarm.effect="particle-swarm";swarm.duration=4200;
+    saveTransitionConfig(swarm);require(loadTransitionConfig()==swarm,"Particle swarm did not persist");
+    saveTransitionConfig(TransitionConfig{});
     const TransitionConfig library{"wipe","right",1900,3000,100,500};
     saveTransitionConfig(library,TransitionUse::Library);
     require(loadTransitionConfig()==TransitionConfig{},"Library save changed the schedule");

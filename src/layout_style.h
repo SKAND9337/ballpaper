@@ -50,6 +50,7 @@ struct LayoutStyle {
   int departureDuration=2200,fullscreenHold=300;
   std::string expansionEffect="default";
   int expansionDuration=2200;
+  int slatPageTurns=defaultSlatPageTurns;
   bool independentCardSize=false;
   bool separatePreview=false;
   float previewWidth=52, previewHeight=88;

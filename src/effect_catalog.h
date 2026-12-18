@@ -2,6 +2,7 @@
 #include <array>
 #include <string_view>
 namespace ballpaper {
+inline constexpr int defaultSlatPageTurns = 2, maxSlatPageTurns = 8; // Each page turn is 180 degrees.
 enum EffectRole : unsigned { Wallpaper=1, Departure=2, Expansion=4 };
 enum class EffectRenderer { Basic, Studio, Community, Motion };
 enum class TransitionMotion { Fixed, Falling, Vertical, Cardinal };
@@ -21,7 +22,8 @@ inline constexpr std::array builtinEffects{
   BuiltinEffect{"dissolve", "Dissolve", "Reveal the new image through scattered pixels.", 300, Wallpaper, EffectRenderer::Basic, TransitionMotion::Fixed},
   BuiltinEffect{"sunlit-arcade", "Sunlit arcade", "Move through a sunlit, three-dimensional arcade.", 3100, Wallpaper, EffectRenderer::Studio, TransitionMotion::Fixed},
   BuiltinEffect{"slat-turn", "Spinning slats", "Rotate a set of slats to reveal the next image.", 3400, Wallpaper | Expansion, EffectRenderer::Studio, TransitionMotion::Fixed},
-  BuiltinEffect{"photo-cutout", "Photo cutout", "Lift a scalloped photo cutout into colour.", 3400, Wallpaper, EffectRenderer::Studio, TransitionMotion::Fixed},
+  BuiltinEffect{"photo-cutout", "Photo cutout", "Lift a circle, polygon, star or scalloped cutout into colour.", 3400, Wallpaper, EffectRenderer::Studio, TransitionMotion::Fixed},
+  BuiltinEffect{"particle-swarm", "Particle swarm", "Particles lift from accents, multiply to obscure the page and gather at the next image's highlights.", 4200, Wallpaper, EffectRenderer::Studio, TransitionMotion::Fixed},
   BuiltinEffect{"arcane-anomaly", "The Anomaly", "Warp the image through an arcane distortion.", 1050, Wallpaper, EffectRenderer::Community, TransitionMotion::Fixed},
   BuiltinEffect{"fractal-iris", "Fractal Iris", "Open a patterned, fractal iris.", 1100, Wallpaper, EffectRenderer::Community, TransitionMotion::Fixed},
   BuiltinEffect{"ghostly-tear", "Ghostly Tear", "Tear through a ghostly, translucent veil.", 1200, Wallpaper, EffectRenderer::Community, TransitionMotion::Fixed},

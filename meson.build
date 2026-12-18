@@ -42,7 +42,9 @@ common_dep = declare_dependency(link_with: common, dependencies: common_deps,
   include_directories: include_directories('src'))
 studio_sources = files('data/transitions/studio/common.glsl', 'data/transitions/studio/environment.glsl',
   'data/transitions/studio/world.glsl', 'data/transitions/studio/sunlit_arcade.glsl',
-  'data/transitions/studio/slat_turn.glsl', 'data/transitions/studio/photo_cutout.glsl')
+  'data/transitions/studio/slat_turn.glsl', 'data/transitions/studio/photo_cutout.glsl',
+  'data/transitions/studio/particle_swarm.glsl', 'data/transitions/studio/particle_vertex.glsl',
+  'data/transitions/studio/particle_fragment.glsl')
 studio_header = custom_target('studio-shaders', input: studio_sources, output: 'studio_shaders.h',
   command: [find_program('python3'), files('scripts/embed_shaders.py'), '@OUTPUT@', '@INPUT@'])
 community_sources = files(
@@ -65,7 +67,7 @@ community_sources = files(
   'data/transitions/community/workspace-venetian-blinds.glsl')
 community_header = custom_target('community-shaders', input: community_sources, output: 'community_shaders.h',
   command: [find_program('python3'), files('scripts/embed_shaders.py'), '@OUTPUT@', '@INPUT@'])
-native = static_library('ballpaper-native', 'src/runtime.cpp', 'src/decoder.cpp', 'src/background_targets.cpp', 'src/greeter_publish.cpp', 'src/desktop_launcher.cpp', 'src/transition.cpp', 'src/custom_transition.cpp', 'src/selection_effect.cpp', 'src/studio_transition.cpp', studio_header, 'src/community_transition.cpp', community_header,
+native = static_library('ballpaper-native', 'src/runtime.cpp', 'src/decoder.cpp', 'src/background_targets.cpp', 'src/greeter_publish.cpp', 'src/desktop_launcher.cpp', 'src/transition.cpp', 'src/custom_transition.cpp', 'src/selection_effect.cpp', 'src/studio_transition.cpp', 'src/particle_swarm.cpp', studio_header, 'src/community_transition.cpp', community_header,
   dependencies: [noctalia_ui_dep, dependency('libwebp'), common_dep])
 native_dep = declare_dependency(link_with: native,
   dependencies: [noctalia_ui_dep, dependency('libwebp'), common_dep])
@@ -131,6 +133,7 @@ install_subdir('data/previews', install_dir: get_option('datadir') / 'ballpaper'
 install_subdir('data/logos', install_dir: get_option('datadir') / 'ballpaper')
 
 test('effect-library', executable('effect-library-test', 'tests/effect_library_test.cpp', dependencies: common_dep))
+executable('studio-frames', 'tests/studio_frames.cpp', dependencies: native_dep)
 test('colour-picker', executable('colour-picker-test', 'tests/colour_picker_test.cpp', dependencies: common_dep))
 test('layout-editor', executable('layout-editor-test', 'tests/layout_editor_test.cpp', 'src/layout_editor.cpp', 'src/gallery_layout.cpp', dependencies: native_dep))
 

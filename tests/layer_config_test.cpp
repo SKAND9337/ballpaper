@@ -16,6 +16,7 @@ int main() {
   try {
     require(loadLayerConfig().height == 100, "Missing config must preserve fullscreen default");
     require(loadLayerConfig().view == "slices", "Old config must retain Slices");
+    require(loadLayerConfig().layouts[0].slatPageTurns==2,"Picker default page turns changed");
     LayerConfig c{.height=55, .position=25, .gap=12, .angle=-16, .radius=24, .borderWidth=3,
       .borderColor="#12abcd", .directory="/wallpapers with spaces", .view="hand"};
     saveLayerConfig(c); const auto loaded = loadLayerConfig();
@@ -63,12 +64,14 @@ int main() {
     for(std::size_t i=0;i<c.layouts.size();++i) {
       auto& style=c.layouts[i];style.departureEffect=departureEffects[i+1];
       style.departureDuration=500+static_cast<int>(i)*300;style.fullscreenHold=static_cast<int>(i)*100;
+      style.slatPageTurns=static_cast<int>(i);
     }
     c.layouts[0].departureEffect="scatter";c.layouts[0].expansionEffect="unfold";
     c.layouts[0].expansionDuration=1700;
     saveLayerConfig(c);const auto departures=loadLayerConfig();
     for(std::size_t i=0;i<c.layouts.size();++i)require(
       departures.layouts[i].departureEffect==c.layouts[i].departureEffect
+      && departures.layouts[i].slatPageTurns==c.layouts[i].slatPageTurns
       && departures.layouts[i].departureDuration==c.layouts[i].departureDuration
       && departures.layouts[i].fullscreenHold==c.layouts[i].fullscreenHold,"Departure settings did not round trip independently");
     require(departures.layouts[0].expansionEffect=="unfold"
@@ -96,6 +99,7 @@ int main() {
     auto invalid=c;invalid.layouts[0].departureEffect="unknown";rejectDeparture(invalid);
     invalid=c;invalid.layouts[0].expansionEffect="ghostly-tear";rejectDeparture(invalid);
     invalid=c;invalid.layouts[0].expansionDuration=10001;rejectDeparture(invalid);
+    for(int turns:{-1,maxSlatPageTurns+1}){invalid=c;invalid.layouts[0].slatPageTurns=turns;rejectDeparture(invalid);}
     for(int duration:{0,499,10001}){invalid=c;invalid.layouts[0].departureDuration=duration;rejectDeparture(invalid);}
     for(int hold:{-1,3001}){invalid=c;invalid.layouts[0].fullscreenHold=hold;rejectDeparture(invalid);}
     saveLayerConfig(c);

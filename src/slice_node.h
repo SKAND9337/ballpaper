@@ -13,6 +13,7 @@ public:
   float yaw = 0, depth = 0;
   std::string expansionEffect;
   float expansionProgress=0;
+  int slatPageTurns=defaultSlatPageTurns;
   void draw(RenderBackend& backend, const CustomDrawContext& context) const override;
 };
 }

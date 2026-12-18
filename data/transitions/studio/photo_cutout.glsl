@@ -22,6 +22,28 @@ const float CUTOUT_CROP_Y = 0.015;
 const float CUTOUT_MONO_OLD = 1.3;
 const float CUTOUT_MONO_NEW = 1.25;
 const float CUTOUT_NEW_SCALE = 1.11;
+uniform int cutout_shape;
+uniform float cutout_sides;
+
+float cutout_edge(float angle) {
+    if (cutout_shape == 1) return 1.0;
+    if (cutout_shape == 2 || cutout_shape == 4) {
+        float sides = cutout_shape == 4 ? 4.0 : cutout_sides;
+        float sector = 2.0 * STUDIO_PI / sides;
+        // Circumradius one, with a vertex pointing upwards.
+        float local = mod(angle + STUDIO_PI * 0.5, sector) - sector * 0.5;
+        return cos(STUDIO_PI / sides) / cos(local);
+    }
+    if (cutout_shape == 3) {
+        // Intersect the ray with each straight inner-to-outer star edge.
+        float sector = 2.0 * STUDIO_PI / cutout_sides;
+        float local = abs(mod(angle + STUDIO_PI * 0.5 + sector * 0.5, sector) - sector * 0.5);
+        float half_sector = sector * 0.5;
+        return 0.48 * sin(half_sector) /
+            (0.48 * sin(half_sector - local) + sin(local));
+    }
+    return 1.0 + CUTOUT_SCALLOP * cos(angle * CUTOUT_LOBES);
+}
 
 void studio_main() {
     float t = u_progress;
@@ -51,7 +73,9 @@ void studio_main() {
         result = studio_over(result, vec4(CUTOUT_ORANGE, 1.0), enter);
     }
 
-    float radius = mix(unit * CUTOUT_RADIUS, length(u_res), release);
+    // Triangles and star valleys need a larger final circumradius to cover corners.
+    float final_radius = length(u_res) * (cutout_shape == 2 || cutout_shape == 3 ? 1.1 : 1.0);
+    float radius = mix(unit * CUTOUT_RADIUS, final_radius, release);
     vec2 center = vec2(
         u_res.x * (CUTOUT_CENTER.x + CUTOUT_CENTER_SHIFT.x * shift) * (1.0 - release) + u_res.x * 0.5 * release,
         u_res.y * (CUTOUT_CENTER.y + CUTOUT_CENTER_SHIFT.y * shift) * (1.0 - release) + u_res.y * 0.5 * release
@@ -61,9 +85,12 @@ void studio_main() {
         (mix(1.0, u_res.x / unit * CUTOUT_SHAPE_SCALE.x, enter) * (1.0 - CUTOUT_SHIFT_SCALE * shift) * (1.0 - release) + release),
         mix(1.0, CUTOUT_SHAPE_SCALE.y, enter)
     );
+    // Preserve the original scalloped choreography, but keep the named circle
+    // circular and the new polygons regular on every display aspect ratio.
+    if (cutout_shape != 0) mask_scale = vec2(1.0);
     vec2 shape = studio_turn(p - center, -rotation) / mask_scale;
     float angle = atan(shape.y, shape.x);
-    float edge = radius * (1.0 + CUTOUT_SCALLOP * cos(angle * CUTOUT_LOBES));
+    float edge = radius * cutout_edge(angle);
     float signed_edge = length(shape) - edge;
     float coverage = 1.0 - smoothstep(-(1.0 / min(pixel_scale.x, pixel_scale.y)), (1.0 / min(pixel_scale.x, pixel_scale.y)), signed_edge);
     if (coverage > 0.0) {

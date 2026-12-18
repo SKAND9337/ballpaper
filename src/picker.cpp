@@ -2009,13 +2009,14 @@ private:
         auto clip=std::make_unique<Node>();clip->setPosition(x+8,y+8);clip->setSize(cell-16,88);clip->setClipChildren(true);
         auto node=std::make_unique<SliceNode>();auto* tile=node.get();node->texture=to.current;node->style.radius=5;
         const bool expanding=effectRoleFilter!=Departure && e.supports(Expansion);
-        auto update=[tile,id=e.id,width=cell-16,expanding](float t){
+        auto update=[tile,id=e.id,width=cell-16,expanding,pageTurns=layerConfig.layouts[selectorIndex()].slatPageTurns](float t){
           GalleryCard source;source.x=width/2;source.y=44;source.width=width*.52F;source.height=62;
           const auto card=expanding?departingCard(source,departureMotion(id,GalleryView::Slices),true,t,width,88):
             departingEffectCard(source,id,GalleryView::Slices,t,width,88);
           tile->setPosition(card.x-card.width/2,card.y-card.height/2);tile->setSize(card.width,card.height);
           tile->sliceWidth=card.width;tile->setOpacity(card.alpha);tile->setRotation(card.rotation);tile->yaw=card.yaw;tile->depth=card.depth;
           tile->expansionEffect=expanding?id:"";tile->expansionProgress=t;tile->markPaintDirty();
+          tile->slatPageTurns=pageTurns;
         };
         update(hoveredEffect==e.id?std::min(effectPhase,1.F):.42F);
         motionTileFrames.push_back({e.id,std::move(update)});clip->addChild(std::move(node));contentParent().addChild(std::move(clip));
@@ -2062,7 +2063,10 @@ private:
   void renderEffects(float left, float area, float w, float h) {
     if(importingEffect){renderEffectImport(left,area,w,h);return;}
     if(effectMenu){renderEffectLibrary(left,area,w,h);return;}
-    const float contentHeight = std::max(h, 700.0F);
+    const bool cutout = transition.effect == "photo-cutout";
+    const bool slats = transition.effect == "slat-turn";
+    const float optionsHeight = cutout || slats ? 92.0F : 0.0F;
+    const float contentHeight = std::max(h, 700.0F + optionsHeight);
     beginScroll(116, h - 112, contentHeight - 106);
     text(*root, left, 123, "Preview only · Save makes this your default", 12, muted, area);
     button(left, 150, area - 88, effectName(transition.effect), [this] { effectMenu = !effectMenu; invalidate(); });
@@ -2080,10 +2084,26 @@ private:
     text(*root,left,250,"Preview pause",13,ink,area-120);
     text(*root,w-140,250,std::to_string(transition.interval/1000.F).substr(0,4)+" s",13,ink,110);
     slider(left+148,260,area-148,transition.interval,500,30000,500,[this](float v){transition.interval=v;changeEffectSettings();});
-    const float previewHeight = contentHeight - 472;
-    rect(*root, left, 288, area, previewHeight, rgbHex(appColours.palette.sidebar));
+    if(slats) {
+      text(*root,left,292,"Page turns",13,ink,130);
+      text(*root,w-70,292,std::to_string(transition.slatPageTurns),13,ink,40);
+      slider(left+148,302,area-208,transition.slatPageTurns,0,maxSlatPageTurns,1,[this](float v){transition.slatPageTurns=static_cast<int>(v);changeEffectSettings();});
+      text(*root,left,340,"1 turn = 180° · 0 = no page spin",12,muted,area);
+    }
+    if(cutout) {
+      text(*root,left,292,"Cutout shape",13,ink,130);
+      const auto shape=std::ranges::find(cutoutShapes,transition.cutoutShape)-cutoutShapes.begin();
+      dropdownButton(left+148,282,area-148,{"Scalloped","Circle","Polygon","Star","Diamond"},shape,[this](int at){transition.cutoutShape=cutoutShapes[at];changeEffectSettings();});
+      if(transition.cutoutShape=="polygon" || transition.cutoutShape=="star") {
+        text(*root,left,338,transition.cutoutShape=="star"?"Star points":"Polygon sides",13,ink,140);
+        text(*root,w-70,338,std::to_string(transition.cutoutSides),13,ink,40);
+        slider(left+148,348,area-208,transition.cutoutSides,3,12,1,[this](float v){transition.cutoutSides=static_cast<int>(v);changeEffectSettings();});
+      }
+    }
+    const float previewHeight = contentHeight - 472 - optionsHeight;
+    rect(*root, left, 288+optionsHeight, area, previewHeight, rgbHex(appColours.palette.sidebar));
     auto node = std::make_unique<TransitionNode>(); previewNode = node.get();
-    node->setPosition(left, 288); node->setSize(area, previewHeight); preview.paint(*node); contentParent().addChild(std::move(node));
+    node->setPosition(left, 288+optionsHeight); node->setSize(area, previewHeight); preview.paint(*node); contentParent().addChild(std::move(node));
     text(*root, left, contentHeight - 178, previewCaption, 12, muted, area);
     button(left, contentHeight - 148, 90, "Previous", [this] { stepPreview(-1); });
     button(left + 98, contentHeight - 148, 100, previewPlaying ? "Pause" : "Play", [this] { togglePreview(); });
@@ -2985,6 +3005,7 @@ private:
     section(StyleAnimation,"Chosen wallpaper opens");
     effectChoice("Expansion effect",s.expansionEffect,Expansion,"default","Picker default");
     duration("Expansion duration",s.expansionDuration,500,10000);
+    if(s.expansionEffect=="slat-turn")add("Page turns (180°)",s.slatPageTurns,0,maxSlatPageTurns,1,"");
     section(StyleAnimation,"Before your windows return");
     duration("Fullscreen hold",s.fullscreenHold,0,3000);
     for(std::size_t i=0;i<sections.size();++i) {

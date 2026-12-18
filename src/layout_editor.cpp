@@ -117,6 +117,7 @@ std::string_view settingHelp(std::string_view label) {
   if(label=="Departure duration")return "Runs at the same time as the expansion.";
   if(label=="Expansion effect")return "How the chosen wallpaper grows to fill the screen.";
   if(label=="Expansion duration")return "Time to fill the screen.";
+  if(label=="Page turns (180°)")return "1 turn = 180°. Individual slat spin stays the same.";
   if(label=="Fullscreen hold")return "Pause before your windows return.";
   return "Space between wallpapers.";
 }

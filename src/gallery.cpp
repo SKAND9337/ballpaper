@@ -719,7 +719,7 @@ void Gallery::draw(RenderBackend& backend,const CustomDrawContext& c)const{
   if(departing) {
     selectedCard=departingCard(departureCards[departureSelection],departureMotion(expansion,view),true,expansionProgress,width,departureHeight);
     if(expansion=="slat-turn") {
-      const auto slats=slatExpansionTexture(backend,processed.valid()?processed:departureTexture,expansionProgress,selectedCard.width,selectedCard.height,c.pixelScaleX);
+      const auto slats=slatExpansionTexture(backend,processed.valid()?processed:departureTexture,expansionProgress,selectedCard.width,selectedCard.height,c.pixelScaleX,settings.slatPageTurns);
       if(slats.valid())processed=slats;
     }
   }

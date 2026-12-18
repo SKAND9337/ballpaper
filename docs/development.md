@@ -112,19 +112,31 @@ manual choices, pause/stop/resume, independent mode and compact controls.
 ```sh
 nix develop --command python3 tests/selection_composition.py
 nix develop --command python3 tests/selection_composition.py --slats
+nix develop .#ci --command python3 tests/studio_effects.py
+nix develop .#ci --command env BALLPAPER_TEST_RENDERER=pixman python3 tests/transitions.py --studio --desktop-only
 nix develop --command python3 tests/picker_handoff.py
 nix develop --command python3 tests/effect_picker_ui.py
 nix develop --command python3 tests/picker_departure.py
 nix develop --command python3 tests/transitions.py --community
 ```
 
-These tests use isolated headless Sway sessions. The composition test exercises
-all eight picker shapes, legacy transition migration, the original Studio slats
+These tests use isolated headless Sway sessions. The Studio frame check verifies exact endpoints,
+late slat rotation, cutout shapes and side counts, particle colour transfer and
+storm coverage across the page during the image exchange
+at deterministic timestamps in landscape and portrait frames. The composition
+test covers all eight picker shapes, legacy transition migration, the Studio slats
 geometry and lighting, independent departure/expansion timing, fullscreen hold,
 window reveal, cancellation and failed installation. The UI test assigns both
 picker roles through the shared library, checks persistence and captures the
 preview and compact layout. The handoff test verifies that the selected image
 stays visible through installation and reveal.
+
+The Studio frame/UI check uses a private Pixman compositor with the application
+still rendering through software OpenGL. `BALLPAPER_TEST_RENDERER=pixman` selects
+the same compositor fallback for the desktop transition check on machines where
+headless Sway cannot initialise its own GLES renderer. `--desktop-only` separates
+rotation checks from the older preview UI sequence; `studio_effects.py` covers
+the current cutout controls, save/reopen and compact editor.
 
 `tests/app_behavior.py` checks windowed startup, concurrent launches, activation
 of the existing window, settings forwarding, recovery after a crash, and visible

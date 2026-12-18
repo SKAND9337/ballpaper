@@ -61,7 +61,7 @@ void SliceNode::draw(RenderBackend& backend, const CustomDrawContext& c) const {
   if (!texture.valid() || c.width <= 0 || c.height <= 0) return;
   TextureHandle processed;
   if(expansionEffect=="slat-turn") {
-    const auto slats=slatExpansionTexture(backend,processed.valid()?processed:texture,expansionProgress,c.width,c.height,c.pixelScaleX);
+    const auto slats=slatExpansionTexture(backend,processed.valid()?processed:texture,expansionProgress,c.width,c.height,c.pixelScaleX,slatPageTurns);
     if(slats.valid())processed=slats;
   }
   const auto image=processed.valid()?processed:texture;
