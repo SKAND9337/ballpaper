@@ -1,22 +1,61 @@
 #include "gallery.h"
 #include "selection_effect.h"
 #include "colour_picker.h"
+#include "decoder.h"
+#include "library.h"
+#include "core/deferred_call.h"
 #include "render/backend/render_backend.h"
 #include "render/core/shader_program.h"
 #include <set>
 #include <numeric>
 #include <algorithm>
 #include <cmath>
+#include <iostream>
 #include <cairo.h>
+#include <cairo-ft.h>
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include "render/text/glyph_registry.h"
+#include "core/files/resource_paths.h"
 #include <pango/pangocairo.h>
 namespace ballpaper {
 namespace {
 class GalleryProgram final:public RenderExtension {
 public:
   ShaderProgram shader;
-  GLuint badges=0;
-  void destroy() override { shader.destroy();if(badges)glDeleteTextures(1,&badges);badges=0; }
-  void abandon() noexcept override { shader.abandon();badges=0; }
+  GLuint badges=0,icons=0;
+  struct Text { GLuint texture=0;float width=0,height=0; };
+  std::map<std::tuple<std::string,float,float>,Text> texts;
+  void dropTexts(){for(auto& [key,t]:texts)glDeleteTextures(1,&t.texture);texts.clear();}
+  void destroy() override { shader.destroy();if(badges)glDeleteTextures(1,&badges);if(icons)glDeleteTextures(1,&icons);badges=icons=0;dropTexts(); }
+  void abandon() noexcept override { shader.abandon();badges=icons=0;texts.clear(); }
+  // Moon names and row headers, rendered at the output's pixel scale so they stay crisp.
+  const Text& text(const std::string& text,float size,float scale) {
+    const auto key=std::tuple{text,size,scale};
+    if(auto found=texts.find(key);found!=texts.end())return found->second;
+    if(texts.size()>32)dropTexts();
+    GLuint label=0;
+    auto* probe=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,1,1);auto* measure=cairo_create(probe);
+    auto* layout=pango_cairo_create_layout(measure);
+    auto* font=pango_font_description_from_string("Sans Semi-Bold");pango_font_description_set_absolute_size(font,size*scale*PANGO_SCALE);
+    pango_layout_set_font_description(layout,font);pango_layout_set_text(layout,text.c_str(),-1);
+    int w=0,h=0;pango_layout_get_pixel_size(layout,&w,&h);
+    const int padX=int(16*scale),padY=int(8*scale),width=std::min(w+2*padX,2048),height=h+2*padY;
+    auto* surface=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,width,height);auto* cr=cairo_create(surface);
+    cairo_set_source_rgba(cr,1,1,1,1);cairo_move_to(cr,padX,padY);pango_cairo_update_layout(cr,layout);pango_cairo_show_layout(cr,layout);
+    cairo_surface_flush(surface);
+    const auto stride=cairo_image_surface_get_stride(surface)/4;
+    const auto* argb=reinterpret_cast<const std::uint32_t*>(cairo_image_surface_get_data(surface));
+    std::vector<unsigned char> pixels(std::size_t(width)*height*4,255);
+    for(int y=0;y<height;++y)for(int x=0;x<width;++x)pixels[(std::size_t(y)*width+x)*4+3]=argb[std::size_t(y)*stride+x]>>24;
+    glGenTextures(1,&label);
+    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,label);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    pango_font_description_free(font);g_object_unref(layout);cairo_destroy(cr);cairo_surface_destroy(surface);cairo_destroy(measure);cairo_surface_destroy(probe);
+    return texts[key]={label,width/scale,height/scale};
+  }
   void initialize() {
     if(shader.isValid())return;
     shader.create(R"(
@@ -32,7 +71,7 @@ void main(){
   gl_Position=vec4(vec2(screen.x*2.0-1.0,1.0-screen.y*2.0)*point.z,0.0,point.z);
 })",R"(
 precision highp float;
-uniform sampler2D image,badges,secondary_image;
+uniform sampler2D image,badges,secondary_image,icons;
 uniform vec2 secondary_size;
 uniform float secondary_mix, selection_effect;
 uniform vec2 image_size,card_size,canvas_size,origin,pixel_scale,surface_size;
@@ -46,6 +85,8 @@ uniform vec2 ring_size;
 uniform vec3 radial_size;
 uniform vec3 radial_angles;
 uniform vec3 border_color;
+uniform vec4 moon;
+uniform vec3 moon_color;
 varying vec2 uv;
 vec2 photoUV(vec2 p,vec2 size){
   float ratio=(card_size.x/card_size.y)/(size.x/size.y);
@@ -59,6 +100,45 @@ void main(){
   vec2 screen=vec2(gl_FragCoord.x/pixel_scale.x,surface_size.y-gl_FragCoord.y/pixel_scale.y)-origin;
   if(screen.x<0.0 || screen.x>canvas_size.x || screen.y<vertical_clip.x || screen.y>vertical_clip.y)discard;
   vec3 gold=vec3(.918,.773,.608);
+  if(shape==7){
+    // A moon is a small globe: same light, same lens, same gold for focus.
+    vec2 p=(uv-.5)*card_size;float R=card_size.x*.5-6.0,d=length(p),aa=1.0/max(pixel_scale.x,.1);
+    if(d>R+5.0)discard;
+    vec2 q=p/R;float l=min(length(q),1.0),z=sqrt(max(0.0,1.0-l*l));
+    float light=.42+.58*max(0.0,dot(vec3(q,z),normalize(vec3(-.35,-.45,1.0))));
+    vec3 base=moon_color;
+    if(moon.x>.5 && ready>.5){
+      float stretch=l>.0001?asin(l)/l:1.0;
+      base=texture2D(image,photoUV(.5+q*stretch/3.14159265,image_size)).rgb;
+    }
+    vec3 color=base*light*mix(1.0,.5,moon.z);
+    if(moon.w>.5){
+      // The badge fades with a tapering moon, or its minimum size would swallow the disc.
+      vec2 b=p-vec2(R*.6,R*.6);float rb=max(R*.42,11.0),bd=length(b),inside=(1.0-smoothstep(rb-aa,rb,bd))*smoothstep(10.0,18.0,R);
+      color=mix(color,vec3(.04,.05,.07),inside*.9);
+      vec2 cell=.5+b/rb*.62;
+      float ink=texture2D(icons,vec2((moon.w-1.0+clamp(cell.x,0.0,1.0))/3.0,clamp(cell.y,0.0,1.0))).a;
+      color=mix(color,gold,ink*inside);
+    }
+    float disc=clamp(.5-(d-R)/aa,0.0,1.0);
+    float rim=hovered>.5?(1.0-smoothstep(1.5,3.0,R-d))*disc:0.0;
+    color=mix(color,gold,rim*.9);
+    float ring=moon.y*clamp(.5-(abs(d-(R+3.0))-1.1)/aa,0.0,1.0);
+    float a=max(disc,ring);
+    vec3 c=mix(color,gold,ring*(1.0-disc));
+    gl_FragColor=vec4(c*a,a)*opacity;return;
+  }
+  if(shape==8){
+    // Moon names and row headers: a pill with the text baked into the image texture.
+    vec2 p=(uv-.5)*card_size;float aa=1.0/max(pixel_scale.x,.1);
+    float pill=clamp(.5-box(p,card_size*.5,card_size.y*.5)/aa,0.0,1.0);
+    float ink=texture2D(image,uv).a;
+    // The pill must stand off a pure black backdrop as well as the globe, so it is lifted slate with a faint rim.
+    float rim=clamp(.5-(abs(box(p,card_size*.5,card_size.y*.5))-.75)/aa,0.0,1.0);
+    vec3 c=mix(mix(vec3(.13,.14,.17),vec3(.32,.33,.37),rim),vec3(.96,.96,.94),ink);
+    float a=pill;
+    gl_FragColor=vec4(c*a,a)*opacity;return;
+  }
   if(shape==3){
     vec2 cell=floor(uv*canvas_size/2.5);
     vec2 at=(cell+.5)*2.5/canvas_size;
@@ -178,14 +258,47 @@ void main(){
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,120,80,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
     glActiveTexture(GL_TEXTURE0);pango_font_description_free(font);g_object_unref(layout);cairo_destroy(cr);cairo_surface_destroy(surface);
+    createIcons();
+  }
+  // Tag-moon badges use the same Tabler glyphs as the rest of the UI: tag, folder, photo series.
+  void createIcons() {
+    constexpr int cell=96;
+    static FT_Library library=nullptr;
+    if(!library && FT_Init_FreeType(&library)!=0){library=nullptr;return;}
+    FT_Face face=nullptr;
+    if(FT_New_Face(library,paths::libraryAssetPath("fonts/noctalia-tabler.ttf").c_str(),0,&face)!=0)return;
+    auto* fontFace=cairo_ft_font_face_create_for_ft_face(face,0);
+    static cairo_user_data_key_t owner;
+    cairo_font_face_set_user_data(fontFace,&owner,face,[](void* f){FT_Done_Face(static_cast<FT_Face>(f));});
+    auto* surface=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,cell*3,cell);auto* cr=cairo_create(surface);
+    cairo_set_font_face(cr,fontFace);cairo_set_font_size(cr,cell*.8);cairo_set_source_rgba(cr,1,1,1,1);
+    const char* names[]={"tag","folder","library-photo"};
+    for(int i=0;i<3;++i) {
+      cairo_glyph_t glyph{FT_Get_Char_Index(face,GlyphRegistry::lookup(names[i])),0,0};cairo_text_extents_t extents;
+      cairo_glyph_extents(cr,&glyph,1,&extents);
+      glyph.x=i*cell+(cell-extents.width)/2-extents.x_bearing;glyph.y=(cell-extents.height)/2-extents.y_bearing;
+      cairo_show_glyphs(cr,&glyph,1);
+    }
+    cairo_surface_flush(surface);
+    const auto stride=cairo_image_surface_get_stride(surface)/4;
+    const auto* argb=reinterpret_cast<const std::uint32_t*>(cairo_image_surface_get_data(surface));
+    std::vector<unsigned char> pixels(std::size_t(cell)*3*cell*4,255);
+    for(int y=0;y<cell;++y)for(int x=0;x<cell*3;++x)pixels[(std::size_t(y)*cell*3+x)*4+3]=argb[std::size_t(y)*stride+x]>>24;
+    glGenTextures(1,&icons);glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,icons);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,cell*3,cell,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    glActiveTexture(GL_TEXTURE0);
+    cairo_destroy(cr);cairo_surface_destroy(surface);cairo_font_face_destroy(fontFace);
   }
 };
 }
-Gallery::~Gallery(){release();}
+Gallery::~Gallery(){stopFacets();release();}
 void Gallery::release(){
   for(auto& [i,a]:assets){a->subscription.disconnect();cache.release(a->request);}assets.clear();
   for(auto& [i,a]:fallback)cache.release(a->request);fallback.clear();
   for(auto& [i,a]:base){a->subscription.disconnect();cache.release(a->request);}base.clear();
+  for(auto& [i,a]:faces){a->subscription.disconnect();cache.release(a->request);}faces.clear();
   baseOrder.clear();baseNext=basePending=0;
 }
 ImageDecodeRequest Gallery::request(std::size_t index,int size)const{
@@ -224,6 +337,8 @@ void Gallery::prefetchBase(){
     });
   }
   basePumping=false;
+  // Grouping reads the small thumbnails the base layer just cached, so it never doubles the decode work.
+  if(globe() && !facetsStarted && baseNext>=baseOrder.size() && !basePending)startFacets();
 }
 const Gallery::Asset* Gallery::shown(std::size_t index)const{
   const auto current=assets.find(index);
@@ -232,7 +347,7 @@ const Gallery::Asset* Gallery::shown(std::size_t index)const{
   if(const auto small=base.find(index);small!=base.end() && small->second->texture.valid())return small->second.get();
   return current==assets.end()?nullptr:current->second.get();
 }
-void Gallery::setItems(std::vector<Item> value){release();items=std::move(value);selected=0;target=0;motion={};gridMotion={};gridTarget=0;hovered.reset();globePan={};globeZoom=1;globeDragging=false;prepare();}
+void Gallery::setItems(std::vector<Item> value){stopFacets();release();items=std::move(value);facets.reset();facetSelection={};visible.clear();moonArcs={};hoveredMoon.reset();moonDragArc.reset();facetsStarted=false;selected=0;target=0;motion={};gridMotion={};gridTarget=0;hovered.reset();globePan={};globeZoom=1;globeDragging=false;prepare();}
 void Gallery::focus(std::size_t index) {
   if(index>=items.size() || index==selected)return;
   selected=index;if(changed)changed();
@@ -248,7 +363,7 @@ void Gallery::select(std::size_t index,bool animate){
   selected=index;target=static_cast<long long>(index);
   if(globe()) {
     motion={static_cast<double>(target),0};
-    globePan=GlobeGrid(items.size()).centre(index);
+    globePan=GlobeGrid(globeCount()).centre(globePosition(index));
     prepare();if(changed)changed();return;
   }
   if(animate && view!=GalleryView::Wall && view!=GalleryView::Hex) {
@@ -304,7 +419,7 @@ std::size_t Gallery::globeArrow(int x,int y,bool pressed) {
 std::size_t Gallery::rotateGlobe(float horizontal,float vertical) {
   if(!globe() || items.empty())return selected;
   // Angles are surface travel at the centre, so the grid follows the pointer.
-  const GlobeGrid grid(items.size());
+  const GlobeGrid grid(globeCount());
   globePan=grid.wrap({globePan.x-horizontal/grid.cellAngle,globePan.y-vertical/grid.cellAngle});
   const auto cards=layout();
   if(!cards.empty())selected=cards.back().index;
@@ -315,9 +430,9 @@ std::size_t Gallery::zoomGlobe(int steps) {
   globeZoom=std::clamp(globeZoom*std::pow(1.25F,float(steps)),1.F,4.F);
   hovered.reset();prepare();if(changed)changed();return selected;
 }
-float Gallery::globeRadius() const {return std::max(1.F,std::min(width,height)*.46F*globeZoom);}
+float Gallery::globeRadius() const {return std::max(1.F,std::min(width,height)*globeFraction()*globeZoom);}
 bool Gallery::beginGlobeDrag(float x,float y) {
-  if(!globe() || std::hypot(x-width/2,y-height/2)>globeRadius())return false;
+  if(!globe() || std::hypot(x-width/2,y-height/2)>globeSphereRadius())return false;
   globeDragging=true;globeDragged=false;globeStartX=globeLastX=x;globeStartY=globeLastY=y;return true;
 }
 std::size_t Gallery::dragGlobe(float x,float y) {
@@ -333,7 +448,8 @@ std::optional<std::size_t> Gallery::endGlobeDrag(float x,float y) {
   return globeDragged?std::nullopt:hit(x,y);
 }
 std::vector<GalleryCard> Gallery::layout()const{
-  auto cards=galleryLayout(view,items.size(),selected,motion.position,width,height,angle,preview,style?&*style:nullptr,grid()&&!preview?gridMotion.position:-1,displayAspect,globePan,globeZoom);
+  auto cards=galleryLayout(view,globe()?globeCount():items.size(),selected,motion.position,width,height,angle,preview,style?&*style:nullptr,grid()&&!preview?gridMotion.position:-1,displayAspect,globePan,globeZoom,globeFraction(),globeMagnifies());
+  if(globe() && !visible.empty())for(auto& card:cards)card.index=visible[card.index];
   if((preview || (items.size()==1 && view!=GalleryView::Fan && view!=GalleryView::Globe)) && !cards.empty()) {
     const Asset* found=shown(selected);
     if(found && found->texture.valid()) {
@@ -373,7 +489,7 @@ bool Gallery::ready()const{
 }
 void Gallery::prepare(){
   if(width<=1 || height<=1 || items.empty())return;
-  const float cell=globe()?globeRadius()*GlobeGrid(items.size()).cellAngle*scale: grid()&&!preview?std::max(width/columns(),height/(capacity()/columns()))*scale*1.3F:1024;
+  const float cell=globe()?globeRadius()*GlobeGrid(globeCount()).cellAngle*scale: grid()&&!preview?std::max(width/columns(),height/(capacity()/columns()))*scale*1.3F:1024;
   const int size=globe() && cell<=64?64:globe() && cell<=128?128:cell<=256?256:cell<=512?512:cell<=768?768:1024;
   if(decodeSize!=size) {
     // Old-size textures stay on screen until the new size decodes, so zooming never blanks tiles.
@@ -397,6 +513,15 @@ void Gallery::prepare(){
   if(selected<items.size())need(selected);
   for(const auto& c:cards)need(c.index);
   for(const auto& c:cards)if(c.secondaryIndex)need(*c.secondaryIndex);
+  // Moon faces span more pixels than a tile, so they decode at their own larger size.
+  std::set<std::size_t> faceNeeded;
+  if(moonsShown())for(const auto& moon:moons())if(facets->groups[moon.id].family!=FacetFamily::Colour)faceNeeded.insert(facets->groups[moon.id].face);
+  for(auto i:faceNeeded)if(!faces.contains(i)) {
+    auto a=std::make_unique<Asset>();auto* stable=a.get();a->request=request(i,256);
+    cache.acquire(a->request);faces.emplace(i,std::move(a));
+    stable->subscription=cache.subscribeReady(stable->request,[this,stable](TextureHandle t){stable->texture=t;stable->failed=!t.valid();if(changed)changed();});
+  }
+  std::erase_if(faces,[&](auto& entry){if(faceNeeded.contains(entry.first))return false;entry.second->subscription.disconnect();cache.release(entry.second->request);return true;});
   if(grid() && !preview) {
     const int cols=columns(),rows=capacity()/cols;
     const int first=std::max(0,static_cast<int>(std::floor(std::min(gridMotion.position,gridTarget)))-2)*cols;
@@ -418,8 +543,117 @@ void Gallery::prepare(){
   cache.trimUnused(grid() || globe()?48:8);
   prefetchBase();
 }
+std::size_t Gallery::globePosition(std::size_t index) const {
+  if(visible.empty())return index;
+  const auto at=std::ranges::lower_bound(visible,index);
+  return at==visible.end()?0:std::size_t(at-visible.begin());
+}
+void Gallery::stopFacets() {
+  if(facetsAlive)*facetsAlive=false;
+  if(facetWorker.joinable())facetWorker.join();
+}
+// Signatures and groups build off the main thread; the result lands on the next main loop turn.
+void Gallery::startFacets() {
+  facetsStarted=true;stopFacets();
+  facetsAlive=std::make_shared<std::atomic_bool>(true);
+  auto alive=facetsAlive;auto snapshot=items;
+  facetWorker=std::jthread([this,alive,snapshot=std::move(snapshot)]{
+    try {
+      RasterDecoder decoder;
+      FacetPixels pixels=[&](const Item& item)->std::optional<std::tuple<std::vector<std::uint8_t>,int,int>> {
+        const auto path=(item.preview.empty() || fs::exists(item.path))?item.path:item.preview;
+        if(path.starts_with("https://"))return std::nullopt;
+        auto image=decoder.loadFile(path,64,false);
+        if(!image)return std::nullopt;
+        return std::tuple{std::move(image->rgba),image->width,image->height};
+      };
+      const auto signatures=facetSignatures(snapshot,pixels,alive.get());
+      if(!*alive)return;
+      // The library root is the deepest folder holding every item, so folder tags name real subfolders.
+      fs::path root;
+      for(const auto& item:snapshot) {
+        const auto parent=fs::path(item.path).parent_path();
+        if(root.empty()){root=parent;continue;}
+        while(!root.empty() && root!=root.root_path() && parent.lexically_relative(root).native().starts_with(".."))root=root.parent_path();
+      }
+      Json annotations=Json::object();
+      try{annotations=loadLibraryAnnotations();}catch(const std::exception&){}
+      auto index=std::make_shared<const FacetIndex>(buildFacets(snapshot,root,signatures,annotations));
+      if(!*alive)return;
+      DeferredCall::callLater([this,alive,index]{
+        if(!*alive)return;
+        facets=index;refreshMoons();prepare();if(changed)changed();
+      });
+    }catch(const std::exception& e){std::cerr<<"ballpaper: Filter moons unavailable: "<<e.what()<<'\n';}
+  });
+}
+void Gallery::refreshMoons() {
+  if(!facets)return;
+  // Colour on top, tags on the left, look-alike groups on the right.
+  constexpr std::array<FacetFamily,3> families{FacetFamily::Colour,FacetFamily::Tag,FacetFamily::Content};
+  for(int arc=0;arc<3;++arc) {
+    auto& input=moonArcs[arc];input.ids.clear();input.counts.clear();
+    for(auto id:facets->family(families[arc])) {
+      const auto count=facets->count(id,facetSelection);
+      if(count){input.ids.push_back(id);input.counts.push_back(count);}
+    }
+    input.scroll=std::clamp(input.scroll,0.F,moonScrollLimit(input,width,height,moonRing(),arc));
+  }
+}
+std::vector<Moon> Gallery::moons() const {
+  if(!moonsShown())return {};
+  return moonLayout(moonArcs,width,height,moonRing());
+}
+std::optional<std::size_t> Gallery::moonAt(float x,float y) const {
+  for(const auto& moon:moons())if(moon.alpha>.3F && std::hypot(x-moon.x,y-moon.y)<=moon.radius+2)return moon.id;
+  return {};
+}
+bool Gallery::overMoonArc(float x,float y) const {
+  return moonsShown() && moonArcAt(x,y,width,height,moonRing()).has_value();
+}
+void Gallery::applyMoons() {
+  visible=facetSelection.empty()?std::vector<std::size_t>{}:facets->visible(facetSelection);
+  if(!visible.empty() && !std::ranges::binary_search(visible,selected))selected=visible.front();
+  target=static_cast<long long>(selected);
+  globePan=GlobeGrid(globeCount()).centre(globePosition(selected));
+  hovered.reset();refreshMoons();prepare();if(changed)changed();
+}
+std::size_t Gallery::toggleMoon(std::size_t group) {
+  if(!facets || group>=facets->groups.size())return selected;
+  auto& slot=facetSelection.of(facets->groups[group].family);
+  if(slot==group)slot.reset();else slot=group;
+  applyMoons();return selected;
+}
+std::size_t Gallery::clearMoons() {
+  if(!facets || facetSelection.empty())return selected;
+  facetSelection={};applyMoons();return selected;
+}
+bool Gallery::scrollMoonArc(float x,float y,float delta) {
+  if(!moonsShown())return false;
+  const float r=moonRing();
+  const auto arc=moonArcAt(x,y,width,height,r);if(!arc)return false;
+  auto& input=moonArcs[*arc];
+  input.scroll=std::clamp(input.scroll+delta,0.F,moonScrollLimit(input,width,height,r,*arc));
+  prepare();if(changed)changed();return true;
+}
+bool Gallery::beginMoonDrag(float x,float y) {
+  if(!moonsShown())return false;
+  moonDragArc=moonArcAt(x,y,width,height,moonRing());
+  if(!moonDragArc)return false;
+  moonDragLast=*moonDragArc==0?x:y;return true;
+}
+// Dragging along an arc slides its moons with the pointer, like a carousel.
+bool Gallery::dragMoons(float x,float y) {
+  if(!moonDragArc)return false;
+  const float r=moonRing();
+  const float now=*moonDragArc==0?x:y,delta=moonDragLast-now;moonDragLast=now;
+  auto& input=moonArcs[*moonDragArc];
+  input.scroll=std::clamp(input.scroll+delta,0.F,moonScrollLimit(input,width,height,r,*moonDragArc));
+  prepare();if(changed)changed();return true;
+}
 std::optional<std::size_t> Gallery::hit(float x,float y)const{
   if(x<0 || x>=width || ((!allowOverflow || grid()) && (y<0 || y>=height)))return {};
+  if(globe() && std::hypot(x-width/2,y-height/2)>globeSphereRadius())return {};
   auto cards=layout();for(auto i=cards.rbegin();i!=cards.rend();++i)if(i->alpha>.05F && i->hit(x,y)) {
     if(i->secondaryIndex) {
       const Asset* primary=shown(i->index);const Asset* other=shown(*i->secondaryIndex);
@@ -501,6 +735,7 @@ void Gallery::draw(RenderBackend& backend,const CustomDrawContext& c)const{
   glUniform2f(loc("pixel_scale"),c.pixelScaleX,c.pixelScaleY);glUniform2f(loc("origin"),c.transform.m[6],c.transform.m[7]);
   glUniformMatrix3fv(loc("transform"),1,GL_FALSE,c.transform.m.data());
   glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,program.badges);glUniform1i(loc("badges"),1);
+  glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,program.icons);glUniform1i(loc("icons"),3);
   glActiveTexture(GL_TEXTURE0);glUniform1i(loc("image"),0);
   glUniform1i(loc("secondary_image"),2);
   glUniform1f(loc("chrome"),!layer);
@@ -550,5 +785,56 @@ void Gallery::draw(RenderBackend& backend,const CustomDrawContext& c)const{
       draw(departingEffectCard(departureCards[i],settings.departureEffect,view,departureProgress,width,departureHeight),false);
     draw(selectedCard,false,true);
   } else for(const auto& card:layout())draw(card,false);
+  if(departing || !moonsShown())return;
+  auto submit=[&](const GalleryCard& card){
+    const auto vertices=cardMesh(card,0,std::max(c.pixelScaleX,c.pixelScaleY));
+    auto point=static_cast<GLuint>(glGetAttribLocation(id,"point")),texture=static_cast<GLuint>(glGetAttribLocation(id,"texcoord"));
+    glBindBuffer(GL_ARRAY_BUFFER,0);glVertexAttribPointer(point,3,GL_FLOAT,GL_FALSE,5*sizeof(float),vertices.data());glVertexAttribPointer(texture,2,GL_FLOAT,GL_FALSE,5*sizeof(float),vertices.data()+3);
+    glEnableVertexAttribArray(point);glEnableVertexAttribArray(texture);glDrawArrays(GL_TRIANGLES,0,vertices.size()/5);glDisableVertexAttribArray(point);glDisableVertexAttribArray(texture);
+  };
+  glUniform1f(loc("secondary_mix"),0);glUniform1f(loc("unfold"),0);
+  std::optional<Moon> labelled;
+  for(const auto& m:moons()) {
+    const auto& group=facets->groups[m.id];const bool picture=group.family!=FacetFamily::Colour;
+    const auto sharp=faces.find(group.face);
+    const Asset* a=!picture?nullptr:sharp!=faces.end() && sharp->second->texture.valid()?sharp->second.get():shown(group.face);
+    const bool valid=a && a->texture.valid();
+    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,valid?a->texture.id.value():0);
+    glUniform2f(loc("image_size"),valid?a->texture.width:1,valid?a->texture.height:1);glUniform1f(loc("ready"),valid);
+    const auto& chosen=facetSelection.of(group.family);
+    const float badge=group.family!=FacetFamily::Tag?0:group.kind==TagKind::Folder?2:group.kind==TagKind::Series?3:1;
+    glUniform4f(loc("moon"),picture,chosen==m.id,chosen && chosen!=m.id,badge);
+    // Neutral moons get a fixed shade, or a dark group would vanish against the backdrop.
+    std::array<float,3> tint{group.colour[0]/255.F,group.colour[1]/255.F,group.colour[2]/255.F};
+    const float high=std::max({tint[0],tint[1],tint[2]}),low=std::min({tint[0],tint[1],tint[2]}),mean=(tint[0]+tint[1]+tint[2])/3;
+    if(high-low<.1F)tint.fill(mean<.15F?.17F:mean<.45F?.45F:.85F);
+    else for(auto& v:tint)v=std::clamp(mean/high*.8F+(v/high*.8F-mean/high*.8F)*1.25F,0.F,1.F);
+    glUniform3f(loc("moon_color"),tint[0],tint[1],tint[2]);
+    glUniform1f(loc("hovered"),hoveredMoon==m.id);glUniform1i(loc("shape"),7);glUniform1f(loc("opacity"),m.alpha*c.opacity);
+    GalleryCard card;card.x=m.x;card.y=m.y;card.width=card.height=2*(m.radius+6);card.radius=0;glUniform2f(loc("card_size"),card.width,card.height);
+    submit(card);
+    if(hoveredMoon==m.id && group.family==FacetFamily::Tag)labelled=m;
+  }
+  const float scale=std::max(c.pixelScaleX,c.pixelScaleY);
+  auto drawText=[&](const std::string& value,float size,float x,float y,float anchor) {
+    const auto& t=program.text(value,size,scale);
+    GalleryCard card;card.width=t.width;card.height=t.height;card.radius=0;
+    card.x=std::clamp(x-anchor*t.width,t.width/2+8,std::max(t.width/2+8,width-t.width/2-8));card.y=std::max(y,t.height/2+4);
+    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,t.texture);
+    glUniform1i(loc("shape"),8);glUniform1f(loc("opacity"),c.opacity);glUniform2f(loc("card_size"),card.width,card.height);
+    submit(card);
+  };
+  // Each row names itself just outside its middle; the tag header steps aside while a tag name shows.
+  static const std::array<std::string,3> headers{"Colours","Tags","Content"};
+  for(int arc=0;arc<3;++arc) {
+    if(moonArcs[arc].ids.empty() || (arc==1 && labelled))continue;
+    const auto g=moonArc(arc,width,height,moonRing());const float edge=g.orbit+g.maxRadius+14;
+    if(arc==0)drawText(headers[0],18,g.centreX,g.centreY-edge-6,0);
+    else drawText(headers[arc],18,arc==1?g.centreX-edge:g.centreX+edge,g.centreY,arc==1?.5F:-.5F);
+  }
+  if(labelled) {
+    const auto& t=program.text(facets->groups[labelled->id].name,20,scale);
+    drawText(facets->groups[labelled->id].name,20,std::max(t.width/2+8,labelled->x-labelled->radius-12-t.width/2),labelled->y,0);
+  }
 }
 }

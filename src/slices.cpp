@@ -97,6 +97,8 @@ private:
   Gallery gallery{runtime.textures};
   GalleryNode* galleryNode = nullptr;
   float pointerX=0,pointerY=0,hoverX=-1000,hoverY=-1000;
+  // A press on a moon arc is a click until it travels, then it drags the arc.
+  bool moonPress=false;float moonPressX=0,moonPressY=0;
   bool sliceView() const { return gallery.view==GalleryView::Slices; }
   void switchView(GalleryView view) {
     if(busy || gallery.view==view)return;
@@ -494,6 +496,7 @@ private:
     }
     if(gallery.globe() && (event.sym==XKB_KEY_plus || event.sym==XKB_KEY_equal || event.sym==XKB_KEY_KP_Add)){selected=gallery.zoomGlobe(1);return;}
     if(gallery.globe() && (event.sym==XKB_KEY_minus || event.sym==XKB_KEY_KP_Subtract)){selected=gallery.zoomGlobe(-1);return;}
+    if(gallery.globe() && event.sym==XKB_KEY_BackSpace){selected=gallery.clearMoons();return;}
     int direction = event.sym == XKB_KEY_Left || event.sym == XKB_KEY_Up || event.sym == XKB_KEY_z || event.sym == XKB_KEY_Z ? -1
       : event.sym == XKB_KEY_Right || event.sym == XKB_KEY_Down || event.sym == XKB_KEY_x || event.sym == XKB_KEY_X ? 1 : 0;
     if(!sliceView()) {
@@ -523,17 +526,28 @@ private:
     if (event.surface != surface.wlSurface()) return;
     if(busy)return;
     if(gallery.globe()) {
-      if(event.type==PointerEvent::Type::Leave){gallery.cancelGlobeDrag();gallery.setHover({});return;}
+      if(event.type==PointerEvent::Type::Leave){gallery.cancelGlobeDrag();gallery.endMoonDrag();moonPress=false;gallery.setHover({});gallery.setMoonHover({});return;}
       if(event.type==PointerEvent::Type::Enter || event.type==PointerEvent::Type::Motion) {
         pointerX=event.sx;pointerY=event.sy;
         if(event.type==PointerEvent::Type::Enter)pointerSerial=event.serial;
         if(pointerSerial)runtime.connection.setCursorShape(pointerSerial,1);
-        if(gallery.draggingGlobe())selected=gallery.dragGlobe(pointerX,pointerY-bandTop);
-        else gallery.setHover(gallery.hit(pointerX,pointerY-bandTop));
+        const float y=pointerY-bandTop;
+        if(moonPress){if(std::hypot(pointerX-moonPressX,y-moonPressY)>=5)gallery.dragMoons(pointerX,y);}
+        else if(gallery.draggingGlobe())selected=gallery.dragGlobe(pointerX,y);
+        else {
+          const auto moon=gallery.moonAt(pointerX,y);gallery.setMoonHover(moon);
+          gallery.setHover(moon?std::nullopt:gallery.hit(pointerX,y));
+        }
       }
       if(event.type==PointerEvent::Type::Button && event.button==BTN_LEFT) {
-        if(event.pressed)gallery.beginGlobeDrag(pointerX,pointerY-bandTop);
-        else if(auto hit=gallery.endGlobeDrag(pointerX,pointerY-bandTop)){focusFromPointer(*hit);activate();}
+        const float y=pointerY-bandTop;
+        if(event.pressed && gallery.beginMoonDrag(pointerX,y)){moonPress=true;moonPressX=pointerX;moonPressY=y;}
+        else if(event.pressed)gallery.beginGlobeDrag(pointerX,y);
+        else if(moonPress) {
+          moonPress=false;gallery.endMoonDrag();
+          if(std::hypot(pointerX-moonPressX,y-moonPressY)<5)if(auto moon=gallery.moonAt(pointerX,y))selected=gallery.toggleMoon(*moon);
+        }
+        else if(auto hit=gallery.endGlobeDrag(pointerX,y)){focusFromPointer(*hit);activate();}
       }
       if(event.type==PointerEvent::Type::Axis && (runtime.connection.keyboardModifiers()&KeyMod::Ctrl)) {
         if(event.axis!=0)return;
@@ -542,6 +556,7 @@ private:
         if(steps)selected=gallery.zoomGlobe(-steps);
         return;
       }
+      if(event.type==PointerEvent::Type::Axis && gallery.scrollMoonArc(pointerX,pointerY-bandTop,float(event.axisValue)*2))return;
       if(event.type==PointerEvent::Type::Axis) {
         const float turn=std::clamp(float(event.axisValue)*.006F,-.3F,.3F);
         selected=gallery.rotateGlobe(event.axis==1?turn:0,event.axis==0?turn:0);

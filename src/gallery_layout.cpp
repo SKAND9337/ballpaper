@@ -168,15 +168,17 @@ int galleryCapacity(GalleryView view,float width,float height,const LayoutStyle*
   return view==GalleryView::Collection || view==GalleryView::Sandy?9:7;
 }
 std::vector<GalleryCard> galleryLayout(GalleryView view,std::size_t count,std::size_t selected,double position,
-                                     float width,float height,float angle,bool preview,const LayoutStyle* style,double scrollRow,float displayAspect,GlobePan globePan,float globeZoom) {
+                                     float width,float height,float angle,bool preview,const LayoutStyle* style,double scrollRow,float displayAspect,GlobePan globePan,float globeZoom,float globeFraction,bool globeMagnify) {
   std::vector<GalleryCard> cards;
   if(!count || width<=0 || height<=0) return cards;
   const auto settings=style?*style:defaultLayoutStyle(view);
   const bool separate=hasPreviewCard(view) && settings.separatePreview;
   if(preview || (count==1 && view!=GalleryView::Fan && view!=GalleryView::Globe && !separate)) return {{selected,width/2,height/2,width*.92F,height*.94F,0,0,0,1,100,0,0,0,settings.radius}};
   if(view==GalleryView::Globe) {
-    const GlobeGrid grid(count);
-    const float radius=std::min(width,height)*.46F*globeZoom;
+    GlobeGrid grid(count);
+    // A magnified globe keeps its size and enlarges its surface, so zooming never breaks the sphere's rim.
+    if(globeMagnify)grid.cellAngle*=globeZoom;
+    const float radius=std::min(width,height)*globeFraction*(globeMagnify?1:globeZoom);
     // Include cells crossing the rim; the mesh clips triangles at z=0.
     const float reach=pi/2/grid.cellAngle+1;
     for(int row=int(std::floor(globePan.y-reach));row<=int(std::ceil(globePan.y+reach));++row)
@@ -314,5 +316,78 @@ std::vector<GalleryCard> galleryLayout(GalleryView view,std::size_t count,std::s
   }
   std::stable_sort(cards.begin(),cards.end(),[](auto& a,auto& b){return a.z<b.z;});
   return cards;
+}
+MoonArcGeometry moonArc(int arc,float width,float height,float globeRadius) {
+  MoonArcGeometry g;g.centreX=width/2;g.centreY=height/2;g.maxRadius=globeRadius*.085F;
+  g.orbit=globeRadius*1.05F+g.maxRadius;
+  // Degrees, counter-clockwise from the right; each arc runs left to right or top to bottom.
+  constexpr std::array<std::array<float,2>,3> spans{{{128,52},{136,224},{44,-44}}};
+  const auto& span=spans[std::clamp(arc,0,2)];
+  g.start=span[0]*pi/180;g.end=span[1]*pi/180;g.length=std::abs(g.end-g.start)*g.orbit;
+  return g;
+}
+float moonRingRadius(float width,float height,float globeRadius) {
+  // The outermost moon edge sits at 1.22 globe radii (1.05 orbit gap plus two maximum moon radii); 44 px keeps the row header.
+  return std::max(1.F,std::min(globeRadius,(std::min(width,height)*.5F-44)/1.22F));
+}
+float moonGlobeFraction(float width,float height) {
+  const float side=std::max(1.F,std::min(width,height));
+  return std::clamp(moonRingRadius(width,height,side)/side,.1F,globeFractionWithMoons);
+}
+namespace {
+struct MoonRun { std::vector<float> radius,along;float total=0; };
+// Colour and look-alike groups are few, so their arcs shrink to fit; only tags scroll.
+MoonRun moonRun(const MoonArcInput& input,const MoonArcGeometry& g,bool fit) {
+  MoonRun run;std::size_t most=1;for(auto c:input.counts)most=std::max(most,c);
+  const float smallest=g.maxRadius*.45F,gap=g.maxRadius*.35F;
+  for(std::size_t i=0;i<input.ids.size();++i) {
+    const float share=std::log1p(float(i<input.counts.size()?input.counts[i]:0))/std::log1p(float(most));
+    const float r=smallest+(g.maxRadius-smallest)*std::clamp(share,0.F,1.F);
+    run.along.push_back(run.radius.empty()?r:run.along.back()+run.radius.back()+gap+r);
+    run.radius.push_back(r);
+  }
+  run.total=run.radius.empty()?0:run.along.back()+run.radius.back();
+  if(fit && run.total>g.length) {
+    const float shrink=g.length/run.total;
+    for(auto& r:run.radius)r*=shrink;
+    for(auto& a:run.along)a*=shrink;
+    run.total=g.length;
+  }
+  return run;
+}
+}
+float moonScrollLimit(const MoonArcInput& arc,float width,float height,float globeRadius,int index) {
+  const auto g=moonArc(index,width,height,globeRadius);
+  return std::max(0.F,moonRun(arc,g,index!=1).total-g.length);
+}
+std::vector<Moon> moonLayout(const std::array<MoonArcInput,3>& arcs,float width,float height,float globeRadius) {
+  std::vector<Moon> moons;
+  for(int arc=0;arc<3;++arc) {
+    const auto g=moonArc(arc,width,height,globeRadius);const auto run=moonRun(arcs[arc],g,arc!=1);
+    const float limit=std::max(0.F,run.total-g.length),scroll=std::clamp(arcs[arc].scroll,0.F,limit);
+    const float offset=limit>0?-scroll:(g.length-run.total)/2,taper=g.maxRadius*2.2F;
+    // Each end tapers only while something is hidden past it, so a resting arc keeps full-size moons.
+    const float before=std::clamp(scroll/taper,0.F,1.F),after=std::clamp((limit-scroll)/taper,0.F,1.F);
+    for(std::size_t i=0;i<run.radius.size();++i) {
+      const float u=run.along[i]+offset;
+      auto ease=[](float t){t=std::clamp(t,0.F,1.F);return t*t*(3-2*t);};
+      const float f=std::lerp(1.F,ease(u/taper),before)*std::lerp(1.F,ease((g.length-u)/taper),after);
+      if(f<=.02F || u<-g.maxRadius || u>g.length+g.maxRadius)continue;
+      const float angle=g.start+(g.end-g.start)*std::clamp(u/g.length,0.F,1.F);
+      moons.push_back({arcs[arc].ids[i],arc,g.centreX+g.orbit*std::cos(angle),g.centreY-g.orbit*std::sin(angle),run.radius[i]*f,f});
+    }
+  }
+  return moons;
+}
+std::optional<int> moonArcAt(float x,float y,float width,float height,float globeRadius) {
+  for(int arc=0;arc<3;++arc) {
+    const auto g=moonArc(arc,width,height,globeRadius);
+    const float dx=x-g.centreX,dy=g.centreY-y;
+    if(std::abs(std::hypot(dx,dy)-g.orbit)>g.maxRadius*1.6F)continue;
+    float angle=std::atan2(dy,dx);const float low=std::min(g.start,g.end),high=std::max(g.start,g.end);
+    if(angle<low)angle+=2*pi;
+    if(angle>=low-.05F && angle<=high+.05F)return arc;
+  }
+  return {};
 }
 }

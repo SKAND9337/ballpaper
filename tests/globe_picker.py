@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Globe rendering, panning, zoom and click/drag separation on private headless Sway."""
+import colorsys
 import json
+import math
 import os
 import struct
 import subprocess as sp
 import time
+from pathlib import Path
 from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, png, start, start_keyboard, stop, wait_for, processes, logs
 from settings_io import write_data
 
@@ -122,8 +125,9 @@ try:
         move(20,20);app=launch('globe-'+name)
         keys(*(['-k',key]*presses));shot('globe-'+name)
         pixels=frame();color=(55+(index*43)%180,60+(index*71)%170,65+(index*97)%170)
-        for y in range(280,441,40):
-            for x in range(560,721,40):
+        # The facing tile is about 170 px while the moons shrink the globe; sample well inside it.
+        for y in range(300,421,30):
+            for x in range(580,701,30):
                 offset=(y*1280+x)*3;sample=pixels[offset:offset+3]
                 ratios=[sample[i]/color[i] for i in range(3)]
                 assert max(ratios)-min(ratios)<.035,(name,'Facing tile contains another wallpaper or a seam',x,y,list(sample))
@@ -153,6 +157,12 @@ try:
     assert difference(before,frame())>400,'Windowed drag did not rotate'
     assert current()==window_wallpaper,'Windowed drag applied wallpaper'
     shot('globe-window-rotated')
+    # Windowed moons filter the same way and Backspace restores the library.
+    before=frame();move(645,247);point('click');time.sleep(.3);filtered=frame()
+    assert difference(before,filtered)>400,'Windowed colour moon did not filter'
+    assert app.poll() is None and current()==window_wallpaper,'Windowed moon click applied a wallpaper'
+    keys('-k','BackSpace');time.sleep(.3)
+    assert difference(filtered,frame())>400,'Windowed Backspace did not clear the moons'
     sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
     time.sleep(.3);shot('globe-compact')
     stop(app)
@@ -160,6 +170,61 @@ try:
     time.sleep(1);assert app.poll() is None,'Globe settings failed to open'
     shot('globe-settings')
     stop(app)
+    # Filter moons: a colour moon refilters the globe without applying, its front tile matches, Backspace clears,
+    # and the wheel over the tag arc slides its moons without turning the globe.
+    moons=ARTIFACTS/'moons';moons.mkdir()
+    hues=((210,50,40),(40,80,210),(60,170,80),(200,170,40),(150,60,200),(40,170,190))
+    for series in range(40):
+        for part in range(2):
+            c=hues[(series*2+part)%len(hues)]
+            png(moons/f'series{series:02}-{part}.png',96,54,lambda x,y,c=c:c)
+    # Mirrors moonGlobeFraction: short screens shrink the globe so the moons and their headers fit.
+    ring=min(720*.38,(360-44)/1.22);orbit=ring*1.135
+    def on_arc(degrees):
+        a=math.radians(degrees);return int(640+orbit*math.cos(a)),int(360-orbit*math.sin(a))
+    def moon_runs(pixels,start,end):
+        runs,inside=[],None
+        for step in range(int(abs(end-start)*4)+1):
+            d=start+(end-start)*step/(abs(end-start)*4);x,y=on_arc(d);o=(y*1280+x)*3
+            lit=max(pixels[o:o+3])>40
+            if lit and inside is None:inside=d
+            if not lit and inside is not None:runs.append((inside+d)/2);inside=None
+        return runs
+    def launch_moons(name):
+        app=start([str(BIN/'ballpaper'),'--layer','--view','globe','--directory',str(moons)],env,name)
+        wait_for(lambda: moon_runs(frame(),128,52), 'Moons did not appear', timeout=60)
+        time.sleep(.4);return app
+    ctl('apply',background);wait_for(lambda: current()==str(background),'Moon reset failed')
+    move(20,20);app=launch_moons('globe-moons');shot('globe-moons')
+    first=moon_runs(frame(),128,52)[0];mx,my=on_arc(first)
+    o=(my*1280+mx)*3;moon_colour=frame()[o:o+3]
+    before=frame();move(mx,my);point('click');time.sleep(.3)
+    assert difference(before,frame())>400,'Colour moon did not refilter the globe'
+    assert app.poll() is None and current()==str(background),'Moon click applied a wallpaper'
+    shot('globe-moon-filtered')
+    move(640,360);point('click');wait_for(lambda: app.poll() is not None,'Filtered selection stalled')
+    chosen=Path(current()).name;c=hues[(int(chosen[6:8])*2+int(chosen[9]))%len(hues)]
+    hue=lambda rgb:colorsys.rgb_to_hsv(*(v/255 for v in rgb))[0]*360
+    gap=abs(hue(c)-hue(moon_colour));gap=min(gap,360-gap)
+    assert gap<25,('Front tile after a colour moon is a different colour',chosen,list(moon_colour))
+    ctl('apply',background);wait_for(lambda: current()==str(background),'Moon reset failed')
+    move(20,20);app=launch_moons('globe-moons-clear')
+    move(mx,my);point('click');time.sleep(.3);filtered=frame()
+    keys('-k','BackSpace');time.sleep(.3)
+    assert difference(filtered,frame())>400,'Backspace did not clear the moons'
+    tags=moon_runs(frame(),136,224);assert len(tags)>4,'Tag arc is empty'
+    tx,ty=on_arc(tags[len(tags)//2]);move(tx,ty);before=frame()
+    point('wheel 3');time.sleep(.3);after=frame()
+    assert moon_runs(after,136,224)!=tags,'Wheel did not slide the tag arc'
+    centre=(360*1280+640)*3
+    assert before[centre:centre+3]==after[centre:centre+3],'Wheel over the tag arc turned the globe'
+    assert current()==str(background),'Moon gestures applied a wallpaper'
+    # Zoomed past its moons, the globe stays inside their ring instead of drawing behind them.
+    keys(*(['-k','plus']*4));time.sleep(.4);shot('globe-moons-zoomed');zoomed=frame()
+    below=((360+int(ring)+24)*1280+640)*3
+    assert max(zoomed[below:below+3])<30,('Zoomed globe drew outside the moon ring',list(zoomed[below:below+3]))
+    assert max(zoomed[centre:centre+3])>30,'Zoomed globe vanished'
+    keys('-k','Escape');wait_for(lambda: app.poll() is not None,'Moon globe did not close')
     # Exercise the library size that exposed excessive per-tile mesh work.
     for i in range(50,5000):
         (LIBRARY/f'{i:04}.png').write_bytes((LIBRARY/f'{i%50:02}.png').read_bytes())
@@ -186,7 +251,8 @@ try:
     print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS),checks=[
         'four arrow directions', 'drags in every direction', 'zoom keys', 'drag never applies',
         'cancel preserves wallpaper', 'front-tile click', 'Enter follows rotated selection', 'held arrows roll diagonally', 'facing tile is one whole image',
-        'upright arrival after a half-turn', 'windowed rotation and drag',
+        'upright arrival after a half-turn', 'windowed rotation and drag', 'windowed moons',
+        'colour moon filters without applying', 'Backspace clears moons', 'wheel slides the tag arc', 'zoom stays inside the moons',
         '5000-image globe thumbnails, drag and cancel'])),flush=True)
 finally:
     for process in reversed(processes):stop(process)

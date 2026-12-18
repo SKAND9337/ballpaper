@@ -244,6 +244,48 @@ int main(){
     for(const auto& c:fan)require(!c.hit(720,500),"Centre opening accepts clicks");
     const float seam=15*3.14159265359F/180;
     for(const auto& c:fan)require(!c.hit(720+300*std::sin(seam),500-300*std::cos(seam)),"Explicit gap accepts clicks");
-    std::cout<<"Layouts: identity, small libraries, perspective, Fan focus, Globe rotation and shape hit-testing passed\n";
+    // Filter moons stay on screen, clear of the globe, and taper only where something is hidden.
+    for(auto size:{std::array{2560.F,1440.F},std::array{1920.F,1080.F},std::array{3440.F,1440.F},std::array{1600.F,1200.F}}) {
+      const float w=size[0],h=size[1],r=std::min(w,h)*moonGlobeFraction(w,h);
+      std::array<MoonArcInput,3> arcs;
+      for(std::size_t i=0;i<12;++i){arcs[0].ids.push_back(i);arcs[0].counts.push_back(5+i*40);}
+      for(std::size_t i=0;i<128;++i){arcs[1].ids.push_back(100+i);arcs[1].counts.push_back(i?2+(128-i)*2:2847);}
+      for(std::size_t i=0;i<10;++i){arcs[2].ids.push_back(300+i);arcs[2].counts.push_back(500-i*30);}
+      for(float scroll:{0.F,400.F,1e9F}) {
+        arcs[1].scroll=scroll;
+        const auto moons=moonLayout(arcs,w,h,r);
+        std::array<int,3> perArc{};
+        for(const auto& m:moons) {
+          ++perArc[m.arc];
+          require(m.x-m.radius>=0 && m.x+m.radius<=w && m.y-m.radius>=0 && m.y+m.radius<=h,"Moon left the screen");
+          require(std::hypot(m.x-w/2,m.y-h/2)-m.radius>r,"Moon overlaps the globe");
+          require(moonArcAt(m.x,m.y,w,h,r)==m.arc,"Moon centre is not on its arc");
+        }
+        require(perArc[0]==12 && perArc[2]==10,"Colour or look-alike moons did not all fit");
+        require(perArc[1]>4 && perArc[1]<128,"Tag arc did not window its moons");
+        for(std::size_t i=1;i<moons.size();++i)if(moons[i].arc==moons[i-1].arc)
+          require(std::hypot(moons[i].x-moons[i-1].x,moons[i].y-moons[i-1].y)>=moons[i].radius+moons[i-1].radius,"Moons overlap");
+      }
+      arcs[1].scroll=0;
+      const auto rest=moonLayout(arcs,w,h,r);
+      const auto first=std::ranges::find_if(rest,[](auto& m){return m.arc==1;});
+      require(first->alpha==1,"Resting arc tapered its first moon");
+      float last=2;for(const auto& m:rest)if(m.arc==1 && m.alpha<1){require(m.alpha<=last+1e-4F,"Taper is not monotonic");last=m.alpha;}
+      require(last<1,"Overflowing arc did not taper at its far end");
+      require(moonScrollLimit(arcs[1],w,h,r,1)>0 && moonScrollLimit(arcs[0],w,h,r,0)==0,"Scroll limits wrong");
+      require(!moonArcAt(w/2,h/2,w,h,r),"Globe centre counted as an arc");
+      // The unzoomed globe already fits the largest ring, so the moons have nowhere to move when it zooms.
+      require(moonRingRadius(w,h,r)==r && moonRingRadius(w,h,r*4)<=r*1.02F,"Moons would shift while zooming");
+    }
+    // The shrunken globe keeps the same seamless tiling.
+    {
+      const auto globe=galleryLayout(GalleryView::Globe,2962,0,0,2560,1440,0,false,nullptr,-1,0,{},1,globeFractionWithMoons);
+      require(!globe.empty() && std::ranges::all_of(globe,[](auto& c){return c.globe && std::abs(c.globe->radius-1440*globeFractionWithMoons)<.01F;}),"Globe ignored its radius fraction");
+      // Magnified, the sphere keeps its size while the facing tile grows with the zoom.
+      const auto zoomed=galleryLayout(GalleryView::Globe,2962,0,0,2560,1440,0,false,nullptr,-1,0,{},2,globeFractionWithMoons,true);
+      require(!zoomed.empty() && std::ranges::all_of(zoomed,[](auto& c){return c.globe && std::abs(c.globe->radius-1440*globeFractionWithMoons)<.01F;}),"Magnified globe changed size");
+      require(std::abs(zoomed.back().width-2*globe.back().width)<.01F && zoomed.size()<globe.size(),"Magnified globe did not enlarge its surface");
+    }
+    std::cout<<"Layouts: identity, small libraries, perspective, Fan focus, Globe rotation, moons and shape hit-testing passed\n";
   }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

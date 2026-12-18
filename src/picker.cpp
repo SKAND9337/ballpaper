@@ -334,6 +334,7 @@ private:
   bool galleryRepeating=false;
   std::uint32_t galleryHeldKey=0;
   float hoverAnchorX=-1000,hoverAnchorY=-1000;
+  bool moonPress=false;float moonPressX=0,moonPressY=0;
   TransitionPlayer preview{runtime.textures};
   TransitionNode* previewNode = nullptr;
   Timer previewTimer;
@@ -835,12 +836,18 @@ private:
       if(auto index=gallery.hit(px-contentLeft,py-galleryTop))wallpaperMenu(*index,px,py);
       return;
     }
-    if (event.type == PointerEvent::Type::Leave) { gallery.cancelGlobeDrag();finishSlider();themeGesture=false;draggingColour=0;gallery.setHover({});if(galleryNode)galleryNode->markPaintDirty();window.requestRedraw(); pointerInside = pointerDown = draggingScroll = draggingPlacement = false; hoveredEffect.clear(); updateControls(); invalidate(); }
+    if (event.type == PointerEvent::Type::Leave) { gallery.cancelGlobeDrag();gallery.endMoonDrag();moonPress=false;gallery.setMoonHover({});finishSlider();themeGesture=false;draggingColour=0;gallery.setHover({});if(galleryNode)galleryNode->markPaintDirty();window.requestRedraw(); pointerInside = pointerDown = draggingScroll = draggingPlacement = false; hoveredEffect.clear(); updateControls(); invalidate(); }
     if (event.type == PointerEvent::Type::Enter || event.type == PointerEvent::Type::Motion) pointerInside = true;
     if (event.type == PointerEvent::Type::Button && event.button == BTN_LEFT) {
       pointerDown = event.pressed;
       if (!event.pressed) {finishSlider();themeGesture=false;draggingColour=0;draggingScroll = draggingPlacement = false;}
       updateControls();
+      if(!event.pressed && moonPress) {
+        moonPress=false;gallery.endMoonDrag();
+        if(std::hypot(px-contentLeft-moonPressX,py-galleryTop-moonPressY)<5)
+          if(auto moon=gallery.moonAt(px-contentLeft,py-galleryTop))selected=gallery.toggleMoon(*moon);
+        invalidate();return;
+      }
       if(!event.pressed && gallery.draggingGlobe()) {
         const auto hit=gallery.endGlobeDrag(px-contentLeft,py-galleryTop);
         if(hit){selectFromPointer(*hit);if(!busy)apply();}
@@ -855,12 +862,18 @@ private:
       if(event.type==PointerEvent::Type::Enter && styleLibraryOpen())refreshPickerBucket();
       px = event.sx; py = event.sy; updateControls();
       if (px < 188 || py < 54 || wasInNavigation || dropdown || previousHint!=squareHintAt() || previousCard!=styleCardAt()) invalidate();
+      if(moonPress) {
+        if(std::hypot(px-contentLeft-moonPressX,py-galleryTop-moonPressY)>=5)gallery.dragMoons(px-contentLeft,py-galleryTop);
+        invalidate();return;
+      }
       if(gallery.draggingGlobe()) {
         selected=gallery.dragGlobe(px-contentLeft,py-galleryTop);invalidate();return;
       }
       if(galleryActive() && !editingPath && !libraryReveal && !dropdown) {
         auto hit=gallery.hit(px-contentLeft,py-galleryTop);
         if(gallery.view==GalleryView::Fan && event.type==PointerEvent::Type::Enter)hit.reset();
+        const auto moon=gallery.moonAt(px-contentLeft,py-galleryTop);gallery.setMoonHover(moon);
+        if(moon)hit.reset();
         gallery.setHover(hit);
         if(galleryNode)galleryNode->markPaintDirty();
         window.requestRedraw();
@@ -916,6 +929,7 @@ private:
       if (libraryReveal) return;
       if (py < 58 && px > 188 && px < window.width() - 130) { window.beginMove(event.serial); return; }
       if(galleryActive() && !editingPath) {
+        if(gallery.beginMoonDrag(px-contentLeft,py-galleryTop)){editingSearch=false;moonPress=true;moonPressX=px-contentLeft;moonPressY=py-galleryTop;return;}
         if(gallery.globe() && gallery.beginGlobeDrag(px-contentLeft,py-galleryTop)){editingSearch=false;return;}
         auto hit=gallery.hit(px-contentLeft,py-galleryTop);
         if(hit){
@@ -944,6 +958,8 @@ private:
         const double lines=event.axisLines?event.axisLines:event.axisValue/((event.axisSource==WL_POINTER_AXIS_SOURCE_FINGER || event.axisSource==WL_POINTER_AXIS_SOURCE_CONTINUOUS)?40.0:15.0);
         const int rows=gridWheel.take(lines,event.axisGestureSerial,event.time,event.axisSource);
         if(rows){selected=gallery.scroll(rows);invalidate();window.requestFrameTick();}
+      } else if(!(runtime.connection.keyboardModifiers()&KeyMod::Ctrl) && gallery.scrollMoonArc(px-contentLeft,py-galleryTop,float(event.axisValue)*2)) {
+        invalidate();
       } else if(event.axis==0) {
         const bool smooth=event.axisSource==WL_POINTER_AXIS_SOURCE_FINGER || event.axisSource==WL_POINTER_AXIS_SOURCE_CONTINUOUS;
         const double lines=event.axisLines?event.axisLines:event.axisValue/(smooth?40.0:15.0);
@@ -1249,6 +1265,7 @@ private:
     }
     if(gallery.globe() && (event.sym==XKB_KEY_plus || event.sym==XKB_KEY_equal || event.sym==XKB_KEY_KP_Add)){selected=gallery.zoomGlobe(1);invalidate();return;}
     if(gallery.globe() && (event.sym==XKB_KEY_minus || event.sym==XKB_KEY_KP_Subtract)){selected=gallery.zoomGlobe(-1);invalidate();return;}
+    if(gallery.globe() && event.sym==XKB_KEY_BackSpace && !editingSearch){selected=gallery.clearMoons();invalidate();return;}
     int step=0;
     const int columns=gallery.columns();
     if(event.sym==XKB_KEY_Left || event.sym==XKB_KEY_z || event.sym==XKB_KEY_Z)step=-1;
@@ -3355,7 +3372,7 @@ private:
       if (isVideo(items[filtered[selected]].path) && fs::exists(items[filtered[selected]].path))
         text(*root,left,h-20,status.empty()?"Set & lock rotation keeps this video playing until you unlock the display.":status,11,muted,area);
     }
-    if(gallery.globe() && !selectionMode && !remote && !filtered.empty() && !isVideo(items[filtered[selected]].path))text(*root,left,h-20,"Drag or use arrow keys to rotate · +/- to zoom · Click or Enter to set",11,muted,area);
+    if(gallery.globe() && !selectionMode && !remote && !filtered.empty() && !isVideo(items[filtered[selected]].path))text(*root,left,h-20,"Drag or use arrow keys to rotate · +/- to zoom · Click or Enter to set · Backspace clears moons",11,muted,area);
     if(libraryReveal)renderTransitionDialog(w,h);
     if(gallery.moving())window.requestFrameTick();
   }

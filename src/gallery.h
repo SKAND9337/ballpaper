@@ -1,6 +1,7 @@
 #pragma once
 #include "gallery_layout.h"
 #include "model.h"
+#include "facets.h"
 #include "layer_config.h"
 #include "transition_config.h"
 #include "scroll_input.h"
@@ -9,6 +10,8 @@
 #include <map>
 #include <set>
 #include <functional>
+#include <memory>
+#include <thread>
 namespace ballpaper {
 class Gallery {
 public:
@@ -28,6 +31,7 @@ public:
   std::size_t globeArrow(int x,int y,bool pressed);
   void releaseGlobeArrows(){globeArrows=0;}
   std::size_t zoomGlobe(int steps);
+  // Sphere radius times zoom: sets tile size and drag speed even when the sphere itself keeps its size.
   float globeRadius() const;
   bool beginGlobeDrag(float x,float y);
   std::size_t dragGlobe(float x,float y);
@@ -43,6 +47,17 @@ public:
   void draw(RenderBackend&,const CustomDrawContext&) const;
   std::size_t repeatTarget(int step) const;
   std::size_t stopRepeating();
+  // Filter moons around the globe: colour on top, tags on the left, look-alike groups on the right.
+  bool moonsShown() const {return globe() && facets && !facets->groups.empty();}
+  std::optional<std::size_t> moonAt(float x,float y) const;
+  bool overMoonArc(float x,float y) const;
+  std::size_t toggleMoon(std::size_t group);
+  std::size_t clearMoons();
+  bool scrollMoonArc(float x,float y,float delta);
+  bool beginMoonDrag(float x,float y);
+  bool dragMoons(float x,float y);
+  void endMoonDrag(){moonDragArc.reset();}
+  void setMoonHover(std::optional<std::size_t> value){if(hoveredMoon==value)return;hoveredMoon=value;if(changed)changed();}
   GalleryView view=GalleryView::Slices;
   bool preview=false;
   bool selectionMode=false;
@@ -69,8 +84,31 @@ private:
   };
   AsyncTextureCache& cache;
   std::vector<Item> items;
-  std::map<std::size_t,std::unique_ptr<Asset>> assets,fallback,base;
+  std::map<std::size_t,std::unique_ptr<Asset>> assets,fallback,base,faces;
   std::vector<std::size_t> baseOrder;
+  std::shared_ptr<const FacetIndex> facets;
+  FacetSelection facetSelection;
+  // Item indices the filtered globe shows; empty means every item.
+  std::vector<std::size_t> visible;
+  std::array<MoonArcInput,3> moonArcs;
+  std::optional<std::size_t> hoveredMoon;
+  std::optional<int> moonDragArc;
+  float moonDragLast=0;
+  std::shared_ptr<std::atomic_bool> facetsAlive;
+  std::jthread facetWorker;
+  bool facetsStarted=false;
+  std::size_t globeCount() const {return visible.empty()?items.size():visible.size();}
+  std::size_t globePosition(std::size_t index) const;
+  float globeFraction() const {return globe() && items.size()>=8?moonGlobeFraction(width,height):globeFractionAlone;}
+  // Pinned to the unzoomed globe so zooming never nudges the moons; the zoomed globe stays inside their window.
+  float moonRing() const {return std::min(width,height)*moonGlobeFraction(width,height);}
+  bool globeMagnifies() const {return globe() && items.size()>=8;}
+  float globeSphereRadius() const {return globeMagnifies()?std::max(1.F,std::min(width,height)*globeFraction()):globeRadius();}
+  void startFacets();
+  void stopFacets();
+  void refreshMoons();
+  void applyMoons();
+  std::vector<Moon> moons() const;
   std::size_t baseNext=0,basePending=0;
   bool basePumping=false;
   const Asset* shown(std::size_t index) const;
