@@ -2,7 +2,17 @@
 #include <algorithm>
 #include <cmath>
 namespace ballpaper {
-namespace { constexpr float pi=3.14159265359F; }
+namespace {
+constexpr float pi=3.14159265359F;
+GalleryPoint projectLocal(const GalleryCard& card,float px,float py) {
+  if(card.rotation==0 && card.yaw==0 && card.depth==0)return {card.x+px,card.y+py,1};
+  const float focal=std::max(1200.F,card.width);
+  const float perspective=1+(card.depth-std::sin(card.yaw)*px)/focal;
+  px*=std::cos(card.yaw);
+  return {card.x+(std::cos(card.rotation)*px-std::sin(card.rotation)*py)/perspective,
+          card.y+(std::sin(card.rotation)*px+std::cos(card.rotation)*py)/perspective,perspective};
+}
+}
 float departureExpansion(float progress) {
   // Leave a readable beat for the surrounding cards to separate before zooming.
   const float t=std::clamp((progress-.25F)/.75F,0.F,1.F);
@@ -27,6 +37,7 @@ GalleryCard departingCard(const GalleryCard& source,GalleryView view,bool chosen
     if(view==GalleryView::Sandy)card.rotation+=.28F*arc;
     if(view==GalleryView::Depth)card.yaw-=.18F*arc;
     if(view==GalleryView::Collection)card.y-=height*.08F*arc;
+    if(view==GalleryView::Fan){card.rotation-=.25F*arc;card.yaw+=.45F*arc;}
     if(card.globe)card.globe->amount=source.globe->amount*(1-move);
     card.radius=source.radius*(1-flatten);card.unfold=flatten;
     card.alpha=std::lerp(source.alpha,1.F,smooth(t/.2F));
@@ -62,9 +73,10 @@ std::vector<float> cardMesh(const GalleryCard& card,float padding,float pixelSca
     struct Vertex {float u,v,z;std::array<float,5> projected;};
     auto vertex=[&](float u,float v){
       const auto p=patch.point(u,v);
-      return Vertex{u,v,p.z,{
-        card.x+std::lerp((u-.5F)*card.width,patch.radius*p.x-patch.centerX,patch.amount),
-        card.y+std::lerp((v-.5F)*card.height,patch.radius*p.y-patch.centerY,patch.amount),1,u,v}};
+      const auto projected=projectLocal(card,
+        std::lerp((u-.5F)*card.width,patch.radius*p.x-patch.centerX,patch.amount),
+        std::lerp((v-.5F)*card.height,patch.radius*p.y-patch.centerY,patch.amount));
+      return Vertex{u,v,p.z,{projected.x,projected.y,projected.w,u,v}};
     };
     auto emit=[&](const Vertex& v){vertices.insert(vertices.end(),v.projected.begin(),v.projected.end());};
     // Bound curvature error in physical pixels. Tiny tiles in large libraries
@@ -102,17 +114,13 @@ std::vector<float> cardMesh(const GalleryCard& card,float padding,float pixelSca
   return vertices;
 }
 GalleryPoint GalleryCard::project(float u,float v) const {
+  float px=(u-.5F)*width,py=(v-.5F)*height;
   if(globe) {
     const auto p=globe->point(u,v);
-    return {x+std::lerp((u-.5F)*width,globe->radius*p.x-globe->centerX,globe->amount),
-            y+std::lerp((v-.5F)*height,globe->radius*p.y-globe->centerY,globe->amount),1};
+    px=std::lerp(px,globe->radius*p.x-globe->centerX,globe->amount);
+    py=std::lerp(py,globe->radius*p.y-globe->centerY,globe->amount);
   }
-  float px=(u-.5F)*width,py=(v-.5F)*height;
-  const float focal=std::max(1200.F,width);
-  const float perspective=1+(depth-std::sin(yaw)*px)/focal;
-  px*=std::cos(yaw);
-  return {x+(std::cos(rotation)*px-std::sin(rotation)*py)/perspective,
-          y+(std::sin(rotation)*px+std::cos(rotation)*py)/perspective,perspective};
+  return projectLocal(*this,px,py);
 }
 std::optional<std::array<float,2>> GalleryCard::hit(float px,float py) const {
   if(globe) {

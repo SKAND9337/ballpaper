@@ -7,6 +7,7 @@ from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, ROOT, png, start, stop
 
 parser=argparse.ArgumentParser()
 parser.add_argument('--slats',action='store_true',help='Focus rendering checks on the original Studio slats and its compositions')
+parser.add_argument('--globe',action='store_true',help='Check every globe departure and expansion, timing, cancellation and preview')
 args=parser.parse_args()
 
 env = dict(os.environ, XDG_RUNTIME_DIR=str(RUNTIME), XDG_STATE_HOME=str(ARTIFACTS/'state'),
@@ -19,7 +20,7 @@ for key in ('WAYLAND_DISPLAY','DISPLAY','SWAYSOCK','NIRI_SOCKET','UMBRIEL_SOCKET
 red, green, blue = (230,40,50), (40,210,70), (35,95,210)
 settings = ARTIFACTS/'config/ballpaper'
 settings.mkdir(parents=True)
-views = ['slices','depth','wall','hex','sandy','hand','collection','fan']
+views = ['slices','depth','wall','hex','sandy','hand','collection','fan','globe']
 
 def ctl(*args): return json.loads(sp.check_output([str(BIN/'ballpaperctl'), *map(str,args)],env=env))
 def current():
@@ -32,9 +33,14 @@ def frame(name=None):
     return raw.split(b'\n',3)[3]
 def coverage(data,color):
     return sum(tuple(data[i:i+3])==color for i in range(0,len(data),3*29))/len(range(0,len(data),3*29))
-def configure(view,effect,expansion='unfold',duration=1400):
+def selection_visible(data,view):
+    if view!='globe':return coverage(data,blue)>.005
+    # Globe lighting shades blue tiles until the sphere has flattened.
+    samples=range(0,len(data),3*29)
+    return sum(data[i+2]>70 and data[i]<data[i+2]*.3 and .35<data[i+1]/data[i+2]<.55 for i in samples)>len(samples)*.005
+def configure(view,effect,expansion='unfold',duration=1400,departure='scatter'):
     write_data(settings/'layer.toml', dict(version=1,view=view,directory=str(LIBRARY),
-        layouts={view:dict(departure_effect='scatter',departure_duration_ms=700,
+        layouts={view:dict(departure_effect=departure,departure_duration_ms=700,
             expansion_effect=expansion,expansion_duration_ms=duration,selection_effect=effect,
             selection_duration_ms=duration,fullscreen_hold_ms=500)}))
 def launch(view,name):
@@ -68,16 +74,23 @@ try:
     cases += [('slices',row['id'],'unfold') for row in community if row['id'] not in covered | {'workspace-dust-cloud'}]
     cases += [('slices',effect,'unfold') for effect in ('crossfade','wipe','dissolve')]
     if args.slats:cases=[case for case in cases if case[2]=='slat-turn']
-    for view,effect,expansion in cases:
-        name=view+'-'+effect+'-'+expansion
-        configure(view,effect,expansion);app=launch(view,name)
+    cases=[(*case,'scatter') for case in cases]
+    if args.globe:
+        departures=['default','crossfade','unfold','lift','drop','spin','scatter','fold','slide-apart','peel']
+        expansions=['default','unfold','lift','spin','scatter','slide-apart','peel','slat-turn','unfold','spin']
+        cases=[('globe','none',expansion,departure) for departure,expansion in zip(departures,expansions)]
+    for view,effect,expansion,departure in cases:
+        name=view+'-'+effect+'-'+expansion+'-'+departure
+        configure(view,effect,expansion,departure=departure);app=launch(view,name)
         before=frame(name+'-before');keys('-k','Return')
-        rows=[];begin=time.monotonic();saved=False;lit_edges=False
+        rows=[];begin=time.monotonic();saved=False;lit_edges=False;selected_visible=False
         while app.poll() is None and time.monotonic()-begin<5:
             elapsed=time.monotonic()-begin
             data=frame(name+'-during' if not saved and elapsed>.55 else None)
             if elapsed>.55:saved=True
             rows.append((elapsed,coverage(data,blue),coverage(data,green)))
+            if elapsed<1.25:
+                selected_visible |= selection_visible(data,view)
             if effect=='none' and expansion=='slat-turn' and .3<elapsed<1.2:
                 # Original Studio slats have lit, volumetric ivory edges. Flat
                 # strips of the solid-blue image cannot satisfy this check.
@@ -87,17 +100,18 @@ try:
         assert app.poll()==0,(name,'Animation did not finish',app.poll(),rows[-4:],ctl('status'))
         assert current()==str(LIBRARY/'00.png'),(name,'Wrong wallpaper installed')
         assert coverage(frame(name+'-after'),green)>baseline-.025,(name,'Window not revealed')
-        assert any(t<1.25 and b>.005 for t,b,g in rows),(name,'Selected image vanished')
+        assert selected_visible,(name,'Selected image vanished')
         assert any(.3<t<1.25 and g>.05 for t,b,g in rows),(name,'No live window visible during expansion')
         settled=[(t,b,g) for t,b,g in rows if 1.4<t<1.7]
         assert settled and all(b>.98 and g<.005 for t,b,g in settled),(name,'Transition erased the selection before its hold',rows)
         assert rows[-1][0]>1.95,(name,'Hold or reveal was skipped',rows)
         if effect=='none' and expansion=='slat-turn':assert lit_edges,(name,'Original Studio slat lighting is missing')
-        results.append(dict(view=view,effect=effect,expansion=expansion,samples=rows))
+        results.append(dict(view=view,effect=effect,departure=departure,expansion=expansion,samples=rows))
         print(name,'passed',flush=True)
     # A long departure delays the hold, without slowing the selected expansion.
     # Exercise both render paths and the reverse duration ordering.
-    for view,departure,expansion in [('slices',2800,900),('fan',2800,900),('slices',700,2800)]:
+    timings=[('globe',2800,900),('globe',700,2800)] if args.globe else [('slices',2800,900),('fan',2800,900),('slices',700,2800)]
+    for view,departure,expansion in timings:
         name=f'{view}-timing-{departure}-{expansion}'
         configure(view,'ghostly-tear',duration=expansion)
         config=read_data(settings/'layer.toml')
@@ -115,22 +129,23 @@ try:
         print(name,'passed',flush=True)
     # Escape before installation keeps the previous assignment and restores the picker.
     ctl('apply',LIBRARY/'01.png');wait_for(lambda:current()==str(LIBRARY/'01.png'),'Reset failed')
-    configure('slices','ghostly-tear',duration=2400);app=launch('slices','cancel')
+    view='globe' if args.globe else 'slices'
+    configure(view,'ghostly-tear',duration=2400);app=launch(view,'cancel')
     keys('-k','Return');time.sleep(.3);keys('-k','Escape');time.sleep(.2)
     assert app.poll() is None and current()==str(LIBRARY/'01.png'),'Cancellation applied wallpaper'
-    assert coverage(frame('cancel-restored'),blue)>.005,'Cancellation lost selection'
+    assert selection_visible(frame('cancel-restored'),view),'Cancellation lost selection'
     keys('-k','Escape');wait_for(lambda:app.poll() is not None,'Cancelled picker stuck')
     # Installation failure after expansion restores the original picker scene.
-    configure('slices','ghostly-tear');app=launch('slices','failed-install')
+    configure(view,'ghostly-tear');app=launch(view,'failed-install')
     keys('-k','Return');time.sleep(.3)
     selected=LIBRARY/'00.png';original=selected.read_bytes();selected.unlink()
     time.sleep(2)
     assert app.poll() is None and current()==str(LIBRARY/'01.png'),'Failed install changed assignment'
-    assert coverage(frame('failure-restored'),blue)>.005,'Failed install did not restore picker'
+    assert selection_visible(frame('failure-restored'),view),'Failed install did not restore picker'
     selected.write_bytes(original);keys('-k','Escape');wait_for(lambda:app.poll() is not None,'Failed picker stuck')
     # Preview is an in-app composition and must not apply a wallpaper.
     stop(window)
-    configure('slices','ghostly-tear');app=start([str(BIN/'ballpaper'),'--settings','--view','slices','--directory',str(LIBRARY)],env,'preview-ui')
+    configure(view,'ghostly-tear');app=start([str(BIN/'ballpaper'),'--settings','--view',view,'--directory',str(LIBRARY)],env,'preview-ui')
     time.sleep(.8)
     pointer=sp.Popen([str(BIN/'pointer-test-driver'),'HEADLESS-1'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True,start_new_session=True);processes.append(pointer)
     assert pointer.stdout.readline().strip()=='ready'

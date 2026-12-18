@@ -120,6 +120,43 @@ int main(){
       }
     }
     const auto source=globe.back();
+    // Globe effects must transform the curved mesh, not only the card metadata.
+    for(const auto& effect:builtinEffects) {
+      for(bool chosen:{false,true}) {
+        if(!(effect.roles & (chosen?Expansion:Departure)))continue;
+        for(float t:{0.F,.2F,.5F,.8F,1.F}) {
+          const auto card=chosen?departingCard(source,departureMotion(effect.id,GalleryView::Globe),true,t,1280,720):
+            departingEffectCard(source,effect.id,GalleryView::Globe,t,1280,720);
+          const auto mesh=cardMesh(card);
+          for(std::size_t i=0;i<mesh.size();i+=5) {
+            auto untransformed=card;untransformed.rotation=untransformed.yaw=untransformed.depth=0;
+            const auto local=untransformed.project(mesh[i+3],mesh[i+4]);
+            const float px=local.x-card.x,py=local.y-card.y;
+            const float w=1+(card.depth-std::sin(card.yaw)*px)/std::max(1200.F,card.width);
+            const float x=card.x+(std::cos(card.rotation)*px*std::cos(card.yaw)-std::sin(card.rotation)*py)/w;
+            const float y=card.y+(std::sin(card.rotation)*px*std::cos(card.yaw)+std::cos(card.rotation)*py)/w;
+            require(std::abs(mesh[i]-x)<.001F && std::abs(mesh[i+1]-y)<.001F && std::abs(mesh[i+2]-w)<.00001F,
+              "Globe effect mesh ignored rotation or perspective");
+            const auto point=card.project(mesh[i+3],mesh[i+4]);
+            require(std::abs(point.x-x)<.001F && std::abs(point.y-y)<.001F && std::abs(point.w-w)<.00001F,
+              "Globe effect projection ignored rotation or perspective");
+          }
+        }
+      }
+    }
+    // Each advertised motion expansion has its own visible trajectory.
+    std::vector<std::vector<float>> expansionMeshes;
+    for(const auto& effect:builtinEffects) {
+      if(!(effect.roles & Expansion) || effect.renderer!=EffectRenderer::Motion)continue;
+      const auto card=departingCard(source,departureMotion(effect.id,GalleryView::Globe),true,.6F,1280,720);
+      const auto mesh=cardMesh(card);
+      for(const auto& other:expansionMeshes) {
+        bool different=mesh.size()!=other.size();
+        for(std::size_t i=0;!different && i<mesh.size();++i)different=std::abs(mesh[i]-other[i])>.01F;
+        require(different,"Two motion expansions render the same globe animation");
+      }
+      expansionMeshes.push_back(mesh);
+    }
     // Dense libraries must not rebuild the small-library triangle count for
     // every thumbnail. Verify the reduced mesh still follows the sphere at
     // physical-pixel scale, including rotated limb tiles and HiDPI output.
