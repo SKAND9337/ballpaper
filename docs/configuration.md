@@ -192,11 +192,12 @@ the card heading.
 
 **Bucket Timers** sit at the top of the page. The **Shuffle Rules** dropdown chooses
 **Every** for a fixed wait or **Randomised time** for a random one, and the controls
-beside it change to match. Times are entered in seconds, with the same time shown
-alongside as hours, minutes and seconds. **−** and **+** change a fixed wait by one
-second; Randomised time takes a shortest and a longest wait. Press Enter to save a typed
-time; using another control or leaving the page also saves it. **On** and **Off** keep
-the saved times, and changing the mode or times does not start or stop the timer.
+beside it change to match. Enter hours, minutes and seconds in separate fields;
+Tab and Shift+Tab move between them. **−** and **+** change a fixed wait by one
+second; Randomised time takes a shortest and a longest wait, each with all three
+fields. Press Enter to save a typed time; using another control or leaving the page
+also saves it. **On** and **Off** keep the saved times, and changing the mode or times
+does not start or stop the timer.
 
 **Set shuffle style** is independent of the timer. **Bucket Added Order** follows the
 order in which wallpapers were selected for the bucket. It is unavailable for All

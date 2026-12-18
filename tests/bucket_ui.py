@@ -34,7 +34,7 @@ try:
     keys('b');keys('n');keys('Nature','-k','Return')
     wait_for(lambda:bucket('Nature') is not None,'Bucket was not created')
     click(1000,316);wait_for(lambda:len(bucket('Nature')['members'])==3,'Selected wallpapers were not added')
-    click(1100,264);keys('-k','End','-k','Return')
+    click(1100,264);keys('-k','End','-k','Up','-k','Return') # Fan precedes Globe.
     wait_for(lambda:bucket('Nature').get('picker_view')=='fan','Bucket style dropdown failed')
     shot('buckets-wide')
     keys('n');keys('Shared','-k','Return');click(1000,316)
@@ -49,7 +49,7 @@ try:
     click(350,210);wait_for(lambda:config()['buckets'][config()['active_bucket']]['name']=='Shared','Active bucket did not save')
     click(75,269);time.sleep(1);shot('schedule-wide')
     # All, Nature, Shared: edit the third card.
-    click(932,625);keys('3600','-k','Return')
+    click(932,625);keys('1','-k','Tab','0','-k','Tab','0','-k','Return')
     wait_for(lambda:bucket('Shared')['interval_seconds']==3600,'Inline timer fields failed')
     click(400,693);keys('-k','End','-k','Return')
     wait_for(lambda:bucket('Shared')['order']=='manual','Bucket Added Order was unavailable')

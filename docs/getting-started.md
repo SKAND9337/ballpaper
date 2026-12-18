@@ -212,9 +212,9 @@ Library's **Select** mode has visible checkboxes, Select all and Add to bucket c
 The same wallpaper can be in several buckets. Activate a bucket to filter Library
 and the layer picker. **All wallpapers** is always available.
 
-Open **Automation** to set each bucket's timer and shuffle style. Enter times in
-seconds, and use **On** or **Off** to start or stop a timer. Open **Workspaces** to
-assign a bucket or choose a fixed image for each Umbriel workspace. Assignments
+Open **Automation** to set each bucket's timer and shuffle style. Enter hours,
+minutes and seconds, and use **On** or **Off** to start or stop a timer. Open
+**Workspaces** to assign a bucket or choose a fixed image for each Umbriel workspace. Assignments
 follow workspace moves between displays. Use named workspaces, including globally
 named numbers, for assignments that persist across compositor restarts.
 

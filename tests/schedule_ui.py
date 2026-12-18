@@ -32,18 +32,29 @@ try:
     click(580,646);assert effect()['duration_ms']==2500,effect()
     click(900,603);keys('-k','End','-k','Return');assert effect()['direction']=='down'
     def timer():return bucket()['interval_seconds'],bucket()['interval_max_seconds'],bucket()['rotation_enabled']
-    MODE,MINUS,SECONDS,PLUS=[(x,249) for x in (490,596,676,756)]
-    SHORTEST,LONGEST=(620,249),(732,249)
+    MODE,MINUS,HOURS,PLUS=[(x,249) for x in (490,596,680,960)]
+    SHORTEST,LONGEST=(610,249),(820,249)
     ON,OFF=(892,201),(952,201)
-    # Every: typed seconds and one-second steps. Setting a time does not switch the timer on.
-    click(*SECONDS);keys('80');shot('seconds-draft');keys('-k','KP_Enter')
+    def duration(point,hours,minutes,seconds,save=True):
+        click(*point);keys(str(hours),'-k','Tab',str(minutes),'-k','Tab',str(seconds))
+        if save:keys('-k','KP_Enter')
+    # Each component is editable; setting a time does not switch the timer on.
+    duration(HOURS,1,2,3)
+    assert timer()==(3723,3723,False),timer()
+    shot('every-hours-minutes-seconds')
+    # Tab navigation permits a temporary zero while replacing the entire duration.
+    duration(HOURS,0,0,80,False);shot('seconds-draft');keys('-k','KP_Enter')
     wait_for(lambda:bucket()['interval_seconds']==80,'Seconds did not save');assert not bucket()['rotation_enabled']
+    # Reverse navigation edits minutes from seconds, then hours from minutes.
+    click(890,249);keys('-M','shift','-k','Tab','-m','shift','2','-k','ISO_Left_Tab','1','-k','Return')
+    assert timer()[:2]==(3740,3740),timer()
+    duration(HOURS,0,1,20)
     click(*PLUS);assert timer()[:2]==(81,81)
     click(*MINUS);click(*MINUS);assert timer()[:2]==(79,79);shot('every-79')
     click(*ON);assert timer()==(79,79,True)
     # Choosing the other mode swaps the controls beside it and leaves the timer running.
     click(*MODE);shot('timer-modes');keys('-k','Home','-k','Return');assert timer()==(39,118,True),timer()
-    click(*SHORTEST);keys('900','-k','Tab','7200','-k','Return');shot('random-range')
+    duration(SHORTEST,0,15,0,False);keys('-k','Tab','2','-k','Tab','0','-k','Tab','0','-k','Return');shot('random-range')
     wait_for(lambda:timer()==(900,7200,True),'Random range did not save')
     # Each mode gets its own times back.
     click(*MODE);keys('-k','End','-k','Return');assert timer()==(79,79,True),timer()
@@ -53,13 +64,19 @@ try:
     click(*OFF);assert timer()==(900,7200,False)
     click(*ON);assert timer()==(900,7200,True);shot('schedule-saved')
     # Invalid input keeps the saved timer, and Escape cancels it.
-    before=bucket();click(*LONGEST);keys('0','-k','Return')
+    before=bucket();duration(LONGEST,0,0,0)
     assert bucket()==before,'Invalid range replaced saved timing'
     shot('invalid-range');keys('-k','Escape')
+    duration(LONGEST,8760,0,1)
+    assert bucket()==before,'Duration above one year replaced saved timing'
+    keys('-k','Escape')
+    click(*LONGEST);keys('-k','BackSpace','-k','Return')
+    assert bucket()==before,'Empty component replaced saved timing'
+    keys('-k','Escape')
     sp.run(['swaymsg','[app_id="ballpaper"] floating enable, resize set width 720 px height 540 px, move position 0 px 0 px'],env=env,check=True,stdout=sp.DEVNULL)
     time.sleep(.3);shot('schedule-compact')
     # Leaving the page saves a finished value that was not confirmed with Enter.
-    click(386,295);keys('10800');shot('random-range-compact-inline');click(75,197)
+    click(500,295);keys('3');shot('random-range-compact-inline');click(75,197)
     wait_for(lambda:bucket()['interval_max_seconds']==10800,'Leaving the page dropped the typed time')
     click(75,269)
     keys('-k','Page_Down');shot('schedule-compact-scrolled')
@@ -68,7 +85,7 @@ try:
     assert effect()['effect']=='wipe' and effect()['duration_ms']==2500 and effect()['direction']=='down'
     assert app.poll() is None,'Schedule editor crashed'
     # Closing from the compositor also keeps a typed time.
-    click(75,269);click(386,295);keys('9000');sp.run(['swaymsg','[app_id="ballpaper"] kill'],env=env,check=True,stdout=sp.DEVNULL)
+    click(75,269);duration((500,295),2,30,0,False);sp.run(['swaymsg','[app_id="ballpaper"] kill'],env=env,check=True,stdout=sp.DEVNULL)
     wait_for(lambda:app.poll() is not None,'Window did not close')
     assert timer()==(900,9000,True),'Closing dropped the typed time'
     print(json.dumps(dict(result='passed',artifacts=str(ARTIFACTS))),flush=True)

@@ -281,7 +281,8 @@ private:
   GalleryView selectionView=GalleryView::Wall;
   enum class TimerField { Every, Shortest, Longest };
   TimerField timerField=TimerField::Every;
-  std::string timerDraft;
+  int timerUnit=0; // Hours, minutes, seconds.
+  std::array<std::string,3> timerDraft;
   struct BucketTimer { int shortest=1800,longest=1800;bool random=false;int every() const { return shortest+(longest-shortest)/2; } };
   std::map<std::string,BucketTimer> otherTimer; // Each bucket's timing in the mode it last switched away from.
   std::string workspaceTarget;
@@ -1059,8 +1060,12 @@ private:
       }
       if(bucketEdit=="interval" && (event.sym==XKB_KEY_Tab || event.sym==XKB_KEY_ISO_Left_Tab)) {
         const auto field=timerField;
-        if(settleTimer() && field!=TimerField::Every)
-          beginTimerEdit(selectedBucket,field==TimerField::Shortest?TimerField::Longest:TimerField::Shortest);
+        const bool backwards=event.sym==XKB_KEY_ISO_Left_Tab || (event.modifiers&KeyMod::Shift);
+        const int unit=timerUnit+(backwards?-1:1);
+        if(unit>=0 && unit<3)beginTimerEdit(selectedBucket,field,unit);
+        else if(field==TimerField::Every)beginTimerEdit(selectedBucket,field,backwards?2:0);
+        else if(settleTimer())
+          beginTimerEdit(selectedBucket,field==TimerField::Shortest?TimerField::Longest:TimerField::Shortest,backwards?2:0);
         return;
       }
       if(event.modifiers & KeyMod::Ctrl) {
@@ -2156,7 +2161,7 @@ private:
     addingToBucket=false;bucketMenu=false;
     return true;
   }
-  std::string& bucketInput() {return bucketEdit=="interval"?timerDraft:bucketDraft;}
+  std::string& bucketInput() {return bucketEdit=="interval"?timerDraft[timerUnit]:bucketDraft;}
   void beginBucketEdit(const std::string& field) {
     bucketMenu=false;bucketEdit=field;replaceInput=true;
     bucketDraft=field=="rename"?bucketConfig["buckets"][selectedBucket]["name"].get<std::string>():"";
@@ -2175,18 +2180,33 @@ private:
     if(enabled)startAutomation();
     return true;
   }
-  void beginTimerEdit(const std::string& id,TimerField field) {
-    if(bucketEdit=="interval" && selectedBucket==id && timerField==field)return;
+  void beginTimerEdit(const std::string& id,TimerField field,int unit=0) {
+    // Keep all three components together, including a temporarily zero duration.
+    if(bucketEdit=="interval" && selectedBucket==id && timerField==field) {
+      if(timerUnit!=unit){timerUnit=unit;replaceInput=true;invalidate();}
+      return;
+    }
     if(!settleTimer())return;
     const auto timer=bucketTimer(id);
-    selectedBucket=id;bucketEdit="interval";timerField=field;replaceInput=true;
-    timerDraft=std::to_string(field==TimerField::Every?timer.every():field==TimerField::Shortest?timer.shortest:timer.longest);
-    bucketStatus="Enter to save. Times are in seconds.";invalidate();
+    selectedBucket=id;bucketEdit="interval";timerField=field;timerUnit=unit;replaceInput=true;
+    const int seconds=field==TimerField::Every?timer.every():field==TimerField::Shortest?timer.shortest:timer.longest;
+    timerDraft={std::to_string(seconds/3600),std::to_string(seconds/60%60),std::to_string(seconds%60)};
+    bucketStatus="Hours, minutes, seconds. Tab to move between fields; Enter to save.";invalidate();
   }
-  std::optional<int> timerValue() const { return wholeNumber(timerDraft,1,maxTimer); }
+  std::optional<int> timerValue() const {
+    long long seconds=0;
+    static constexpr std::array<int,3> units{3600,60,1};
+    for(int i=0;i<3;++i) {
+      const auto value=wholeNumber(timerDraft[i],0,maxTimer);
+      if(!value)return {};
+      seconds+=static_cast<long long>(*value)*units[i];
+    }
+    if(seconds<1 || seconds>maxTimer)return {};
+    return static_cast<int>(seconds);
+  }
   void commitTimer() {
     const auto value=timerValue();
-    if(!value){bucketStatus="Use whole seconds from 1 to 31536000. Choose Off to stop a timer.";invalidate();return;}
+    if(!value){bucketStatus="Use whole hours, minutes and seconds, totalling 1 second to 8760 hours. Choose Off to stop a timer.";invalidate();return;}
     auto timer=bucketTimer(selectedBucket);
     if(timerField==TimerField::Every)timer.shortest=timer.longest=*value;
     else {
@@ -2511,14 +2531,16 @@ private:
     });
 
     float line=y+58;
-    auto field=[&](float at,float width,TimerField which,int value,const std::string& unit) {
-      const bool active=editing && timerField==which;
-      fieldButton(at,line,width,active?timerDraft+"│":std::to_string(value)+unit,[this,id,which]{beginTimerEdit(id,which);},active);
-    };
-    // What a field's time comes to, following the value as it is typed.
-    auto converted=[&](TimerField which,int value) {
-      const auto time=editing && timerField==which?timerValue():std::optional<int>{value};
-      return time?describeDuration(*time):"?";
+    auto duration=[&](float at,float width,TimerField which,int value) {
+      const std::array<int,3> parts{value/3600,value/60%60,value%60};
+      static const std::array<const char*,3> labels{" h"," m"," s"};
+      for(int unit=0;unit<3;++unit) {
+        const bool draft=editing && timerField==which,active=draft && timerUnit==unit;
+        const float fieldWidth=(width-8)*(unit==0?.44F:.28F);
+        const auto label=(draft?timerDraft[unit]:std::to_string(parts[unit]))+(active?"│":"")+labels[unit];
+        fieldButton(at,line,fieldWidth,label,[this,id,which,unit]{beginTimerEdit(id,which,unit);},active);
+        at+=fieldWidth+4;
+      }
     };
     // The bar beside the mode, or below it in a narrow window, shows only that mode's controls.
     const float barWidth=wide?std::min(400.F,inner-292):inner;
@@ -2527,9 +2549,10 @@ private:
     if(!wide)line+=46;
     const float bar=right-barWidth;
     if(timer.random) {
-      field(bar,84,TimerField::Shortest,timer.shortest," s");
-      centeredText(bar+84,line,28,38,"to",13,muted);
-      field(bar+112,84,TimerField::Longest,timer.longest," s");
+      const float width=(barWidth-28)/2;
+      duration(bar,width,TimerField::Shortest,timer.shortest);
+      centeredText(bar+width,line,28,38,"to",13,muted);
+      duration(bar+width+28,width,TimerField::Longest,timer.longest);
     } else {
       const auto step=[this,id](int change) {
         if(!settleTimer())return;
@@ -2537,12 +2560,9 @@ private:
         saveTimer(id,seconds,seconds,rotationEnabled(bucketConfig["buckets"][id]));
       };
       button(bar,line,36,"−",[step]{step(-1);});
-      field(bar+40,116,TimerField::Every,timer.every()," s");
-      button(bar+160,line,36,"+",[step]{step(1);});
+      duration(bar+40,barWidth-80,TimerField::Every,timer.every());
+      button(right-36,line,36,"+",[step]{step(1);});
     }
-    surface(*root,bar+204,line,barWidth-204,38,rgbHex(appColours.palette.surface),9);
-    centeredText(bar+204,line,barWidth-204,38,timer.random?converted(TimerField::Shortest,timer.shortest)+" – "+converted(TimerField::Longest,timer.longest):
-        converted(TimerField::Every,timer.every()),13,ink);
     line+=46;
 
     const auto at=std::ranges::find(orders,bucket["order"].get<std::string>())-orders.begin();
