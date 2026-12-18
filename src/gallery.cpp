@@ -37,7 +37,7 @@ public:
     GLuint label=0;
     auto* probe=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,1,1);auto* measure=cairo_create(probe);
     auto* layout=pango_cairo_create_layout(measure);
-    auto* font=pango_font_description_from_string("Sans Semi-Bold");pango_font_description_set_absolute_size(font,size*scale*PANGO_SCALE);
+    auto* font=pango_font_description_from_string("Sans Semi-Bold");pango_font_description_set_absolute_size(font,double(size)*scale*PANGO_SCALE);
     pango_layout_set_font_description(layout,font);pango_layout_set_text(layout,text.c_str(),-1);
     int w=0,h=0;pango_layout_get_pixel_size(layout,&w,&h);
     const int padX=int(16*scale),padY=int(8*scale),width=std::min(w+2*padX,2048),height=h+2*padY;

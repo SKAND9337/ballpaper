@@ -119,7 +119,7 @@ FacetSignature facetSignature(const std::uint8_t* rgba,int width,int height) {
     ++colourful;
     float hue=0;const float span=high-low;
     if(high==r)hue=60*std::fmod((g-b)/span+6,6.F);else if(high==g)hue=60*((b-r)/span+2);else hue=60*((r-g)/span+4);
-    const int bin=int((hue+15)/30)%facetHueBins;const double w=saturation*high;
+    const int bin=int((hue+15)/30)%facetHueBins;const double w=double(saturation)*high;
     weight[bin]+=w;for(int c=0;c<3;++c)tint[bin][c]+=w*p[c];
   }
   // Mostly-grey images are grouped by brightness; a few coloured pixels should not decide their hue.
