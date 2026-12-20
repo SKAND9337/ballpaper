@@ -83,6 +83,23 @@ Initial controlled measurements used the 54 local originals converted with `cweb
 
 All alternative-mode outputs matched default pixels for these fixtures. Explicit fast flags gave essentially unchanged timings. At one worker, reducing output to 128px changed lossy decode from 1.612 to 1.594 seconds and lossless from 3.331 to 3.328 seconds. Internal threading is promising for lossy latency, but 54 images leave few jobs per worker and the slowest files can dominate completion. No production decoder or concurrency default is changed on the strength of this small-corpus result.
 
+### Supplied WebP sample: sustained cache builds
+
+The supplied collection contains 107 lossy WebPs and one JPEG. The WebPs have no alpha or animation and average 3.73 megapixels, close to the original collection's reported 3.79-megapixel average. All 107 produced identical default/threaded decoder pixels.
+
+The complete pipeline was compared using 1,080 entries repeating these 108 originals, with a fresh temporary thumbnail cache per trial and the OS file cache left warm. Separate baseline and experimental binaries differed only in enabling internal threads for scaled lossy WebP decoding. Each configuration ran three times; order alternated between configurations. The competing game workload was stopped for these measurements. Median complete-build wall seconds on the same Core Ultra 9 275HX:
+
+| CPU affinity | Thumbnail workers | Existing decoder | Internal threading |
+| --- | ---: | ---: | ---: |
+| All 24 logical CPUs | 15 | 2.252 s | 1.888 s |
+| All 24 logical CPUs | 23 | 1.604 s | 1.663 s |
+| Limited to 16 logical CPUs | 15 | 2.191 s | 2.156 s |
+| Limited to 16 logical CPUs | 8 | — | 3.035 s |
+
+At 16-CPU affinity, the existing decoder's three runs ranged from 2.051 to 2.227 seconds; the threaded decoder ranged from 2.121 to 2.198 seconds. The 1.6% median difference is smaller than the observed variation and did not consistently win paired trials. Reducing the threaded pool to eight workers was about 38% slower than the existing 15-worker pool. At full host concurrency, threading did not beat the existing 23-worker builder either. The gain with 15 workers on the unrestricted host has spare CPU capacity available and is not evidence of a gain on a 16-thread machine.
+
+Every run completed all 1,080 entries without failures and wrote the same 84,838,080 cache bytes. Revisiting the populated cache took 79ms with 16-CPU affinity and 15 workers. These are repeated-sample tests on a different processor; CPU affinity does not reproduce another machine's cores, SMT topology or clock speeds, and these timings do not predict that machine's cold disk performance. No reliable bulk-build benefit was established, so the experimental threading change was reverted and the existing decoder and worker defaults remain in place.
+
 ## Validation
 
 The desktop-cache regression test uses independently written PNGs, including text after IDAT and an undecodable original, to prove that a foreign cache hit bypasses source decoding. It covers URI escaping, source invalidation, corruption, larger-tier reuse, no upscale on a large request, legacy migration, transparency, private permissions, cache recursion, edits and write allowances. Decoder and layout tests cover JPEG variants and EXIF, physical sizing and HiDPI coverage. The complete Meson suite contains 33 tests.
