@@ -51,6 +51,9 @@ try:
     def frame():
         raw=sp.check_output(['grim','-o',output,'-t','ppm','-'],env=env);_,size,_,data=raw.split(b'\n',3);return data
     def pixel(data,x,y):return tuple(data[(y*1440+x)*3:(y*1440+x)*3+3])
+    # Texture resampling and hex-edge blending can round a channel by one byte.
+    # Row colours are widely separated, so this still detects the wrong row.
+    def colour_matches(data,position,expected):return all(abs(a-b)<=2 for a,b in zip(pixel(data,*position),expected))
     timings=[]
     for layer in (True,False):
       for view in ('wall','hex'):
@@ -59,21 +62,21 @@ try:
         if layer:command+=['--layer','--output',output]
         begin=time.monotonic();app=start(command,env,('layer-' if layer else 'main-')+view)
         sample=(120 if layer else 300,100 if layer else 300)
-        if not args.library:wait_for(lambda:pixel(frame(),*sample)==colors[0],'Initial grid did not load',timeout=15)
+        if not args.library:wait_for(lambda:colour_matches(frame(),sample,colors[0]),'Initial grid did not load',timeout=15)
         else:time.sleep(1.5)
         timings.append(dict(view=view,layer=layer,initial_seconds=round(time.monotonic()-begin,3)))
         point(f'move {sample[0]} {sample[1]} 1440 1000');time.sleep(.3)
         initial=frame();point('wheel 1');time.sleep(.05);during=frame();time.sleep(.7);settled=frame()
         assert during!=initial and during!=settled,'Grid did not animate between rows'
-        if not args.library:assert pixel(settled,*sample)==colors[6],'One wheel notch did not advance exactly one row'
+        if not args.library:assert colour_matches(settled,sample,colors[6]),'One wheel notch did not advance exactly one row'
         assert current() is None,'Scrolling applied a wallpaper'
         point('wheel -1');time.sleep(.8)
-        if not args.library:assert pixel(frame(),*sample)==colors[0],'Wheel reversal did not return to original row'
+        if not args.library:assert colour_matches(frame(),sample,colors[0]),'Wheel reversal did not return to original row'
         before=frame()
         for _ in range(3):point('smooth 10')
         time.sleep(.2);assert frame()==before,'Small smooth deltas caused extra row jumps'
         point('smooth 10');time.sleep(.8)
-        if not args.library:assert pixel(frame(),*sample)==colors[6],'Smooth deltas were lost'
+        if not args.library:assert colour_matches(frame(),sample,colors[6]),'Smooth deltas were lost'
         point('wheel -1');time.sleep(.8)
         for _ in range(6):point('wheel 1')
         point('wheel -1');point(f'move {sample[0]+1} {sample[1]+1} 1440 1000')
@@ -81,16 +84,16 @@ try:
         assert stopped==frame(),'Wheel burst continued moving after settling'
         for _ in range(6):point('wheel -3')
         time.sleep(1)
-        if not args.library:assert pixel(frame(),*sample)==colors[0],'Grid wrapped at the start'
+        if not args.library:assert colour_matches(frame(),sample,colors[0]),'Grid wrapped at the start'
         samples=[]
         for _ in range(3):
             begin=time.monotonic();point('wheel 1')
-            if not args.library:wait_for(lambda:pixel(frame(),*sample)==colors[6],'Warm row stalled',timeout=3)
+            if not args.library:wait_for(lambda:colour_matches(frame(),sample,colors[6]),'Warm row stalled',timeout=3)
             samples.append(round(time.monotonic()-begin,3));time.sleep(.45);point('wheel -1');time.sleep(.7)
         timings[-1]['warm_row_seconds']=samples
         shot(('layer-' if layer else 'main-')+view+'-scroll')
         keys('-k','Escape');wait_for(lambda:app.poll() is not None,'Grid failed to close');assert app.returncode==0
-    thumbs=list((ARTIFACTS/'cache/ballpaper/thumbnails').glob('*/*.thumb'))
+    thumbs=list((ARTIFACTS/'cache/thumbnails').glob('*/*.png'))
     assert len(thumbs)>=18,'Thumbnails were not retained for reopening'
     print(json.dumps(dict(result='passed',timings=timings,cached_thumbnails=len(thumbs),artifacts=str(ARTIFACTS)),indent=2),flush=True)
 finally:

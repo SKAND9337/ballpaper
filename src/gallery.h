@@ -121,7 +121,8 @@ private:
   float globeStartX=0,globeStartY=0,globeLastX=0,globeLastY=0;
   CarouselMotion motion,gridMotion;
   double gridTarget=0;
-  int decodeSize=0,layoutColumns=0,layoutRows=0;
+  bool preparing=false,prepareAgain=false;
+  int layoutColumns=0,layoutRows=0;
   float scale=1;
   long long target=0;
   std::size_t selected=0;

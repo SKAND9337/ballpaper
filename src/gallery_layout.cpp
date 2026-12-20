@@ -2,6 +2,14 @@
 #include <algorithm>
 #include <cmath>
 namespace ballpaper {
+int galleryThumbnailSize(float width,float height,float scale,int sourceWidth,int sourceHeight,int maximum) {
+  float pixels=std::max(width,height)*scale;
+  if(sourceWidth>0 && sourceHeight>0)
+    pixels=std::max(width/sourceWidth,height/sourceHeight)*std::max(sourceWidth,sourceHeight)*scale;
+  for(const int tier:{128,256,512,1024,2048})if(pixels<=tier || tier>=maximum)return std::min(tier,maximum);
+  return maximum;
+}
+
 namespace {
 constexpr float pi=3.14159265359F;
 GalleryPoint projectLocal(const GalleryCard& card,float px,float py) {

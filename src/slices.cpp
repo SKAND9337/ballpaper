@@ -112,8 +112,8 @@ private:
   struct Panel {
     std::size_t item;
     SliceNode* node = nullptr;
-    ImageDecodeRequest request;
-    AsyncTextureCache::ReadySubscription subscription;
+    ImageDecodeRequest request,detailRequest;
+    AsyncTextureCache::ReadySubscription subscription,detailSubscription;
     bool loaded = false;
     float width = 0, center = 0;
     long long index = 0;
@@ -200,7 +200,8 @@ private:
   }
   void releasePanels() {
     galleryNode = nullptr;
-    for (auto& panel : panels) { panel->subscription.disconnect(); runtime.textures.release(panel->request); }
+    for (auto& panel : panels) { panel->subscription.disconnect(); runtime.textures.release(panel->request);
+      panel->detailSubscription.disconnect(); if(!panel->detailRequest.path.empty())runtime.textures.release(panel->detailRequest); }
     panels.clear();
     for(std::size_t i=root.children().size();i>0;--i)
       if(root.children()[i-1].get()!=frostNode)root.removeChild(root.children()[i-1].get());
@@ -248,9 +249,10 @@ private:
     half = static_cast<int>(std::min<std::size_t>(5, order.size()) / 2);
     const int visible = half * 2 + 1;
     small = std::max(1.0F, (surface.width() + std::abs(slope) * bandHeight - gap * (visible - 1)) / (visible + 1.4F));
-    const int size = static_cast<int>(std::clamp(std::max(bandHeight * 2,
-      small * 2.4F + std::abs(slope) * bandHeight) * surface.effectiveBufferScale(), 512.0F, 4096.0F));
-    if (size != decodeSize) { releasePanels(); decodeSize = size; }
+    const int size = static_cast<int>(std::clamp(std::max(bandHeight,
+      small * 2.4F + std::abs(slope) * bandHeight) * surface.effectiveBufferScale(), 128.0F, 4096.0F));
+    const int tier=size<=128?128:size<=256?256:size<=512?512:size<=1024?1024:size<=2048?2048:4096;
+    if (tier != decodeSize) { releasePanels(); decodeSize = tier; }
     ensurePanels(motion.position);
     place();
     if (motion.moving(selection)) surface.requestFrameTick();
@@ -271,7 +273,7 @@ private:
       auto panel = std::make_unique<Panel>(); panel->index = index; panel->item = itemAt(index);
       auto node = std::make_unique<SliceNode>(); panel->node = node.get(); node->style = config;
       root.addChild(std::move(node));
-      panel->request = ImageDecodeRequest{.path = items[panel->item].path, .targetSize = decodeSize, .mipmap = true};
+      panel->request = ImageDecodeRequest{.path = items[panel->item].path, .targetSize = std::min(decodeSize,256), .mipmap = true};
       panel->request.generation = runtime.textures.generation(panel->request.path);
       runtime.textures.acquire(panel->request);
       auto* stable = panel.get();
@@ -280,6 +282,7 @@ private:
         if (texture.valid()) {
           stable->node->texture = texture; stable->node->markPaintDirty(); surface.requestRedraw();
           if (motion.moving(selection)) surface.requestFrameTick();
+          sharpenPanel(*stable,motion.position);
         } else {
           const auto failed = stable->item;
           DeferredCall::callLater([this, failed] {
@@ -300,12 +303,30 @@ private:
     }
     std::erase_if(panels, [&](auto& panel) {
       if (panel->index >= first && panel->index <= last) return false;
-      panel->subscription.disconnect(); runtime.textures.release(panel->request); root.removeChild(panel->node);
+      panel->subscription.disconnect(); runtime.textures.release(panel->request);
+      panel->detailSubscription.disconnect(); if(!panel->detailRequest.path.empty())runtime.textures.release(panel->detailRequest); root.removeChild(panel->node);
       return true;
     });
+    for(auto& panel:panels)sharpenPanel(*panel,next);
     // Keep reversals warm without retaining hundreds of megabytes at large scales.
     const auto spare = std::clamp<std::size_t>((64 * 1024 * 1024) / (std::size_t(decodeSize) * decodeSize * 4), 2, 24);
     runtime.textures.trimUnused(spare);
+  }
+  void sharpenPanel(Panel& panel,double position) {
+    if(!panel.loaded || !panel.detailRequest.path.empty() || decodeSize<=panel.request.targetSize)return;
+    const auto geometry=carouselSlice(panel.index,position,surface.width()/2,small,gap);
+    const float extent=geometry.width+std::abs(slope)*bandHeight;
+    if(geometry.center+extent/2<=0 || geometry.center-extent/2>=surface.width())return;
+    const auto& preview=panel.node->texture;
+    const int wanted=galleryThumbnailSize(small*2.4F+std::abs(slope)*bandHeight,bandHeight,
+      surface.effectiveBufferScale(),preview.sourceWidth,preview.sourceHeight,4096);
+    panel.detailRequest=panel.request;panel.detailRequest.targetSize=std::max(decodeSize,wanted);
+    runtime.textures.acquire(panel.detailRequest);
+    auto* stable=&panel;
+    panel.detailSubscription=runtime.textures.subscribeReady(panel.detailRequest,[this,stable](TextureHandle texture){
+      if(!texture.valid())return; // Keep the small preview if refinement fails.
+      stable->node->texture=texture;stable->node->markPaintDirty();surface.requestRedraw();
+    });
   }
   bool readyAt(double position) const {
     const auto base = static_cast<long long>(std::floor(position));

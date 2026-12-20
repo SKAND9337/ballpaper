@@ -7,14 +7,14 @@
 #include <thread>
 
 namespace ballpaper {
-// Card layouts (Collection, Carousel, Ring, Hand, Fan…) request 1024 px thumbnails.
-constexpr int layerThumbnailSize = 1024;
+// Warm a small shared preview; visible cards request larger tiers as needed.
+constexpr int layerThumbnailSize = 256;
 // Local still images in every bucket the --layer picker can open, without duplicates.
 std::vector<fs::path> layerThumbnailSources(const std::atomic_bool* alive = nullptr,
                                           const fs::path& directoryOverride = {});
 struct ThumbnailProgress {
   std::size_t done = 0, total = 0, created = 0, failed = 0;
-  // Stopped before the end because more thumbnails would evict ones already cached.
+  // Stopped at this build's allowance for new cache bytes; no files are evicted.
   bool full = false;
 };
 // Background: idle CPU and I/O priority, for the daemon. Foreground: lowered priority, so an
@@ -22,7 +22,7 @@ struct ThumbnailProgress {
 enum class ThumbnailPriority { Background, Foreground };
 // Fills the cache for the layer. threads 0 uses every core but one, limited by available memory.
 // progress runs on worker threads, at most every 150 ms and once at the end. Returns early when
-// alive becomes false, or when the next thumbnail would exceed `budget` (no eviction).
+// alive becomes false, or new writes in this run would exceed `budget` (no eviction).
 // directory overrides the saved folder, as with the picker's --directory option.
 ThumbnailProgress buildLayerThumbnails(unsigned threads, ThumbnailPriority priority,
                                        const std::function<void(const ThumbnailProgress&)>& progress,

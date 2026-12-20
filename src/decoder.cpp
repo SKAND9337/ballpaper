@@ -1,4 +1,5 @@
 #include "decoder.h"
+#include "desktop_thumbnails.h"
 #include "providers.h"
 #include "process.h"
 #include "online.h"
@@ -24,6 +25,7 @@
 #include <stb/stb_image_write.h>
 #include <webp/decode.h>
 #include <webp/encode.h>
+#include <turbojpeg.h>
 // noctalia_theme_dep exports no include path: adding its root would make render/core/*.h ambiguous
 // with noctalia-ui's headers of the same names, which live in a different namespace.
 #include "../vendor/noctalia-theme/theme/raster.h"
@@ -37,6 +39,40 @@ constexpr std::size_t maxImagePixels = 64 * 1024 * 1024;
 // 90–130 KB per 1024 px thumbnail, the per-size budget holds roughly 1,500–2,200 wallpapers
 // (raw RGBA held about 90). Source metadata and decode options invalidate the cache naturally.
 constexpr std::uint32_t thumbnailMagic=0x50544832; // "PTH2"; legacy raw files used PTH1 and .rgba
+// Decode JPEG thumbnails with a scaled IDCT, then filter only the smaller buffer.
+// Keep full-resolution decoding and square crops on the original path. CMYK and
+// JPEG variants unsupported by TurboJPEG also fall back to that decoder.
+std::optional<LoadedImageFile> decodeJpegScaled(const std::vector<std::uint8_t>& bytes,int target) {
+  struct Decoder {
+    tjhandle handle=tjInitDecompress();
+    ~Decoder(){if(handle)tjDestroy(handle);}
+  } decoder;
+  if(!decoder.handle)return {};
+  int width=0,height=0,subsampling=0,colourspace=0;
+  if(tjDecompressHeader3(decoder.handle,bytes.data(),bytes.size(),&width,&height,&subsampling,&colourspace)!=0)return {};
+  if(width<=0 || height<=0 || width>32768 || height>32768 || std::size_t(width)>maxImagePixels/std::size_t(height)
+      || std::max(width,height)<=target || colourspace==TJCS_CMYK || colourspace==TJCS_YCCK)return {};
+  const auto extent=fitImageWithin(width,height,target,target);
+  int count=0;const auto* factors=tjGetScalingFactors(&count);
+  if(!factors)return {};
+  int scaledWidth=width,scaledHeight=height;
+  for(int i=0;i<count;++i) {
+    const int w=TJSCALED(width,factors[i]),h=TJSCALED(height,factors[i]);
+    if(w>=extent.width && h>=extent.height && w<=scaledWidth && h<=scaledHeight){scaledWidth=w;scaledHeight=h;}
+  }
+  LoadedImageFile image{std::vector<std::uint8_t>(std::size_t(scaledWidth)*scaledHeight*4),scaledWidth,scaledHeight,width,height};
+  if(tjDecompress2(decoder.handle,bytes.data(),bytes.size(),image.rgba.data(),scaledWidth,scaledWidth*4,scaledHeight,
+      TJPF_RGBA,TJFLAG_ACCURATEDCT|TJFLAG_STOPONWARNING)!=0)return {};
+  if(scaledWidth!=extent.width || scaledHeight!=extent.height) {
+    image.rgba=resizeToRgba(image.rgba.data(),scaledWidth,scaledHeight,ResizeSourceLayout::Rgbx,extent.width,extent.height);
+    if(image.rgba.empty())return {};
+    image.width=extent.width;image.height=extent.height;
+  }
+  const auto orientation=exifOrientation(bytes.data(),bytes.size());
+  applyImageOrientation(image.rgba,image.width,image.height,orientation);
+  if(orientation>=ImageOrientation::Transpose && orientation<=ImageOrientation::Rotate270)std::swap(image.sourceWidth,image.sourceHeight);
+  return image;
+}
 // Scaling inside libwebp skips the full-size RGBA buffer and the separate resize pass.
 std::optional<LoadedImageFile> decodeWebpScaled(const std::vector<std::uint8_t>& bytes,int target) {
   WebPDecoderConfig config;
@@ -55,7 +91,7 @@ std::optional<LoadedImageFile> decodeWebpScaled(const std::vector<std::uint8_t>&
   return image;
 }
 fs::path thumbnailPath(const fs::path& source,int target,bool square) {
-  if(target<=0 || target>1024)return {};
+  if(target<=0 || target>1024 || isDesktopThumbnailFile(source))return {};
   std::string key=fs::absolute(source).string()+"|"+std::to_string(fs::file_size(source))+"|"
     +std::to_string(fs::last_write_time(source).time_since_epoch().count())+"|"+std::to_string(target)+(square?"|square-v1":"|fit-v1");
   std::uint64_t hash=14695981039346656037ULL;
@@ -102,15 +138,9 @@ public:
 private:
   int fd=-1;
 };
-std::uintmax_t thumbnailDirectoryBytes(const fs::path& directory) {
-  std::uintmax_t bytes=0;
-  for(const auto& item:fs::directory_iterator(directory))
-    if(item.path().extension()==".thumb")bytes+=item.file_size();
-  return bytes;
-}
-// A nonzero warmBudget makes insertion strictly non-evicting. Normal display loads
-// use the same lock for insertion/pruning, so warmers see their committed bytes too.
-ThumbnailWarm writeThumbnail(const fs::path& path,const LoadedImageFile& image,std::uintmax_t warmBudget=0) {
+// Private specialty previews keep their own bounded cache. Shared desktop PNGs
+// are written separately without directory-wide locks, scans or eviction.
+ThumbnailWarm writeThumbnail(const fs::path& path,const LoadedImageFile& image) {
   if(path.empty())return {};
   fs::create_directories(path.parent_path());
   std::string temporary=path.string()+".tmp-XXXXXX";
@@ -133,16 +163,10 @@ ThumbnailWarm writeThumbnail(const fs::path& path,const LoadedImageFile& image,s
   const auto size=sizeof(header)+encoded;
   ThumbnailWriteLock lock(path.parent_path());
   if(!lock.acquired())return {.failed=true};
-  if(warmBudget) {
-    // Another worker may have finished the same source while we encoded it.
-    if(fs::exists(path))return {};
-    const auto used=thumbnailDirectoryBytes(path.parent_path());
-    if(used>=warmBudget || size>warmBudget-used)return {.full=true};
-  }
   std::error_code error;fs::rename(temporary,path,error);
   if(error)return {.failed=true};
   const ThumbnailWarm result{.created=true,.bytes=size};
-  // Warming removes obsolete formats too, but only display loads may evict .thumb files.
+  // Occasionally prune only our private files and remove obsolete formats.
   static std::atomic_uint writes=0;
   if(writes.fetch_add(1)%16)return result;
   struct Entry {fs::path path;fs::file_time_type time;std::uintmax_t size;};
@@ -152,10 +176,8 @@ ThumbnailWarm writeThumbnail(const fs::path& path,const LoadedImageFile& image,s
     if(item.path().extension()!=".thumb")continue;
     const auto size=item.file_size();bytes+=size;entries.push_back({item.path(),item.last_write_time(),size});
   }
-  if(!warmBudget) {
-    std::sort(entries.begin(),entries.end(),[](const auto& a,const auto& b){return a.time<b.time;});
-    for(const auto& item:entries){if(bytes<=thumbnailBudget)break;fs::remove(item.path,error);if(!error)bytes-=item.size;}
-  }
+  std::sort(entries.begin(),entries.end(),[](const auto& a,const auto& b){return a.time<b.time;});
+  for(const auto& item:entries){if(bytes<=thumbnailBudget)break;fs::remove(item.path,error);if(!error)bytes-=item.size;}
   // Thumbnails from before the per-size layout are never read again.
   for(const auto& item:fs::directory_iterator(path.parent_path().parent_path(),error))
     if(item.path().extension()==".rgba")fs::remove(item.path(),error);
@@ -173,6 +195,18 @@ void storeThumbnail(const fs::path& path,LoadedImageFile& image,int limit) {
 bool isPng(const std::uint8_t* data,std::size_t size) {
   return size>=8 && std::memcmp(data,"\x89PNG\r\n\x1a\n",8)==0;
 }
+void fitThumbnail(LoadedImageFile& image,int target) {
+  const auto extent=fitImageWithin(image.width,image.height,target,target);
+  if(extent.width==image.width && extent.height==image.height)return;
+  image.rgba=resizeToRgba(image.rgba.data(),image.width,image.height,ResizeSourceLayout::Rgba,extent.width,extent.height);
+  image.width=extent.width;image.height=extent.height;
+}
+std::optional<LoadedImageFile> legacyThumbnail(const fs::path& source,int target) {
+  // Retain already-paid-for decodes when migrating from the private WebP cache.
+  for(int tier:{target,128,256,512,768,1024})if(tier>=target)
+    if(auto image=readThumbnail(thumbnailPath(source,tier,false),tier)){fitThumbnail(*image,target);return image;}
+  return {};
+}
 // Reads, decodes, crops and resizes a source to thumbnail size. `label` names it in errors.
 std::expected<LoadedImageFile,std::string> decodeThumbnailSource(RasterDecoder& decoder,const fs::path& source,
                                                                  const std::string& label,int targetSize,bool centerSquareCrop) {
@@ -184,6 +218,9 @@ std::expected<LoadedImageFile,std::string> decodeThumbnailSource(RasterDecoder& 
   std::vector<std::uint8_t> bytes(static_cast<std::size_t>(length));
   file.seekg(0);
   if (!file.read(reinterpret_cast<char*>(bytes.data()), length)) return std::unexpected("Image read failed");
+  const bool jpeg = bytes.size() >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff;
+  if (auto scaled = jpeg && targetSize > 0 && !centerSquareCrop ? decodeJpegScaled(bytes, targetSize) : std::nullopt)
+    return std::move(*scaled);
   const bool webp = bytes.size() >= 12 && std::memcmp(bytes.data(), "RIFF", 4) == 0 && std::memcmp(bytes.data() + 8, "WEBP", 4) == 0;
   if (auto scaled = webp && targetSize > 0 && !centerSquareCrop ? decodeWebpScaled(bytes, targetSize) : std::nullopt)
     return std::move(*scaled);
@@ -261,6 +298,26 @@ RasterDecoder::loadFile(const std::string& path, int targetSize, bool centerSqua
     }
   }
   catch (const std::exception& e) { return std::unexpected(e.what()); }
+  // Only original local still images enter the desktop cache. Draft adjustments,
+  // remote provider files and video posters must not pollute shared originals.
+  if(targetSize>0 && targetSize<=1024 && !centerSquareCrop && !path.starts_with("https://") && !isVideo(path)) {
+    try {if(const auto original=desktopThumbnailSource(source)) {
+      auto image=readDesktopThumbnail(*original,targetSize);
+      if(!image) {
+        const int tier=desktopThumbnailTier(targetSize);
+        image=legacyThumbnail(source,tier);
+        if(!image) {
+          auto decoded=decodeThumbnailSource(*this,source,path,tier,false);
+          if(!decoded)return std::unexpected(decoded.error());
+          image=std::move(*decoded);
+        }
+        if(desktopThumbnailSource(source)!=original)return std::unexpected("Image changed while preparing thumbnail");
+        writeDesktopThumbnail(*original,tier,*image);
+        fitThumbnail(*image,targetSize);
+      }
+      adjustImagePixels(image->rgba,adjustments,image->width,image->height);return std::move(*image);
+    }}catch(const fs::filesystem_error&){} // An unavailable disk cache must not prevent display.
+  }
   fs::path thumbnail;
   try {thumbnail=thumbnailPath(source,targetSize,centerSquareCrop);if(auto image=readThumbnail(thumbnail,targetSize)){
     adjustImagePixels(image->rgba,adjustments,image->width,image->height);return std::move(*image);
@@ -273,25 +330,37 @@ RasterDecoder::loadFile(const std::string& path, int targetSize, bool centerSqua
   return std::move(*image);
 }
 ThumbnailWarm warmThumbnail(const fs::path& source,int targetSize,std::uintmax_t budget) {
+  ThumbnailWriteBudget writes(budget?budget:thumbnailBudget);
+  return warmThumbnail(source,targetSize,writes);
+}
+ThumbnailWarm warmThumbnail(const fs::path& source,int targetSize,ThumbnailWriteBudget& budget) {
   // Sources that failed are retried only after they change: their key holds size and mtime.
   static std::mutex failing;static std::set<std::string> failed;
   if(isVideo(source))return {};
   fs::path thumbnail;
+  std::optional<DesktopThumbnailSource> original;
   try {
+    original=desktopThumbnailSource(source);
+    if(!original || !desktopThumbnailTier(targetSize))return {.failed=true};
     thumbnail=thumbnailPath(source,targetSize,false);
-    if(thumbnail.empty() || fs::exists(thumbnail))return {};
+    if(readDesktopThumbnail(*original,targetSize))return {};
   }catch(const fs::filesystem_error&){return {.failed=true};}
   {std::lock_guard lock(failing);if(failed.contains(thumbnail.string()))return {.failed=true};}
   // Only fills the cache: no read-back or image adjustments, which loadFile adds for display.
-  RasterDecoder decoder;auto image=decodeThumbnailSource(decoder,source,source.string(),targetSize,false);
+  const int tier=desktopThumbnailTier(targetSize);
+  RasterDecoder decoder;
+  auto legacy=legacyThumbnail(source,tier);
+  auto image=legacy?std::expected<LoadedImageFile,std::string>(std::move(*legacy)):decodeThumbnailSource(decoder,source,source.string(),tier,false);
   if(!image){std::lock_guard lock(failing);failed.insert(thumbnail.string());return {.failed=true};}
-  try{return writeThumbnail(thumbnail,*image,budget?std::min(budget,thumbnailBudget):thumbnailBudget);}
+  try{return writeDesktopThumbnail(*original,tier,*image,&budget);}
   catch(const fs::filesystem_error&){return {.failed=true};}
 }
 std::uintmax_t thumbnailCacheBytes(int targetSize) {
   std::uintmax_t bytes=0;std::error_code error;
-  for(const auto& item:fs::directory_iterator(cachePath()/"thumbnails"/std::to_string(targetSize),error))
-    if(item.path().extension()==".thumb"){const auto size=item.file_size(error);if(!error)bytes+=size;}
+  DesktopThumbnailSource dummy;dummy.uri="file:///";
+  const auto directory=desktopThumbnailPath(dummy,desktopThumbnailTier(targetSize)).parent_path();
+  for(const auto& item:fs::directory_iterator(directory,error))
+    if(item.path().extension()==".png"){const auto size=item.file_size(error);if(!error)bytes+=size;}
   return bytes;
 }
 void exportAdjustedImage(const fs::path& source,const fs::path& destination,const ImageAdjustments& settings) {

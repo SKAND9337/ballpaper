@@ -2816,7 +2816,7 @@ private:
     });
 
     sectionCard(left,cacheTop,area,cacheHeight,"Thumbnail cache");
-    text(*root,x,cacheTop+40,"Prepares every wallpaper the fullscreen picker can show, so it opens instantly in any order.",12,muted,inner);
+    text(*root,x,cacheTop+40,"Prepares small previews for your wallpapers. Larger previews load as needed.",12,muted,inner);
     const unsigned cores=std::max(1U,std::thread::hardware_concurrency());
     const bool building=thumbnailBuild!=nullptr;
     const auto& p=thumbnailProgress;
@@ -2855,7 +2855,7 @@ private:
         const auto cached=std::to_string(result.done-result.created-result.failed);
         const auto unreadable=result.failed?" · "+std::to_string(result.failed)+" couldn’t be read":std::string{};
         thumbnailStatus=!error.empty()?error:cancelled?"Cancelled after "+std::to_string(result.done)+" of "+std::to_string(result.total)+".":
-          result.full?"Cache full (192 MB) after "+std::to_string(result.done)+" of "+std::to_string(result.total)+". The rest load when shown."+unreadable:
+          result.full?"Build write limit (192 MiB) reached after "+std::to_string(result.done)+" of "+std::to_string(result.total)+". The rest load when shown."+unreadable:
           result.created?"Built "+std::to_string(result.created)+" thumbnails in "+time+" · "+cached+" were already cached"+unreadable+".":
           "All "+std::to_string(result.done-result.failed)+" thumbnails were already cached"+unreadable+".";
         invalidate();

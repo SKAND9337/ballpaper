@@ -73,6 +73,7 @@ ThumbnailProgress buildLayerThumbnails(unsigned threads,ThumbnailPriority priori
   const auto sources=layerThumbnailSources(&alive,directory);
   threads=workerCount(threads,sources.size());
   if(!budget)budget=thumbnailBudget;
+  ThumbnailWriteBudget writes(budget);
   std::atomic_size_t next=0,done=0,created=0,failed=0;std::atomic_bool full=false;std::mutex reporting;
   auto lastReport=std::chrono::steady_clock::now();
   const auto snapshot=[&]{return ThumbnailProgress{done,sources.size(),created,failed,full};};
@@ -91,7 +92,7 @@ ThumbnailProgress buildLayerThumbnails(unsigned threads,ThumbnailPriority priori
       lowerPriority(priority);
       for(auto at=next++;at<sources.size() && alive && !full;at=next++) {
         try {
-          const auto result=warmThumbnail(sources[at],layerThumbnailSize,budget);
+          const auto result=warmThumbnail(sources[at],layerThumbnailSize,writes);
           if(result.full){full=true;break;}
           if(result.created)++created;
           if(result.failed)++failed;

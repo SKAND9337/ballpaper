@@ -42,8 +42,8 @@ void concurrentWarmers(const fs::path& a,const fs::path& b,std::uintmax_t budget
     int status=0;check(waitpid(child,&status,0)==child,"Cannot wait for warmer process");
     if(WIFEXITED(status)){created+=WEXITSTATUS(status)==0;full+=WEXITSTATUS(status)==1;}
   }
-  check(created==1 && full==1,"Concurrent processes did not share the cache budget");
-  check(thumbnailCacheBytes(layerThumbnailSize)==budget,"Concurrent processes exceeded the cache budget");
+  check(created==2 && full==0,"Independent runs should have independent write allowances");
+  check(thumbnailCacheBytes(layerThumbnailSize)<=budget*2,"Concurrent processes exceeded their write allowances");
 }
 int main() {
   char pattern[]="/tmp/ballpaper-thumbnail-warmer-XXXXXX";const fs::path root=mkdtemp(pattern);
@@ -110,12 +110,12 @@ int main() {
     // Existing files are still cache hits at the budget; no decoder needs to run.
     const auto cached=warmThumbnail(root/"library/a.png",layerThumbnailSize,first.bytes);
     const auto other=warmThumbnail(root/"library/b.png",layerThumbnailSize,first.bytes);
-    check(!cached.created && !other.created && !cached.failed && !other.failed && (cached.full!=other.full),"A full cache lost its existing thumbnail");
+    check(!cached.created && !other.created && !cached.failed && !other.failed && !cached.full && !other.full,"A full cache lost its existing thumbnail");
 
-    // Another writer can consume space after the build begins. A sparse entry
-    // models its committed bytes without creating hundreds of megabytes of fixtures.
+    // Another app owns its thumbnails: they neither consume this run's write
+    // allowance nor get evicted. A sparse file models a large existing cache.
     fs::remove_all(root/"XDG_CACHE_HOME");
-    const auto external=root/"XDG_CACHE_HOME/ballpaper/thumbnails/1024/external.thumb";
+    const auto external=root/"XDG_CACHE_HOME/thumbnails/large/external.png";
     bool inserted=false;
     built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,[&](const ThumbnailProgress&) {
       if(inserted)return;
@@ -124,8 +124,8 @@ int main() {
       fs::resize_file(external,thumbnailBudget-1);
       fs::last_write_time(external,fs::file_time_type::clock::now()-std::chrono::hours(1));
     },alive);
-    check(built.full && !built.created && !built.failed,"Builder ignored concurrent cache growth");
-    check(fs::exists(external) && thumbnailCacheBytes(layerThumbnailSize)==thumbnailBudget-1,"Warmer evicted another writer's thumbnail");
+    check(!built.full && built.created==5 && !built.failed,"Other desktop thumbnails consumed this build's allowance");
+    check(fs::exists(external) && fs::file_size(external)==thumbnailBudget-1,"Warmer evicted another writer's thumbnail");
 
     // Foreground warming uses the app's temporary folder, including in the build itself.
     fs::remove_all(root/"XDG_CACHE_HOME");

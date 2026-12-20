@@ -8,6 +8,12 @@ using namespace ballpaper;
 void require(bool value,const char* error){if(!value)throw std::runtime_error(error);}
 int main(){
   try {
+    require(galleryThumbnailSize(100,60,1)==128,"Small card requested oversized thumbnail");
+    require(galleryThumbnailSize(220,120,1)==256,"Card missed the shared 256 tier");
+    require(galleryThumbnailSize(220,120,2)==512,"HiDPI card lost physical resolution");
+    require(galleryThumbnailSize(220,120,1,100,200)==512,"Cover crop lost source resolution");
+    require(galleryThumbnailSize(900,600,1)==1024,"Large preview did not request refinement");
+    require(galleryThumbnailSize(900,600,2,900,600,4096)==2048,"Fullscreen HiDPI preview was capped too early");
     for(auto view:{GalleryView::Depth,GalleryView::Sandy,GalleryView::Hand,GalleryView::Collection})
       for(auto edge:{"bottom","left","top","right"})for(auto size:{std::array{1920.F,1080.F},std::array{1080.F,1920.F}}) {
         auto style=defaultLayoutStyle(view);style.edge=edge;style.height=60;

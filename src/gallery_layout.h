@@ -22,6 +22,8 @@ struct GalleryCard {
   GalleryPoint project(float u,float v) const;
   std::optional<std::array<float,2>> hit(float px,float py) const;
 };
+// Choose a shared tier from physical card coverage, accounting for cover cropping.
+int galleryThumbnailSize(float width,float height,float scale,int sourceWidth=0,int sourceHeight=0,int maximum=1024);
 float departureExpansion(float progress);
 GalleryCard departingCard(const GalleryCard&, GalleryView, bool chosen, float progress, float width, float height);
 GalleryCard departingEffectCard(const GalleryCard&, std::string_view effect, GalleryView picker, float progress, float width, float height);

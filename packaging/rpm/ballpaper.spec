@@ -29,6 +29,8 @@ BuildRequires:  pkgconfig(gio-2.0)
 BuildRequires:  pkgconfig(nlohmann_json)
 BuildRequires:  pkgconfig(tomlplusplus)
 BuildRequires:  pkgconfig(libwebp)
+BuildRequires:  pkgconfig(libpng)
+BuildRequires:  pkgconfig(libturbojpeg) >= 2.0
 BuildRequires:  pkgconfig(libcurl)
 BuildRequires:  pkgconfig(libsecret-1)
 BuildRequires:  stb-devel

@@ -116,16 +116,31 @@ bounded to nearby cards, and settled layouts do not animate while idle.
 
 Wall and Hex scroll smoothly by rows with the wheel or touchpad. Scrolling stops
 at the start/end of the library rather than wrapping. Nearby rows are prefetched,
-and grid thumbnails are sized for their cells. Generated thumbnails are reused
-across launches in `~/.cache/ballpaper/thumbnails` as compact WebP files, invalidated
-when the source file changes, and pruned toward a 192 MiB disk budget per thumbnail size
-(about 90–130 KB per 1024 px thumbnail, so roughly 1,500–2,200 wallpapers). Original
-wallpapers are untouched. **App Settings → Thumbnail cache → Build now** prepares
-every wallpaper the fullscreen picker can show, using all but one CPU core at low
-priority (fewer when memory is short), so it opens instantly in any order. While sorting
-is Random, `ballpaperd` also fills the cache in the background at idle CPU and I/O
-priority. Both stop when the budget is reached rather than evict what is already cached,
-and a file that can't be decoded is skipped until it changes.
+and grid thumbnails are sized for their cells in physical pixels, including display scaling.
+Local still images use the shared desktop cache in `~/.cache/thumbnails`, compatible
+with Rummage and other freedesktop thumbnail generators. Ballpaper validates each entry's
+source URI, modification time and file size when present, and reuses a larger cached tier
+instead of decoding the original again. Entries it writes also record nanosecond timestamps.
+
+**App Settings → Thumbnail cache → Build now** prepares **256px** previews, using all
+but one CPU core at low priority (fewer when memory is short). Visible cards request
+128/256/512/1024px tiers according to their coverage; large cards retain their small preview
+while a sharper image loads. The fullscreen Slices view can request still larger images
+on demand. Only the globe builds a library-wide tiny atlas for its tiles and grouping.
+While sorting is Random, `ballpaperd` warms 256px previews in the background at idle
+CPU and I/O priority.
+
+Each warm-up run may write up to **192 MiB of new thumbnails**. This is a per-run
+allowance, not a limit on the shared desktop cache. Ballpaper never scans that shared
+cache for a quota or evicts other applications' entries. Existing private thumbnails
+are reused during migration. Square crops, provider previews and video posters keep
+using Ballpaper's private WebP cache; image adjustments are applied after reading the
+unedited thumbnail and never alter the shared pixels. Original wallpapers are untouched.
+
+JPEG thumbnails decode at a reduced resolution before their final resize; WebP
+thumbnails also use decoder scaling. Full-resolution images and square JPEG crops
+keep their existing decoding path. Build time depends on source dimensions,
+formats and CPU capacity as well as the number of wallpapers. See [the thumbnail pipeline and benchmark](docs/thumbnail-pipeline.md) for details.
 
 
 The app starts in a normal window. **F11** or the expand/restore button toggles
@@ -907,7 +922,7 @@ The control socket is private to the user and keyed by `WAYLAND_DISPLAY` under
 ## Build without Nix
 
 Ballpaper uses C++23, Meson, Ninja, Wayland/EGL/GLES, Cairo/Pango,
-FreeType/HarfBuzz/Fontconfig, GLib/GIO, xkbcommon, libwebp, libcurl, libsecret,
+FreeType/HarfBuzz/Fontconfig, GLib/GIO, xkbcommon, libwebp, libpng, libjpeg-turbo (>= 2.0), libcurl, libsecret,
 nlohmann/json and stb (including `stb_image_resize2.h`). Install the Wayland
 scanner and protocol development files too. These are not GTK or Qt widgets.
 

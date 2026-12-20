@@ -111,7 +111,7 @@ the isolated input test driver, which is not installed with Ballpaper.
 ## System libraries and optional helpers
 
 Wayland, EGL/GLES, Cairo, Pango, FreeType, HarfBuzz, Fontconfig, GLib/GIO,
-xkbcommon, stb, libwebp and nlohmann/json retain their respective upstream
+xkbcommon, stb, libwebp, libpng, libjpeg-turbo and nlohmann/json retain their respective upstream
 licences. Neither Qt nor the GTK widget toolkit is a Ballpaper dependency.
 **[Hellwal by danihek](https://github.com/danihek/hellwal)** (MIT) is the external
 C colour-generation/template helper. It is packaged as a separate executable;

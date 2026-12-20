@@ -233,11 +233,11 @@ try:
     # Newly decoded thumbnails should match the small on-screen tile size.
     def small_thumbnails():
         count=0
-        for path in (ARTIFACTS/'cache/ballpaper/thumbnails').glob('*/*.thumb'):
-            with path.open('rb') as file:header=file.read(20)
-            if len(header)==20:
-                _,w,h,_,_=struct.unpack('=5I',header)
-                count+=max(w,h)<=64
+        for path in (ARTIFACTS/'cache/thumbnails').glob('*/*.png'):
+            with path.open('rb') as file:header=file.read(24)
+            if len(header)==24 and header[:8]==b'\x89PNG\r\n\x1a\n':
+                w,h=struct.unpack('!II',header[16:24])
+                count+=max(w,h)<=128
         return count>=1000
     wait_for(small_thumbnails,'Dense globe did not load appropriately sized thumbnails',timeout=45)
     shot('globe-dense')

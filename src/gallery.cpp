@@ -309,7 +309,7 @@ ImageDecodeRequest Gallery::request(std::size_t index,int size)const{
 }
 // A small copy of every wallpaper decodes in the background, so tiles draw at once wherever the view moves.
 void Gallery::prefetchBase(){
-  if(basePumping || items.empty())return;
+  if(basePumping || items.empty() || !globe())return;
   basePumping=true;
   if(baseOrder.empty() && base.empty()) {
     baseOrder.resize(items.size());std::iota(baseOrder.begin(),baseOrder.end(),std::size_t{0});
@@ -342,7 +342,7 @@ void Gallery::prefetchBase(){
 }
 const Gallery::Asset* Gallery::shown(std::size_t index)const{
   const auto current=assets.find(index);
-  if(current!=assets.end() && (current->second->texture.valid() || current->second->failed))return current->second.get();
+  if(current!=assets.end() && (current->second->texture.valid()))return current->second.get();
   if(const auto old=fallback.find(index);old!=fallback.end())return old->second.get();
   if(const auto small=base.find(index);small!=base.end() && small->second->texture.valid())return small->second.get();
   return current==assets.end()?nullptr:current->second.get();
@@ -489,59 +489,78 @@ bool Gallery::ready()const{
 }
 void Gallery::prepare(){
   if(width<=1 || height<=1 || items.empty())return;
-  const float cell=globe()?globeRadius()*GlobeGrid(globeCount()).cellAngle*scale: grid()&&!preview?std::max(width/columns(),height/(capacity()/columns()))*scale*1.3F:1024;
-  const int size=globe() && cell<=64?64:globe() && cell<=128?128:cell<=256?256:cell<=512?512:cell<=768?768:1024;
-  if(decodeSize!=size) {
-    // Old-size textures stay on screen until the new size decodes, so zooming never blanks tiles.
-    for(auto& [i,a]:assets) {
-      a->subscription.disconnect();
-      if(!a->texture.valid()){cache.release(a->request);continue;}
-      if(const auto old=fallback.find(i);old!=fallback.end())cache.release(old->second->request);
-      fallback[i]=std::move(a);
+  if(preparing){prepareAgain=true;return;}
+  preparing=true;
+  do {
+    prepareAgain=false;
+    std::set<std::size_t> needed;
+    std::vector<std::size_t> priority;
+    auto need=[&](std::size_t i){if(needed.insert(i).second)priority.push_back(i);};
+    const auto cards=layout();
+    std::map<std::size_t,int> sizes;
+    for(const auto& card:cards) {
+      const auto* displayed=shown(card.index);
+      const auto texture=displayed?displayed->texture:TextureHandle{};
+      int size;
+      if(globe()) {
+        const float cell=globeRadius()*GlobeGrid(globeCount()).cellAngle*scale;
+        size=cell<=64?64:galleryThumbnailSize(cell,cell,1);
+      } else size=galleryThumbnailSize(card.width,card.height,scale,texture.sourceWidth,texture.sourceHeight,preview?4096:1024);
+      sizes[card.index]=std::max(sizes[card.index],size);
+      if(card.secondaryIndex)sizes[*card.secondaryIndex]=std::max(sizes[*card.secondaryIndex],size);
     }
-    assets.clear();decodeSize=size;
-  }
-  std::set<std::size_t> needed;
-  std::vector<std::size_t> priority;
-  auto need=[&](std::size_t i){if(needed.insert(i).second)priority.push_back(i);};
-  const auto cards=layout();
-  // Visible cards first; speculative rows must never delay the viewport.
-  if(globe()) {
-    // Layout is back-to-front for painting; load the readable centre first.
-    for(auto c=cards.rbegin();c!=cards.rend();++c)need(c->index);
-  } else for(const auto& c:cards)if(!grid() || (c.y+c.height/2>0 && c.y-c.height/2<height))need(c.index);
-  if(selected<items.size())need(selected);
-  for(const auto& c:cards)need(c.index);
-  for(const auto& c:cards)if(c.secondaryIndex)need(*c.secondaryIndex);
-  // Moon faces span more pixels than a tile, so they decode at their own larger size.
-  std::set<std::size_t> faceNeeded;
-  if(moonsShown())for(const auto& moon:moons())if(facets->groups[moon.id].family!=FacetFamily::Colour)faceNeeded.insert(facets->groups[moon.id].face);
-  for(auto i:faceNeeded)if(!faces.contains(i)) {
-    auto a=std::make_unique<Asset>();auto* stable=a.get();a->request=request(i,256);
-    cache.acquire(a->request);faces.emplace(i,std::move(a));
-    stable->subscription=cache.subscribeReady(stable->request,[this,stable](TextureHandle t){stable->texture=t;stable->failed=!t.valid();if(changed)changed();});
-  }
-  std::erase_if(faces,[&](auto& entry){if(faceNeeded.contains(entry.first))return false;entry.second->subscription.disconnect();cache.release(entry.second->request);return true;});
-  if(grid() && !preview) {
-    const int cols=columns(),rows=capacity()/cols;
-    const int first=std::max(0,static_cast<int>(std::floor(std::min(gridMotion.position,gridTarget)))-2)*cols;
-    const int last=std::min(static_cast<int>(items.size()),(static_cast<int>(std::ceil(std::max(gridMotion.position,gridTarget)))+rows+2)*cols);
-    for(int i=first;i<last;++i)need(i);
-  }
-  for(auto i:priority)if(!assets.contains(i)){
-    auto a=std::make_unique<Asset>();auto* stable=a.get();
-    a->request=request(i,size);
-    cache.acquire(a->request);assets.emplace(i,std::move(a));
-    stable->subscription=cache.subscribeReady(stable->request,[this,stable](TextureHandle t){stable->texture=t;stable->failed=!t.valid();if(changed)changed();});
-  }
-  std::erase_if(assets,[&](auto& entry){if(needed.contains(entry.first))return false;entry.second->subscription.disconnect();cache.release(entry.second->request);return true;});
-  std::erase_if(fallback,[&](auto& entry){
-    const auto current=assets.find(entry.first);
-    if(needed.contains(entry.first) && current!=assets.end() && !current->second->texture.valid() && !current->second->failed)return false;
-    cache.release(entry.second->request);return true;
-  });
-  cache.trimUnused(grid() || globe()?48:8);
-  prefetchBase();
+    // Visible cards first; speculative rows must never delay the viewport.
+    if(globe()) {
+      // Layout is back-to-front for painting; load the readable centre first.
+      for(auto c=cards.rbegin();c!=cards.rend();++c)need(c->index);
+    } else for(const auto& c:cards)if(!grid() || (c.y+c.height/2>0 && c.y-c.height/2<height))need(c.index);
+    if(selected<items.size())need(selected);
+    for(const auto& c:cards)need(c.index);
+    for(const auto& c:cards)if(c.secondaryIndex)need(*c.secondaryIndex);
+    // Moon faces span more pixels than a tile, so they decode at their own larger size.
+    std::set<std::size_t> faceNeeded;
+    if(moonsShown())for(const auto& moon:moons())if(facets->groups[moon.id].family!=FacetFamily::Colour)faceNeeded.insert(facets->groups[moon.id].face);
+    for(auto i:faceNeeded)if(!faces.contains(i)) {
+      auto a=std::make_unique<Asset>();auto* stable=a.get();a->request=request(i,256);
+      cache.acquire(a->request);faces.emplace(i,std::move(a));
+      stable->subscription=cache.subscribeReady(stable->request,[this,stable](TextureHandle t){stable->texture=t;stable->failed=!t.valid();if(changed)changed();});
+    }
+    std::erase_if(faces,[&](auto& entry){if(faceNeeded.contains(entry.first))return false;entry.second->subscription.disconnect();cache.release(entry.second->request);return true;});
+    if(grid() && !preview) {
+      const int cols=columns(),rows=capacity()/cols;
+      const int first=std::max(0,static_cast<int>(std::floor(std::min(gridMotion.position,gridTarget)))-2)*cols;
+      const int last=std::min(static_cast<int>(items.size()),(static_cast<int>(std::ceil(std::max(gridMotion.position,gridTarget)))+rows+2)*cols);
+      for(int i=first;i<last;++i)need(i);
+    }
+    for(auto i:priority) {
+      const int wanted=sizes.contains(i)?sizes[i]:256;
+      if(const auto current=assets.find(i);current!=assets.end()) {
+        auto& previous=current->second;
+        if(previous->failed || previous->request.targetSize==wanted || !previous->texture.valid())continue;
+        previous->subscription.disconnect();
+        if(const auto old=fallback.find(i);old!=fallback.end())cache.release(old->second->request);
+        fallback[i]=std::move(previous);assets.erase(current);
+      }
+      auto a=std::make_unique<Asset>();auto* stable=a.get();
+      // Start with the shared small tier. A larger request keeps that texture on
+      // screen until it is ready; small cards never pay for the larger decode.
+      a->request=request(i,fallback.contains(i)?wanted:std::min(wanted,256));
+      cache.acquire(a->request);assets.emplace(i,std::move(a));
+      stable->subscription=cache.subscribeReady(stable->request,[this,stable](TextureHandle t){
+        stable->texture=t;stable->failed=!t.valid();if(changed)changed();prepare();
+      });
+    }
+    std::erase_if(assets,[&](auto& entry){if(needed.contains(entry.first))return false;entry.second->subscription.disconnect();cache.release(entry.second->request);return true;});
+    std::erase_if(fallback,[&](auto& entry){
+      const auto current=assets.find(entry.first);
+      if(needed.contains(entry.first) && current!=assets.end() && !current->second->texture.valid())return false;
+      cache.release(entry.second->request);return true;
+    });
+    cache.trimUnused(grid() || globe()?48:8);
+    // Only the globe needs a library-wide tiny atlas for its tiles and facets.
+    if(globe())prefetchBase();
+  }while(prepareAgain);
+  preparing=false;
 }
 std::size_t Gallery::globePosition(std::size_t index) const {
   if(visible.empty())return index;
