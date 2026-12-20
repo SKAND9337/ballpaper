@@ -42,7 +42,7 @@ constexpr std::uint32_t thumbnailMagic=0x50544832; // "PTH2"; legacy raw files u
 // Decode JPEG thumbnails with a scaled IDCT, then filter only the smaller buffer.
 // Keep full-resolution decoding and square crops on the original path. CMYK and
 // JPEG variants unsupported by TurboJPEG also fall back to that decoder.
-std::optional<LoadedImageFile> decodeJpegScaled(const std::vector<std::uint8_t>& bytes,int target) {
+std::optional<LoadedImageFile> decodeJpegScaled(const std::vector<std::uint8_t>& bytes,int target,ThumbnailTimer& timer) {
   struct Decoder {
     tjhandle handle=tjInitDecompress();
     ~Decoder(){if(handle)tjDestroy(handle);}
@@ -64,7 +64,9 @@ std::optional<LoadedImageFile> decodeJpegScaled(const std::vector<std::uint8_t>&
   if(tjDecompress2(decoder.handle,bytes.data(),bytes.size(),image.rgba.data(),scaledWidth,scaledWidth*4,scaledHeight,
       TJPF_RGBA,TJFLAG_ACCURATEDCT|TJFLAG_STOPONWARNING)!=0)return {};
   if(scaledWidth!=extent.width || scaledHeight!=extent.height) {
+    timer.change(ThumbnailMetrics::Resize);
     image.rgba=resizeToRgba(image.rgba.data(),scaledWidth,scaledHeight,ResizeSourceLayout::Rgbx,extent.width,extent.height);
+    timer.change(ThumbnailMetrics::Decode);
     if(image.rgba.empty())return {};
     image.width=extent.width;image.height=extent.height;
   }
@@ -209,7 +211,8 @@ std::optional<LoadedImageFile> legacyThumbnail(const fs::path& source,int target
 }
 // Reads, decodes, crops and resizes a source to thumbnail size. `label` names it in errors.
 std::expected<LoadedImageFile,std::string> decodeThumbnailSource(RasterDecoder& decoder,const fs::path& source,
-                                                                 const std::string& label,int targetSize,bool centerSquareCrop) {
+                                                                 const std::string& label,int targetSize,bool centerSquareCrop,ThumbnailMetrics* metrics=nullptr) {
+  ThumbnailTimer timer(metrics,ThumbnailMetrics::Read);
   std::ifstream file(source, std::ios::binary | std::ios::ate);
   if (!file) return std::unexpected("Cannot open image: " + label);
   const auto length = file.tellg();
@@ -219,15 +222,22 @@ std::expected<LoadedImageFile,std::string> decodeThumbnailSource(RasterDecoder& 
   file.seekg(0);
   if (!file.read(reinterpret_cast<char*>(bytes.data()), length)) return std::unexpected("Image read failed");
   const bool jpeg = bytes.size() >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff;
-  if (auto scaled = jpeg && targetSize > 0 && !centerSquareCrop ? decodeJpegScaled(bytes, targetSize) : std::nullopt)
-    return std::move(*scaled);
   const bool webp = bytes.size() >= 12 && std::memcmp(bytes.data(), "RIFF", 4) == 0 && std::memcmp(bytes.data() + 8, "WEBP", 4) == 0;
-  if (auto scaled = webp && targetSize > 0 && !centerSquareCrop ? decodeWebpScaled(bytes, targetSize) : std::nullopt)
+  if(metrics){metrics->sourceBytes+=bytes.size();++metrics->formats[jpeg?0:isPng(bytes.data(),bytes.size())?1:webp?2:3];}
+  timer.change(ThumbnailMetrics::Decode);
+  if (auto scaled = jpeg && targetSize > 0 && !centerSquareCrop ? decodeJpegScaled(bytes, targetSize,timer) : std::nullopt) {
+    if(metrics)++metrics->scaledJpeg;
     return std::move(*scaled);
+  }
+  if (auto scaled = webp && targetSize > 0 && !centerSquareCrop ? decodeWebpScaled(bytes, targetSize) : std::nullopt) {
+    if(metrics)++metrics->scaledWebp;
+    return std::move(*scaled);
+  }
   auto decoded = decoder.decode(bytes.data(), bytes.size(), maxImagePixels);
   if (!decoded) return std::unexpected(decoded.error());
   bytes = {};
   LoadedImageFile image{std::move(decoded->pixels), decoded->width, decoded->height, decoded->width, decoded->height};
+  timer.change(ThumbnailMetrics::Resize);
   if (centerSquareCrop) {
     const int side = std::min(image.width, image.height);
     std::vector<std::uint8_t> cropped(static_cast<std::size_t>(side) * side * 4);
@@ -333,7 +343,8 @@ ThumbnailWarm warmThumbnail(const fs::path& source,int targetSize,std::uintmax_t
   ThumbnailWriteBudget writes(budget?budget:thumbnailBudget);
   return warmThumbnail(source,targetSize,writes);
 }
-ThumbnailWarm warmThumbnail(const fs::path& source,int targetSize,ThumbnailWriteBudget& budget) {
+ThumbnailWarm warmThumbnail(const fs::path& source,int targetSize,ThumbnailWriteBudget& budget,ThumbnailMetrics* metrics) {
+  ThumbnailTimer lookup(metrics,ThumbnailMetrics::Lookup);
   // Sources that failed are retried only after they change: their key holds size and mtime.
   static std::mutex failing;static std::set<std::string> failed;
   if(isVideo(source))return {};
@@ -350,8 +361,15 @@ ThumbnailWarm warmThumbnail(const fs::path& source,int targetSize,ThumbnailWrite
   const int tier=desktopThumbnailTier(targetSize);
   RasterDecoder decoder;
   auto legacy=legacyThumbnail(source,tier);
-  auto image=legacy?std::expected<LoadedImageFile,std::string>(std::move(*legacy)):decodeThumbnailSource(decoder,source,source.string(),tier,false);
+  lookup.stop();
+  if(metrics && legacy)++metrics->legacyHits;
+  auto image=legacy?std::expected<LoadedImageFile,std::string>(std::move(*legacy)):decodeThumbnailSource(decoder,source,source.string(),tier,false,metrics);
   if(!image){std::lock_guard lock(failing);failed.insert(thumbnail.string());return {.failed=true};}
+  if(metrics && !legacy) {
+    const auto pixels=std::uint64_t(image->sourceWidth)*image->sourceHeight;
+    metrics->sourcePixels+=pixels;metrics->maxSourcePixels=std::max(metrics->maxSourcePixels,pixels);
+  }
+  ThumbnailTimer encoding(metrics,ThumbnailMetrics::EncodeWrite);
   try{return writeDesktopThumbnail(*original,tier,*image,&budget);}
   catch(const fs::filesystem_error&){return {.failed=true};}
 }

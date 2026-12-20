@@ -76,15 +76,36 @@ int main() {
     check(names(layerThumbnailSources(nullptr,root/"override"))==std::set<std::string>{"override.png","a.png","c.png","d.png"},"Launch folder did not override bucket folder");
 
     std::atomic_bool alive=true;
-    auto built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,{},alive);
+    ThumbnailPerformance performance;
+    auto built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,{},alive,0,{},&performance);
     check(built.total==4 && built.done==4 && built.created==4 && !built.failed && !built.full,"Build did not create every thumbnail");
-    built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,{},alive);
+    auto event=thumbnailPerformanceEvent(built,performance);
+    std::uintmax_t sourceBytes=0;for(const auto& source:sources)sourceBytes+=fs::file_size(source);
+    check(event["status"]=="completed" && event["write_limit_bytes"].is_null(),"Manual build retained a write cap");
+    check(event["source_bytes_read"]==sourceBytes && event["source_reads_by_format"]["png"]==4,"Cold report lost source reads");
+    check(event["decoded_source_pixels"]==4*16*8 && event["largest_decoded_source_pixels"]==16*8,"Incorrect source pixel counts");
+    check(event["workers"]==2 && event["written_bytes"]==thumbnailCacheBytes(layerThumbnailSize),"Incorrect worker count or write accounting");
+    check(performance.wallSeconds>=performance.scanSeconds && performance.work.seconds[ThumbnailMetrics::Decode]>0
+      && performance.work.seconds[ThumbnailMetrics::EncodeWrite]>0,"Cold report omitted stage timings");
+    logThumbnailPerformance(event);
+    const auto savedReport=[] {std::ifstream input(statePath().parent_path()/"thumbnail-cache-performance.json");return Json::parse(input);};
+    check(savedReport()==event,"Manual report was not saved intact");
+    built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,{},alive,0,{},&performance);
     check(built.done==4 && !built.created,"Cached thumbnails were rebuilt");
+    event=thumbnailPerformanceEvent(built,performance);
+    check(event["cached"]==4 && event["source_bytes_read"]==0 && event["written_bytes"]==0
+      && performance.work.seconds[ThumbnailMetrics::Decode]==0 && performance.work.seconds[ThumbnailMetrics::EncodeWrite]==0,
+      "Warm report counted source decodes or writes");
+    logThumbnailPerformance(event);
+    check(savedReport()==event,"Latest report did not replace previous run");
+    check(thumbnailPerformanceEvent(built,performance,false,true)["status"]=="error","Error report status was lost");
 
     // A source that cannot be decoded fails once per version, and is retried after it changes.
     std::ofstream(root/"library/broken.png")<<"not an image";
-    built=buildLayerThumbnails(1,ThumbnailPriority::Background,{},alive);
+    built=buildLayerThumbnails(1,ThumbnailPriority::Background,{},alive,0,{},&performance);
     check(built.total==5 && built.failed==1 && !built.created,"Broken source was not reported");
+    check(performance.writeLimitBytes==thumbnailBudget,"Background warming lost its write allowance");
+    check(thumbnailPerformanceEvent(built,performance)["failed"]==1,"Report omitted unreadable source");
     built=buildLayerThumbnails(1,ThumbnailPriority::Background,{},alive);
     check(built.failed==1 && !built.created,"Broken source was not remembered");
     png(root/"library/broken.png",24);
@@ -94,16 +115,19 @@ int main() {
     // Cancelling before the workers start leaves the rest undone.
     fs::remove_all(root/"XDG_CACHE_HOME");
     std::atomic_bool cancel=true;
-    built=buildLayerThumbnails(1,ThumbnailPriority::Foreground,[&](const ThumbnailProgress&){cancel=false;},cancel);
+    built=buildLayerThumbnails(1,ThumbnailPriority::Foreground,[&](const ThumbnailProgress&){cancel=false;},cancel,0,{},&performance);
     check(built.total==5 && built.done<built.total && !built.created,"Cancelled build kept going");
+    check(thumbnailPerformanceEvent(built,performance,true)["status"]=="cancelled" && performance.writtenBytes==0,"Cancellation report was wrong");
 
     // Reserve exactly one real encoded thumbnail, independently of worker count.
     const auto first=warmThumbnail(root/"library/a.png",layerThumbnailSize);
     check(first.created && first.bytes>0,"Cannot measure thumbnail fixture");
     fs::remove_all(root/"XDG_CACHE_HOME");
-    built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,{},alive,first.bytes);
+    built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,{},alive,first.bytes,{},&performance);
     check(built.full && built.created==1 && built.done<built.total,"Full cache did not stop the build");
     check(thumbnailCacheBytes(layerThumbnailSize)==first.bytes,"Workers exceeded the exact byte budget");
+    check(performance.writtenBytes==first.bytes && thumbnailPerformanceEvent(built,performance)["status"]=="write_limit",
+      "Explicit allowance report counted rejected writes");
 
     fs::remove_all(root/"XDG_CACHE_HOME");
     concurrentWarmers(root/"library/a.png",root/"library/b.png",first.bytes);

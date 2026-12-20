@@ -21,11 +21,13 @@ int main(int argc,char** argv) {
       for(const char* key:{"XDG_CACHE_HOME","XDG_CONFIG_HOME","XDG_STATE_HOME"})setenv(key,pattern,1);
       for(const char* phase:{"cold","cached"}) {
         const auto start=std::chrono::steady_clock::now();
-        const auto result=buildLayerThumbnails(threads,ThumbnailPriority::Foreground,{},alive,0,directory);
+        ThumbnailPerformance performance;
+        const auto result=buildLayerThumbnails(threads,ThumbnailPriority::Foreground,{},alive,0,directory,&performance);
         const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+        auto report=thumbnailPerformanceEvent(result,performance);report["trigger"]="benchmark";
         std::cout<<Json{{"run",run+1},{"phase",phase},{"tier",layerThumbnailSize},{"seconds",seconds},
           {"total",result.total},{"created",result.created},{"failed",result.failed},{"full",result.full},
-          {"cache_bytes",thumbnailCacheBytes(layerThumbnailSize)}}.dump()<<std::endl;
+          {"cache_bytes",thumbnailCacheBytes(layerThumbnailSize)},{"performance",report}}.dump()<<std::endl;
         if(result.failed || result.full)return 1;
       }
     }

@@ -6,6 +6,8 @@
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <syncstream>
 #include <pthread.h>
 #include <sched.h>
 #include <set>
@@ -69,10 +71,17 @@ std::vector<fs::path> layerThumbnailSources(const std::atomic_bool* alive,const 
   return sources;
 }
 ThumbnailProgress buildLayerThumbnails(unsigned threads,ThumbnailPriority priority,const std::function<void(const ThumbnailProgress&)>& progress,
-                                       const std::atomic_bool& alive,std::uintmax_t budget,const fs::path& directory) {
+                                       const std::atomic_bool& alive,std::uintmax_t budget,const fs::path& directory,ThumbnailPerformance* performance) {
+  const auto started=std::chrono::steady_clock::now();
+  if(performance){*performance={};performance->hardwareThreads=std::thread::hardware_concurrency();performance->availableMemoryBytes=availableMemory();}
   const auto sources=layerThumbnailSources(&alive,directory);
   threads=workerCount(threads,sources.size());
-  if(!budget)budget=thumbnailBudget;
+  if(!budget)budget=priority==ThumbnailPriority::Foreground?std::numeric_limits<std::uintmax_t>::max():thumbnailBudget;
+  if(performance) {
+    performance->scanSeconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+    performance->workers=threads;
+    performance->writeLimitBytes=budget==std::numeric_limits<std::uintmax_t>::max()?0:budget;
+  }
   ThumbnailWriteBudget writes(budget);
   std::atomic_size_t next=0,done=0,created=0,failed=0;std::atomic_bool full=false;std::mutex reporting;
   auto lastReport=std::chrono::steady_clock::now();
@@ -89,20 +98,47 @@ ThumbnailProgress buildLayerThumbnails(unsigned threads,ThumbnailPriority priori
   {
     std::vector<std::jthread> workers;
     for(unsigned i=0;i<threads;++i)workers.emplace_back([&] {
+      ThumbnailMetrics metrics;
       lowerPriority(priority);
       for(auto at=next++;at<sources.size() && alive && !full;at=next++) {
         try {
-          const auto result=warmThumbnail(sources[at],layerThumbnailSize,writes);
+          const auto result=warmThumbnail(sources[at],layerThumbnailSize,writes,performance?&metrics:nullptr);
           if(result.full){full=true;break;}
           if(result.created)++created;
           if(result.failed)++failed;
         }catch(const std::exception&){++failed;} // Such as bad_alloc; must not reach the jthread.
         ++done;report(false);
       }
+      if(performance){std::lock_guard lock(reporting);performance->work.merge(metrics);}
     });
   }
+  if(performance){performance->writtenBytes=writes.bytes();performance->wallSeconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();}
   report(true);
   return snapshot();
+}
+Json thumbnailPerformanceEvent(const ThumbnailProgress& result,const ThumbnailPerformance& performance,bool cancelled,bool errored) {
+  const auto& work=performance.work;
+  return {{"event","thumbnail_cache_performance"},{"schema_version",1},{"trigger","manual"},
+    {"finished_unix_ms",std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()},
+    {"status",errored?"error":cancelled?"cancelled":result.full?"write_limit":"completed"},
+    {"tier_px",layerThumbnailSize},{"total",result.total},{"processed",result.done},{"created",result.created},
+    {"cached",result.done-result.created-result.failed},{"failed",result.failed},{"legacy_hits",work.legacyHits},
+    {"wall_seconds",performance.wallSeconds},{"scan_seconds",performance.scanSeconds},
+    {"created_per_second",performance.wallSeconds>0?result.created/performance.wallSeconds:0},
+    {"workers",performance.workers},{"hardware_threads",performance.hardwareThreads},
+    {"available_memory_bytes",performance.availableMemoryBytes},{"requested_priority","nice_10_io_best_effort_7"},
+    {"written_bytes",performance.writtenBytes},{"write_limit_bytes",performance.writeLimitBytes?Json(performance.writeLimitBytes):Json(nullptr)},
+    {"source_bytes_read",work.sourceBytes},{"decoded_source_pixels",work.sourcePixels},{"largest_decoded_source_pixels",work.maxSourcePixels},
+    {"source_reads_by_format",{{"jpeg",work.formats[0]},{"png",work.formats[1]},{"webp",work.formats[2]},{"other",work.formats[3]}}},
+    {"scaled_jpeg_decodes",work.scaledJpeg},{"scaled_webp_decodes",work.scaledWebp},
+    {"worker_seconds",{{"cache_lookup",work.seconds[ThumbnailMetrics::Lookup]},{"source_read",work.seconds[ThumbnailMetrics::Read]},
+      {"decode",work.seconds[ThumbnailMetrics::Decode]},{"resize",work.seconds[ThumbnailMetrics::Resize]},
+      {"encode_and_write",work.seconds[ThumbnailMetrics::EncodeWrite]}}}};
+}
+void logThumbnailPerformance(const Json& event) {
+  std::osyncstream(std::cerr)<<"ballpaper: "<<event.dump()<<'\n';
+  try {writeFileAtomic(statePath().parent_path()/"thumbnail-cache-performance.json",event.dump(2)+"\n");}
+  catch(const std::exception& e){std::osyncstream(std::cerr)<<"ballpaper: Could not save thumbnail performance report: "<<e.what()<<'\n';}
 }
 ThumbnailWarmer::ThumbnailWarmer() : thread([this](std::stop_token stop) { run(stop); }) {}
 void ThumbnailWarmer::run(std::stop_token stop) {

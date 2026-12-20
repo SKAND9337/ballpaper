@@ -2,6 +2,7 @@
 #include "render/core/image_decoder.h"
 #include <atomic>
 #include "image_adjustments.h"
+#include "thumbnail_metrics.h"
 
 namespace ballpaper {
 class RasterDecoder final : public ImageDecoder {
@@ -12,7 +13,7 @@ public:
   std::expected<LoadedImageFile, std::string>
   loadFile(const std::string& path, int targetSize, bool centerSquareCrop) override;
 };
-// Each thumbnail size directory is pruned, oldest first, toward this many bytes.
+// Private thumbnail pruning target and background warming's per-run write allowance.
 constexpr std::uintmax_t thumbnailBudget = 192ULL * 1024 * 1024;
 struct ThumbnailWarm { bool created = false, failed = false, full = false; std::uintmax_t bytes = 0; };
 // New bytes written by one build, shared by its workers. The desktop cache belongs
@@ -36,7 +37,7 @@ private:
 // Reuses the desktop cache (including larger tiers) and legacy private thumbnails.
 // The budget bounds new writes, not the shared desktop cache's total size.
 ThumbnailWarm warmThumbnail(const fs::path& source, int targetSize, std::uintmax_t budget = thumbnailBudget);
-ThumbnailWarm warmThumbnail(const fs::path& source, int targetSize, ThumbnailWriteBudget& budget);
+ThumbnailWarm warmThumbnail(const fs::path& source, int targetSize, ThumbnailWriteBudget& budget, ThumbnailMetrics* metrics = nullptr);
 // Bytes of desktop thumbnails at this tier (including other apps' entries).
 std::uintmax_t thumbnailCacheBytes(int targetSize);
 // Export the same full-resolution pixels as the preview, without replacing files.

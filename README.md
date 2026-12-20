@@ -130,8 +130,9 @@ on demand. Only the globe builds a library-wide tiny atlas for its tiles and gro
 While sorting is Random, `ballpaperd` warms 256px previews in the background at idle
 CPU and I/O priority.
 
-Each warm-up run may write up to **192 MiB of new thumbnails**. This is a per-run
-allowance, not a limit on the shared desktop cache. Ballpaper never scans that shared
+Manual builds have **no byte cap** and prepare the whole collection unless cancelled
+or a file fails. Background warm-up runs may write up to **192 MiB of new thumbnails**
+each. This is a per-run allowance, not a limit on the shared desktop cache. Ballpaper never scans that shared
 cache for a quota or evicts other applications' entries. Existing private thumbnails
 are reused during migration. Square crops, provider previews and video posters keep
 using Ballpaper's private WebP cache; image adjustments are applied after reading the
@@ -141,6 +142,9 @@ JPEG thumbnails decode at a reduced resolution before their final resize; WebP
 thumbnails also use decoder scaling. Full-resolution images and square JPEG crops
 keep their existing decoding path. Build time depends on source dimensions,
 formats and CPU capacity as well as the number of wallpapers. See [the thumbnail pipeline and benchmark](docs/thumbnail-pipeline.md) for details.
+Each manual build logs a `thumbnail_cache_performance` event and saves its latest
+report to `~/.local/state/ballpaper/thumbnail-cache-performance.json` (or under
+`$XDG_STATE_HOME`). Share that file when reporting cache performance.
 
 
 The app starts in a normal window. **F11** or the expand/restore button toggles

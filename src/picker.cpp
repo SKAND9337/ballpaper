@@ -2841,12 +2841,15 @@ private:
     launch([this,running,directory=directory]{
       const auto started=std::chrono::steady_clock::now();
       ThumbnailProgress result;std::string error;
+      ThumbnailPerformance performance;
       try {
         result=buildLayerThumbnails(0,ThumbnailPriority::Foreground,[this,running](const ThumbnailProgress& p){
           DeferredCall::callLater([this,running,p]{if(!alive || thumbnailBuild!=running)return;thumbnailProgress=p;invalidate();});
-        },*running,0,directory);
+        },*running,0,directory,&performance);
       }catch(const std::exception& e){error=e.what();}
       const auto seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+      performance.wallSeconds=seconds;
+      logThumbnailPerformance(thumbnailPerformanceEvent(result,performance,!*running,!error.empty()));
       if(!alive)return;
       DeferredCall::callLater([this,running,result,error,seconds]{
         if(!alive || thumbnailBuild!=running)return;
@@ -2855,7 +2858,6 @@ private:
         const auto cached=std::to_string(result.done-result.created-result.failed);
         const auto unreadable=result.failed?" · "+std::to_string(result.failed)+" couldn’t be read":std::string{};
         thumbnailStatus=!error.empty()?error:cancelled?"Cancelled after "+std::to_string(result.done)+" of "+std::to_string(result.total)+".":
-          result.full?"Build write limit (192 MiB) reached after "+std::to_string(result.done)+" of "+std::to_string(result.total)+". The rest load when shown."+unreadable:
           result.created?"Built "+std::to_string(result.created)+" thumbnails in "+time+" · "+cached+" were already cached"+unreadable+".":
           "All "+std::to_string(result.done-result.failed)+" thumbnails were already cached"+unreadable+".";
         invalidate();
