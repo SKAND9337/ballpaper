@@ -677,7 +677,7 @@ SelectorExit runSlices(const fs::path& directory, const std::string& output, App
   }
   auto config = loadLayerConfig();
   const auto buckets=loadBuckets();
-  const auto folder = !directory.empty()?directory:buckets.contains("directory")?fs::path(buckets["directory"].get<std::string>()):config.directory.empty()?defaultLibrary():fs::path(config.directory);
+  const auto folder=resolveLibraryDirectory(buckets,config.directory,directory);
   const auto active=layerBucket(buckets,output);
   config.view=view.empty()?bucketPickerView(buckets,active,config.view):view;
   validateLayerConfig(config);

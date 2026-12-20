@@ -2,6 +2,7 @@
 #include "buckets.h"
 #include "decoder.h"
 #include "library.h"
+#include "layer_config.h"
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -55,9 +56,10 @@ void lowerPriority(ThumbnailPriority priority) {
   }
 }
 }
-std::vector<fs::path> layerThumbnailSources(const std::atomic_bool* alive) {
+std::vector<fs::path> layerThumbnailSources(const std::atomic_bool* alive,const fs::path& directoryOverride) {
   const auto c=loadBuckets();
-  const fs::path directory=c.contains("directory")?fs::path(c["directory"].get<std::string>()):defaultLibrary();
+  const fs::path savedDirectory=directoryOverride.empty() && !c.contains("directory")?loadLayerConfig().directory:std::string{};
+  const auto directory=resolveLibraryDirectory(c,savedDirectory,directoryOverride);
   std::set<std::string> seen;std::vector<fs::path> sources;
   for(const auto& id:layerBuckets(c))for(const auto& item:bucketItems(c,id,directory,alive)) {
     // Online previews are cached by their providers; videos use posters, not thumbnails.
@@ -67,13 +69,10 @@ std::vector<fs::path> layerThumbnailSources(const std::atomic_bool* alive) {
   return sources;
 }
 ThumbnailProgress buildLayerThumbnails(unsigned threads,ThumbnailPriority priority,const std::function<void(const ThumbnailProgress&)>& progress,
-                                       const std::atomic_bool& alive,std::uintmax_t budget) {
-  const auto sources=layerThumbnailSources(&alive);
+                                       const std::atomic_bool& alive,std::uintmax_t budget,const fs::path& directory) {
+  const auto sources=layerThumbnailSources(&alive,directory);
   threads=workerCount(threads,sources.size());
-  // Stay below the budget by one thumbnail per worker, so pruning never evicts what was just built.
   if(!budget)budget=thumbnailBudget;
-  const std::uintmax_t headroom=std::uintmax_t(threads)*1024*1024,limit=budget>headroom?budget-headroom:0;
-  std::atomic_uintmax_t used=thumbnailCacheBytes(layerThumbnailSize);
   std::atomic_size_t next=0,done=0,created=0,failed=0;std::atomic_bool full=false;std::mutex reporting;
   auto lastReport=std::chrono::steady_clock::now();
   const auto snapshot=[&]{return ThumbnailProgress{done,sources.size(),created,failed,full};};
@@ -90,13 +89,11 @@ ThumbnailProgress buildLayerThumbnails(unsigned threads,ThumbnailPriority priori
     std::vector<std::jthread> workers;
     for(unsigned i=0;i<threads;++i)workers.emplace_back([&] {
       lowerPriority(priority);
-      for(auto at=next++;at<sources.size() && alive;at=next++) {
-        if(used>=limit){full=true;break;}
-        // Another process (the daemon or a second picker) may decode the same file at the same
-        // time; the second rename simply replaces an identical thumbnail.
+      for(auto at=next++;at<sources.size() && alive && !full;at=next++) {
         try {
-          const auto result=warmThumbnail(sources[at],layerThumbnailSize);
-          if(result.created){++created;used+=result.bytes;}
+          const auto result=warmThumbnail(sources[at],layerThumbnailSize,budget);
+          if(result.full){full=true;break;}
+          if(result.created)++created;
           if(result.failed)++failed;
         }catch(const std::exception&){++failed;} // Such as bad_alloc; must not reach the jthread.
         ++done;report(false);

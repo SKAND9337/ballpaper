@@ -2838,13 +2838,13 @@ private:
     if(thumbnailBuild){*thumbnailBuild=false;thumbnailStatus="Cancelling…";invalidate();return;}
     auto running=std::make_shared<std::atomic_bool>(true);
     thumbnailBuild=running;thumbnailProgress={};thumbnailStatus="Finding wallpapers…";invalidate();
-    launch([this,running]{
+    launch([this,running,directory=directory]{
       const auto started=std::chrono::steady_clock::now();
       ThumbnailProgress result;std::string error;
       try {
         result=buildLayerThumbnails(0,ThumbnailPriority::Foreground,[this,running](const ThumbnailProgress& p){
           DeferredCall::callLater([this,running,p]{if(!alive || thumbnailBuild!=running)return;thumbnailProgress=p;invalidate();});
-        },*running);
+        },*running,0,directory);
       }catch(const std::exception& e){error=e.what();}
       const auto seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
       if(!alive)return;
@@ -3697,9 +3697,10 @@ int main(int argc, char** argv) {
       throw std::runtime_error("The existing Ballpaper window is not responding");
     }
     if (directory.empty()) {
-      directory = ballpaper::defaultLibrary();
-      try { const auto config = ballpaper::loadLayerConfig(); if (!config.directory.empty()) directory = config.directory; } catch (...) {}
-      try {const auto config=ballpaper::loadBuckets();if(config.contains("directory"))directory=config["directory"].get<std::string>();}catch(...){}
+      ballpaper::fs::path savedDirectory;auto buckets=ballpaper::Json::object();
+      try {savedDirectory=ballpaper::loadLayerConfig().directory;}catch(...){}
+      try {buckets=ballpaper::loadBuckets();}catch(...){}
+      directory=ballpaper::resolveLibraryDirectory(buckets,savedDirectory);
     }
     ballpaper::Picker picker(directory, settings, appearanceSettings, effectSettings, view); picker.run(); return 0;
   } catch (const std::exception& e) { std::cerr << "ballpaper: " << e.what() << '\n'; return 1; }

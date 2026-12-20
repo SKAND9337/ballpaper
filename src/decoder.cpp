@@ -10,6 +10,9 @@
 #include <fstream>
 #include <array>
 #include <mutex>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <unistd.h>
 #include <limits>
 #define STB_IMAGE_IMPLEMENTATION
@@ -80,11 +83,39 @@ std::optional<LoadedImageFile> readThumbnail(const fs::path& path,int limit) {
   std::error_code ignored;fs::last_write_time(path,fs::file_time_type::clock::now(),ignored);
   return result;
 }
-void writeThumbnail(const fs::path& path,const LoadedImageFile& image) {
-  if(path.empty())return;
+// Each open has its own flock, so this also serializes workers in the same process.
+// Lock the size directory itself: readers need no lock and no extra cache files.
+class ThumbnailWriteLock {
+public:
+  explicit ThumbnailWriteLock(const fs::path& directory) {
+    fd=open(directory.c_str(),O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+    if(fd<0)return;
+    while(flock(fd,LOCK_EX)<0) {
+      if(errno==EINTR)continue;
+      close(fd);fd=-1;break;
+    }
+  }
+  ~ThumbnailWriteLock(){if(fd>=0)close(fd);}
+  ThumbnailWriteLock(const ThumbnailWriteLock&)=delete;
+  ThumbnailWriteLock& operator=(const ThumbnailWriteLock&)=delete;
+  bool acquired()const{return fd>=0;}
+private:
+  int fd=-1;
+};
+std::uintmax_t thumbnailDirectoryBytes(const fs::path& directory) {
+  std::uintmax_t bytes=0;
+  for(const auto& item:fs::directory_iterator(directory))
+    if(item.path().extension()==".thumb")bytes+=item.file_size();
+  return bytes;
+}
+// A nonzero warmBudget makes insertion strictly non-evicting. Normal display loads
+// use the same lock for insertion/pruning, so warmers see their committed bytes too.
+ThumbnailWarm writeThumbnail(const fs::path& path,const LoadedImageFile& image,std::uintmax_t warmBudget=0) {
+  if(path.empty())return {};
   fs::create_directories(path.parent_path());
   std::string temporary=path.string()+".tmp-XXXXXX";
-  int fd=mkstemp(temporary.data());if(fd<0)return;close(fd);
+  int fd=mkstemp(temporary.data());if(fd<0)return {.failed=true};close(fd);
+  struct Temporary {const std::string& path;~Temporary(){unlink(path.c_str());}} cleanup{temporary};
   // Fast encoder settings: thumbnails are written on the cold path, while a picker may be waiting.
   WebPConfig config;WebPPicture picture;WebPMemoryWriter writer;WebPMemoryWriterInit(&writer);
   const bool pictureReady=WebPConfigInit(&config) && WebPPictureInit(&picture);
@@ -94,17 +125,26 @@ void writeThumbnail(const fs::path& path,const LoadedImageFile& image) {
     encodedOk=WebPPictureImportRGBA(&picture,image.rgba.data(),image.width*4) && WebPEncode(&config,&picture);}
   if(pictureReady)WebPPictureFree(&picture);
   std::uint8_t* webp=writer.mem;const auto encoded=encodedOk?writer.size:0;
-  if(!encoded){WebPMemoryWriterClear(&writer);std::error_code ignored;fs::remove(temporary,ignored);return;}
+  if(!encoded){WebPMemoryWriterClear(&writer);return {.failed=true};}
   const std::array<std::uint32_t,5> header{thumbnailMagic,static_cast<unsigned>(image.width),static_cast<unsigned>(image.height),static_cast<unsigned>(image.sourceWidth),static_cast<unsigned>(image.sourceHeight)};
   {std::ofstream file(temporary,std::ios::binary);file.write(reinterpret_cast<const char*>(header.data()),sizeof(header));
     file.write(reinterpret_cast<const char*>(webp),static_cast<std::streamsize>(encoded));WebPMemoryWriterClear(&writer);
-    if(!file){std::error_code ignored;fs::remove(temporary,ignored);return;}}
+    file.close();if(!file)return {.failed=true};}
+  const auto size=sizeof(header)+encoded;
+  ThumbnailWriteLock lock(path.parent_path());
+  if(!lock.acquired())return {.failed=true};
+  if(warmBudget) {
+    // Another worker may have finished the same source while we encoded it.
+    if(fs::exists(path))return {};
+    const auto used=thumbnailDirectoryBytes(path.parent_path());
+    if(used>=warmBudget || size>warmBudget-used)return {.full=true};
+  }
   std::error_code error;fs::rename(temporary,path,error);
-  if(error){fs::remove(temporary,error);return;}
-  // Prune only our generated thumbnails, keeping a bounded disk cache.
-  static std::atomic_uint writes=0;static std::mutex pruning;
-  if(writes.fetch_add(1)%16)return;
-  std::unique_lock lock(pruning,std::try_to_lock);if(!lock)return;
+  if(error)return {.failed=true};
+  const ThumbnailWarm result{.created=true,.bytes=size};
+  // Warming removes obsolete formats too, but only display loads may evict .thumb files.
+  static std::atomic_uint writes=0;
+  if(writes.fetch_add(1)%16)return result;
   struct Entry {fs::path path;fs::file_time_type time;std::uintmax_t size;};
   std::vector<Entry> entries;std::uintmax_t bytes=0;
   for(const auto& item:fs::directory_iterator(path.parent_path())) {
@@ -112,11 +152,14 @@ void writeThumbnail(const fs::path& path,const LoadedImageFile& image) {
     if(item.path().extension()!=".thumb")continue;
     const auto size=item.file_size();bytes+=size;entries.push_back({item.path(),item.last_write_time(),size});
   }
-  std::sort(entries.begin(),entries.end(),[](const auto& a,const auto& b){return a.time<b.time;});
-  for(const auto& item:entries){if(bytes<=thumbnailBudget)break;fs::remove(item.path,error);if(!error)bytes-=item.size;}
+  if(!warmBudget) {
+    std::sort(entries.begin(),entries.end(),[](const auto& a,const auto& b){return a.time<b.time;});
+    for(const auto& item:entries){if(bytes<=thumbnailBudget)break;fs::remove(item.path,error);if(!error)bytes-=item.size;}
+  }
   // Thumbnails from before the per-size layout are never read again.
   for(const auto& item:fs::directory_iterator(path.parent_path().parent_path(),error))
     if(item.path().extension()==".rgba")fs::remove(item.path(),error);
+  return result;
 }
 
 // Thumbnails are lossy, so return what later opens will read back: a wallpaper never changes
@@ -229,7 +272,7 @@ RasterDecoder::loadFile(const std::string& path, int targetSize, bool centerSqua
   adjustImagePixels(image->rgba,adjustments,image->width,image->height);
   return std::move(*image);
 }
-ThumbnailWarm warmThumbnail(const fs::path& source,int targetSize) {
+ThumbnailWarm warmThumbnail(const fs::path& source,int targetSize,std::uintmax_t budget) {
   // Sources that failed are retried only after they change: their key holds size and mtime.
   static std::mutex failing;static std::set<std::string> failed;
   if(isVideo(source))return {};
@@ -242,9 +285,8 @@ ThumbnailWarm warmThumbnail(const fs::path& source,int targetSize) {
   // Only fills the cache: no read-back or image adjustments, which loadFile adds for display.
   RasterDecoder decoder;auto image=decodeThumbnailSource(decoder,source,source.string(),targetSize,false);
   if(!image){std::lock_guard lock(failing);failed.insert(thumbnail.string());return {.failed=true};}
-  try{writeThumbnail(thumbnail,*image);}catch(const fs::filesystem_error&){return {.failed=true};}
-  std::error_code error;const auto bytes=fs::file_size(thumbnail,error);
-  return error?ThumbnailWarm{.failed=true}:ThumbnailWarm{.created=true,.bytes=bytes};
+  try{return writeThumbnail(thumbnail,*image,budget?std::min(budget,thumbnailBudget):thumbnailBudget);}
+  catch(const fs::filesystem_error&){return {.failed=true};}
 }
 std::uintmax_t thumbnailCacheBytes(int targetSize) {
   std::uintmax_t bytes=0;std::error_code error;
