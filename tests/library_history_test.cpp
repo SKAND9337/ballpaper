@@ -1,7 +1,9 @@
 #include "library.h"
+#include "settings.h"
 #include "history.h"
 #include "buckets.h"
 #include "event_hooks.h"
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <unistd.h>
@@ -25,6 +27,21 @@ int main() {
     check(found.size()==1 && found[0].path==b,"Hidden/type/folder filters failed");
     check(filterLibrary(scanLibrary(root/"library"),{{"folder",(root/"lib").string()}}).empty(),"Folder matching used string prefix");
     found=filterLibrary(scanLibrary(root/"library"),{{"sort","largest"}});check(found.front().path==c,"File-size sort failed");
+    found=filterLibrary(scanLibrary(root/"library"),{{"sort","name-desc"}});check(found.front().path==c,"Reverse name sort failed");
+    {
+      std::vector<Item> many;for(int i=0;i<40;++i)many.push_back({"/w/"+std::to_string(i)+".png",std::to_string(i)});
+      auto first=many,second=many;sortItems(first,"random");sortItems(second,"random");
+      check(first.size()==many.size() && std::ranges::is_permutation(first,many,{},&Item::path,&Item::path),"Random order lost wallpapers");
+      check(std::ranges::equal(first,second,{},&Item::path,&Item::path),"Random order changed between rescans");
+      check(!std::ranges::equal(first,many,{},&Item::path,&Item::path),"Random order kept the input order");
+      auto kept=many;sortItems(kept,"manual");check(std::ranges::equal(kept,many,{},&Item::path,&Item::path),"Manual order moved wallpapers");
+    }
+    rejects([]{validateLibraryFilter({{"sort","sideways"}});});
+    check(clearedLibraryFilters({{"sort","random"},{"favorites",true},{"q","lake"},{"tags",{"blue"}}})==Json{{"sort","random"}},"Clearing filters lost the sort or kept a filter");
+    check(clearedLibraryFilters({{"sort","manual"},{"type","video"}})==Json::object(),"Clearing filters kept the default sort");
+    check(librarySortOrder()=="manual","Layer order without a saved Library sort");
+    writeSettings(settingsPath("library-view.toml"),{{"sort","random"}});check(librarySortOrder()=="random","Layer did not follow the Library sort");
+    writeSettings(settingsPath("library-view.toml"),{{"sort","sideways"}});check(librarySortOrder()=="manual","Invalid Library sort reached the layer");
     Item fixture{a.string(),"fixture"};fixture.metadata={{"width",3840},{"height",1600},{"duration",12.5},{"colour","#204060"}};
     check(matchesLibraryFilter(fixture,{{"orientation","ultrawide"},{"min_width",3000},{"max_duration",13},{"colour","#204060"},{"colour_distance",0}}),"Metadata bounds failed");
     check(!matchesLibraryFilter(fixture,{{"orientation","portrait"}}),"Portrait accepted landscape");

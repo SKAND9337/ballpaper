@@ -233,7 +233,7 @@ try:
     # Newly decoded thumbnails should match the small on-screen tile size.
     def small_thumbnails():
         count=0
-        for path in (ARTIFACTS/'cache/ballpaper/thumbnails').glob('*/*.rgba'):
+        for path in (ARTIFACTS/'cache/ballpaper/thumbnails').glob('*/*.thumb'):
             with path.open('rb') as file:header=file.read(20)
             if len(header)==20:
                 _,w,h,_,_=struct.unpack('=5I',header)

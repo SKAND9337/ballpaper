@@ -90,7 +90,7 @@ try:
         timings[-1]['warm_row_seconds']=samples
         shot(('layer-' if layer else 'main-')+view+'-scroll')
         keys('-k','Escape');wait_for(lambda:app.poll() is not None,'Grid failed to close');assert app.returncode==0
-    thumbs=list((ARTIFACTS/'cache/ballpaper/thumbnails').glob('*.rgba'))
+    thumbs=list((ARTIFACTS/'cache/ballpaper/thumbnails').glob('*/*.thumb'))
     assert len(thumbs)>=18,'Thumbnails were not retained for reopening'
     print(json.dumps(dict(result='passed',timings=timings,cached_thumbnails=len(thumbs),artifacts=str(ARTIFACTS)),indent=2),flush=True)
 finally:
