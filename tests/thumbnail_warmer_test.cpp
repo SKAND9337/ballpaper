@@ -1,0 +1,138 @@
+#include "thumbnail_warmer.h"
+#include "buckets.h"
+#include "decoder.h"
+#include "layer_config.h"
+#include <algorithm>
+#include <fstream>
+#include <iostream>
+#include <set>
+#include <sys/wait.h>
+#include <unistd.h>
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include <stb/stb_image_write.h>
+using namespace ballpaper;
+void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+void png(const fs::path& path,int width) {
+  std::vector<std::uint8_t> rgb(std::size_t(width)*8*3,0x40);
+  check(stbi_write_png(path.c_str(),width,8,3,rgb.data(),width*3),"Cannot write PNG fixture");
+}
+std::set<std::string> names(const std::vector<fs::path>& paths) {
+  std::set<std::string> result;for(const auto& path:paths)result.insert(path.filename());return result;
+}
+void concurrentWarmers(const fs::path& a,const fs::path& b,std::uintmax_t budget) {
+  int gate[2];check(pipe(gate)==0,"Cannot create worker gate");
+  std::vector<pid_t> children;
+  for(const auto& source:{a,b}) {
+    const auto child=fork();check(child>=0,"Cannot start warmer process");
+    if(!child) {
+      close(gate[1]);char ready;
+      if(read(gate[0],&ready,1)!=1)_exit(3);
+      close(gate[0]);
+      try {
+        const auto result=warmThumbnail(source,layerThumbnailSize,budget);
+        _exit(result.created?0:result.full?1:2);
+      }catch(...){_exit(3);}
+    }
+    children.push_back(child);
+  }
+  close(gate[0]);check(write(gate[1],"go",2)==2,"Cannot release warmer processes");close(gate[1]);
+  unsigned created=0,full=0;
+  for(const auto child:children) {
+    int status=0;check(waitpid(child,&status,0)==child,"Cannot wait for warmer process");
+    if(WIFEXITED(status)){created+=WEXITSTATUS(status)==0;full+=WEXITSTATUS(status)==1;}
+  }
+  check(created==1 && full==1,"Concurrent processes did not share the cache budget");
+  check(thumbnailCacheBytes(layerThumbnailSize)==budget,"Concurrent processes exceeded the cache budget");
+}
+int main() {
+  char pattern[]="/tmp/ballpaper-thumbnail-warmer-XXXXXX";const fs::path root=mkdtemp(pattern);
+  try {
+    for(const auto* variable:{"XDG_CONFIG_HOME","XDG_STATE_HOME","XDG_CACHE_HOME"})setenv(variable,(root/variable).c_str(),1);
+    for(const auto* folder:{"library","display","workspace","saved","override"})fs::create_directories(root/folder);
+    png(root/"saved/saved.png",16);png(root/"override/override.png",16);
+    LayerConfig layer;layer.directory=(root/"saved").string();saveLayerConfig(layer);
+    check(names(layerThumbnailSources())==std::set<std::string>{"saved.png"},"Saved layer folder was not warmed");
+    check(names(layerThumbnailSources(nullptr,root/"override"))==std::set<std::string>{"override.png"},"Launch folder did not override saved layer folder");
+    check(resolveLibraryDirectory(Json::object(),{})==defaultLibrary(),"Missing saved folders lost the default library");
+    png(root/"library/a.png",16);png(root/"library/b.png",16);
+    png(root/"display/c.png",16);png(root/"workspace/d.png",16);
+    std::ofstream(root/"workspace/e.mp4")<<"not decoded";
+    editBuckets([&](Json& c) {
+      c["directory"]=(root/"library").string();
+      c["buckets"]["display"]={{"name","Display"},{"members",Json::array()},{"interval_seconds",0},{"order","shuffle"},
+        {"folders",{(root/"display").string()}}};
+      // a.png is also in All wallpapers: it must be listed once.
+      c["buckets"]["workspace"]={{"name","Workspace"},{"members",{(root/"library/a.png").string()}},{"interval_seconds",0},
+        {"order","shuffle"},{"folders",{(root/"workspace").string()}}};
+      c["outputs"]={{"DP-1","display"}};
+      c["workspace_wallpapers_enabled"]=true;
+      c["workspaces"]={{Json::array({"name","1"}).dump(),{{"bucket","workspace"}}}};
+    });
+    // Outputs and workspaces add their buckets; duplicates and videos are left out.
+    const auto sources=layerThumbnailSources();
+    check(sources.size()==4 && names(sources)==std::set<std::string>{"a.png","b.png","c.png","d.png"},"Layer sources were wrong");
+    check(std::ranges::all_of(sources,[](const auto& path){return path.is_absolute();}),"Layer sources must be local paths");
+    check(names(layerThumbnailSources(nullptr,root/"override"))==std::set<std::string>{"override.png","a.png","c.png","d.png"},"Launch folder did not override bucket folder");
+
+    std::atomic_bool alive=true;
+    auto built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,{},alive);
+    check(built.total==4 && built.done==4 && built.created==4 && !built.failed && !built.full,"Build did not create every thumbnail");
+    built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,{},alive);
+    check(built.done==4 && !built.created,"Cached thumbnails were rebuilt");
+
+    // A source that cannot be decoded fails once per version, and is retried after it changes.
+    std::ofstream(root/"library/broken.png")<<"not an image";
+    built=buildLayerThumbnails(1,ThumbnailPriority::Background,{},alive);
+    check(built.total==5 && built.failed==1 && !built.created,"Broken source was not reported");
+    built=buildLayerThumbnails(1,ThumbnailPriority::Background,{},alive);
+    check(built.failed==1 && !built.created,"Broken source was not remembered");
+    png(root/"library/broken.png",24);
+    built=buildLayerThumbnails(1,ThumbnailPriority::Background,{},alive);
+    check(built.created==1 && !built.failed,"Changed source was not retried");
+
+    // Cancelling before the workers start leaves the rest undone.
+    fs::remove_all(root/"XDG_CACHE_HOME");
+    std::atomic_bool cancel=true;
+    built=buildLayerThumbnails(1,ThumbnailPriority::Foreground,[&](const ThumbnailProgress&){cancel=false;},cancel);
+    check(built.total==5 && built.done<built.total && !built.created,"Cancelled build kept going");
+
+    // Reserve exactly one real encoded thumbnail, independently of worker count.
+    const auto first=warmThumbnail(root/"library/a.png",layerThumbnailSize);
+    check(first.created && first.bytes>0,"Cannot measure thumbnail fixture");
+    fs::remove_all(root/"XDG_CACHE_HOME");
+    built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,{},alive,first.bytes);
+    check(built.full && built.created==1 && built.done<built.total,"Full cache did not stop the build");
+    check(thumbnailCacheBytes(layerThumbnailSize)==first.bytes,"Workers exceeded the exact byte budget");
+
+    fs::remove_all(root/"XDG_CACHE_HOME");
+    concurrentWarmers(root/"library/a.png",root/"library/b.png",first.bytes);
+    // Existing files are still cache hits at the budget; no decoder needs to run.
+    const auto cached=warmThumbnail(root/"library/a.png",layerThumbnailSize,first.bytes);
+    const auto other=warmThumbnail(root/"library/b.png",layerThumbnailSize,first.bytes);
+    check(!cached.created && !other.created && !cached.failed && !other.failed && (cached.full!=other.full),"A full cache lost its existing thumbnail");
+
+    // Another writer can consume space after the build begins. A sparse entry
+    // models its committed bytes without creating hundreds of megabytes of fixtures.
+    fs::remove_all(root/"XDG_CACHE_HOME");
+    const auto external=root/"XDG_CACHE_HOME/ballpaper/thumbnails/1024/external.thumb";
+    bool inserted=false;
+    built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,[&](const ThumbnailProgress&) {
+      if(inserted)return;
+      inserted=true;fs::create_directories(external.parent_path());
+      {std::ofstream file(external);file<<'x';}
+      fs::resize_file(external,thumbnailBudget-1);
+      fs::last_write_time(external,fs::file_time_type::clock::now()-std::chrono::hours(1));
+    },alive);
+    check(built.full && !built.created && !built.failed,"Builder ignored concurrent cache growth");
+    check(fs::exists(external) && thumbnailCacheBytes(layerThumbnailSize)==thumbnailBudget-1,"Warmer evicted another writer's thumbnail");
+
+    // Foreground warming uses the app's temporary folder, including in the build itself.
+    fs::remove_all(root/"XDG_CACHE_HOME");
+    built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,{},alive,0,root/"override");
+    check(built.total==4 && built.created==4 && !built.full,"Build ignored the temporary library folder");
+
+    fs::remove_all(root);
+    std::cout<<"thumbnail warmer checks passed\n";return 0;
+  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';fs::remove_all(root);return 1;}
+}

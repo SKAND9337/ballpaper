@@ -71,7 +71,11 @@ previews; **Add effects** restores removed cards, and **Import effect…** adds
 custom JSON/GLSL transitions. See [custom effects](docs/custom-effects.md).
 
 Use **Filters** to narrow the local gallery and **Details** to inspect a selected
-wallpaper. Right-click a gallery image for details and favourite/download actions.
+wallpaper. **Sort** on the Library toolbar (also in Filters) orders the gallery by
+bucket order, name A–Z or Z–A, **Random**, last or first modified, or file size.
+The fullscreen picker (`--layer`) uses the same order and opens on its first
+wallpaper; Random reshuffles each time the layer opens and stays put in the Library
+until the app restarts. Right-click a gallery image for details and favourite/download actions.
 The menu keeps that image selected while you move the pointer. **Displays →
 Current Displays** opens previews and save actions for each
 display, including cached images supplied by schedules. It uses the displayed
@@ -113,9 +117,15 @@ bounded to nearby cards, and settled layouts do not animate while idle.
 Wall and Hex scroll smoothly by rows with the wheel or touchpad. Scrolling stops
 at the start/end of the library rather than wrapping. Nearby rows are prefetched,
 and grid thumbnails are sized for their cells. Generated thumbnails are reused
-across launches in `~/.cache/ballpaper/thumbnails`, invalidated when the source file
-changes, and pruned toward a 192 MiB disk budget per thumbnail size. Original
-wallpapers are untouched.
+across launches in `~/.cache/ballpaper/thumbnails` as compact WebP files, invalidated
+when the source file changes, and pruned toward a 192 MiB disk budget per thumbnail size
+(about 90–130 KB per 1024 px thumbnail, so roughly 1,500–2,200 wallpapers). Original
+wallpapers are untouched. **App Settings → Thumbnail cache → Build now** prepares
+every wallpaper the fullscreen picker can show, using all but one CPU core at low
+priority (fewer when memory is short), so it opens instantly in any order. While sorting
+is Random, `ballpaperd` also fills the cache in the background at idle CPU and I/O
+priority. Both stop when the budget is reached rather than evict what is already cached,
+and a file that can't be decoded is skipped until it changes.
 
 
 The app starts in a normal window. **F11** or the expand/restore button toggles

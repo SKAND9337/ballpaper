@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <random>
 #include <set>
 #include <sstream>
 
@@ -64,7 +65,7 @@ void validateLibraryFilter(const Json& filter) {
     if(key=="q" || key=="folder") {shortText(v,4096);if(key=="folder" && v!="" && !fs::path(v.get<std::string>()).is_absolute())throw std::runtime_error("Filter folder must be absolute");}
     else if(key=="type") {if(v!="all" && v!="image" && v!="video")throw std::runtime_error("Type must be all, image or video");}
     else if(key=="orientation") {if(v!="all" && v!="landscape" && v!="portrait" && v!="square" && v!="ultrawide")throw std::runtime_error("Unknown orientation");}
-    else if(key=="sort") {if(v!="path" && v!="name" && v!="name-desc" && v!="newest" && v!="oldest" && v!="largest" && v!="smallest" && v!="manual")throw std::runtime_error("Unknown library sort");}
+    else if(key=="sort") {if(v!="path" && v!="name" && v!="name-desc" && v!="newest" && v!="oldest" && v!="largest" && v!="smallest" && v!="random" && v!="manual")throw std::runtime_error("Unknown library sort");}
     else if(key=="favorites" || key=="show_hidden" || key=="tags_any") {if(!v.is_boolean())throw std::runtime_error("Invalid library switch");}
     else if(key=="tags") {validateAnnotation({{"tags",v}});}
     else if(key=="colour") {if(!v.is_string() || !validHex(v.get<std::string>()))throw std::runtime_error("Colour must be #RRGGBB");}
@@ -138,22 +139,28 @@ bool matchesLibraryFilter(const Item& item,const Json& f) {
   }
   return true;
 }
-std::vector<Item> filterLibrary(std::vector<Item> items,const Json& filter,const std::atomic_bool* alive) {
-  validateLibraryFilter(filter);const auto annotations=loadLibraryAnnotations();
-  bool probe=filter.value("orientation","all")!="all" || filter.contains("colour");
-  for(const auto* field:{"min_width","min_height","max_width","max_height","min_duration","max_duration"})probe|=filter.contains(field);
-  for(auto& item:items) {
-    if(alive && !*alive)return {};
-    if(probe)item.metadata.update(mediaFacts(item.path,filter.contains("colour"),alive));
-    std::error_code ec;const auto size=fs::file_size(item.path,ec);if(!ec)item.metadata["bytes"]=size;
-    const auto modified=fs::last_write_time(item.path,ec);if(!ec)item.metadata["mtime"]=modified.time_since_epoch().count();
-    item.metadata.update(libraryAnnotation(annotations,item.path));
+// Size and modification time, read the same way for filters and sorting.
+static void recordFileFacts(Item& item) {
+  std::error_code ec;const auto size=fs::file_size(item.path,ec);if(!ec)item.metadata["bytes"]=size;
+  const auto modified=fs::last_write_time(item.path,ec);if(!ec)item.metadata["mtime"]=modified.time_since_epoch().count();
+}
+void sortItems(std::vector<Item>& items,const std::string& order) {
+  if(order=="manual" || order.empty())return;
+  if(order=="random") {
+    static const std::uint64_t seed=std::random_device{}()*0x9e3779b97f4a7c15ULL^std::random_device{}();
+    // Hashing each path keeps the order stable when items are added, removed or rescanned.
+    const auto rank=[](const std::string& path){std::uint64_t h=seed^14695981039346656037ULL;for(unsigned char c:path){h^=c;h*=1099511628211ULL;}h^=h>>33;h*=0xff51afd7ed558ccdULL;h^=h>>33;return h;};
+    std::vector<std::pair<std::uint64_t,Item>> ranked;ranked.reserve(items.size());
+    for(auto& item:items)ranked.emplace_back(rank(item.path),std::move(item));
+    std::ranges::sort(ranked,{},&std::pair<std::uint64_t,Item>::first);
+    for(std::size_t i=0;i<items.size();++i)items[i]=std::move(ranked[i].second);
+    return;
   }
-  std::erase_if(items,[&](const auto& item){return !matchesLibraryFilter(item,filter);});
-  const auto order=filter.value("sort","manual");
-  if(order!="manual")std::stable_sort(items.begin(),items.end(),[&](const auto& a,const auto& b){
-    if(order=="newest" || order=="oldest" || order=="largest" || order=="smallest") {
-      const auto field=order=="newest" || order=="oldest"?"mtime":"bytes";
+  const bool byTime=order=="newest" || order=="oldest",bySize=order=="largest" || order=="smallest";
+  if(byTime || bySize)for(auto& item:items)if(!item.metadata.contains(byTime?"mtime":"bytes"))recordFileFacts(item);
+  std::stable_sort(items.begin(),items.end(),[&](const auto& a,const auto& b){
+    if(byTime || bySize) {
+      const auto field=byTime?"mtime":"bytes";
       const auto x=a.metadata.value(field,0LL),y=b.metadata.value(field,0LL);
       if(x!=y)return order=="newest" || order=="largest"?x>y:x<y;
     }else if(order=="name" || order=="name-desc") {
@@ -161,6 +168,31 @@ std::vector<Item> filterLibrary(std::vector<Item> items,const Json& filter,const
     }
     return a.path<b.path;
   });
+}
+std::string librarySortOrder() {
+  try {
+    const auto path=settingsPath("library-view.toml");if(!fs::exists(path))return "manual";
+    const auto filters=readSettings(path);validateLibraryFilter(filters);
+    return filters.value("sort",std::string("manual"));
+  }catch(const std::exception&){return "manual";} // A broken Library view must not stop the picker opening.
+}
+Json clearedLibraryFilters(const Json& filters) {
+  Json kept=Json::object();
+  if(filters.is_object() && filters.contains("sort") && filters["sort"]!="manual")kept["sort"]=filters["sort"];
+  return kept;
+}
+std::vector<Item> filterLibrary(std::vector<Item> items,const Json& filter,const std::atomic_bool* alive) {
+  validateLibraryFilter(filter);const auto annotations=loadLibraryAnnotations();
+  bool probe=filter.value("orientation","all")!="all" || filter.contains("colour");
+  for(const auto* field:{"min_width","min_height","max_width","max_height","min_duration","max_duration"})probe|=filter.contains(field);
+  for(auto& item:items) {
+    if(alive && !*alive)return {};
+    if(probe)item.metadata.update(mediaFacts(item.path,filter.contains("colour"),alive));
+    recordFileFacts(item);
+    item.metadata.update(libraryAnnotation(annotations,item.path));
+  }
+  std::erase_if(items,[&](const auto& item){return !matchesLibraryFilter(item,filter);});
+  sortItems(items,filter.value("sort","manual"));
   return items;
 }
 }

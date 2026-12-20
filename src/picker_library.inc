@@ -1,5 +1,22 @@
   bool libraryTools=false;
   Json libraryFilters=Json::object();
+  // Sort is shown on the Library toolbar and in Filters, and the --layer picker uses it too.
+  // It narrows nothing, so it is not counted as a filter.
+  static constexpr std::array<const char*,8> librarySorts{"manual","name","name-desc","random","newest","oldest","largest","smallest"};
+  static constexpr std::array<const char*,8> librarySortLabels{"Bucket order","Name A–Z","Name Z–A","Random","Last modified","First modified","Largest file","Smallest file"};
+  bool libraryFiltering() const {auto f=libraryFilters;f.erase("sort");return !f.empty();}
+  void clearLibraryFilters() {libraryFilters=clearedLibraryFilters(libraryFilters);saveLibraryFilters();}
+  void librarySortDropdown(float x,float y,float width,bool compact) {
+    const auto at=std::ranges::find(librarySorts,libraryFilters.value("sort",std::string("manual")));
+    const int chosen=at==librarySorts.end()?0:at-librarySorts.begin();
+    dropdownButton(x,y,width,{librarySortLabels.begin(),librarySortLabels.end()},chosen,[this](int i){
+      if(i==0){libraryFilters.erase("sort");}
+      else{libraryFilters["sort"]=librarySorts[i];}
+      saveLibraryFilters();
+    },compact?"Sort · "+std::string(librarySortLabels[chosen]):std::string{},compact);
+    const auto bounds=visibleBounds(x,y,width,compact?30:38);
+    if(bounds.h>0)squareHints.emplace_back(bounds,"Also sets the order in the fullscreen picker (--layer)");
+  }
   std::optional<Item> libraryItem;
   std::optional<CurrentWallpaper> libraryDisplay;
   fs::path libraryAnnotationPath;
@@ -181,7 +198,7 @@
       if(!libraryEdit.empty())primaryButton(left,h-50,120,"Save field",[this]{commitLibraryField();});
       return;
     }
-    button(left,80,128,"Reset filters",[this]{libraryEdit.clear();libraryFilters=Json::object();saveLibraryFilters();});
+    button(left,80,128,"Reset filters",[this]{libraryEdit.clear();clearLibraryFilters();});
     beginScroll(128,h-100,654);
     auto choice=[&](float x,float y,const std::string& field,const std::vector<std::string>& values,const std::vector<std::string>& labels){
       const auto at=std::ranges::find(values,libraryFilters.value(field,values.front()));
@@ -189,7 +206,7 @@
     };
     choice(left,140,"type",{"all","image","video"},{"All media","Images","Videos"});
     choice(left+half+12,140,"orientation",{"all","landscape","portrait","square","ultrawide"},{"All shapes","Landscape","Portrait","Square","Ultrawide"});
-    choice(left,188,"sort",{"manual","name","name-desc","newest","oldest","largest","smallest"},{"Bucket order","Name A–Z","Name Z–A","Newest","Oldest","Largest file","Smallest file"});
+    librarySortDropdown(left,188,half,false);
     button(left+half+12,188,half,libraryFilters.value("favorites",false)?"Favourites only ✓":"Favourites only",[this]{libraryFilters["favorites"]=!libraryFilters.value("favorites",false);saveLibraryFilters();},libraryFilters.value("favorites",false));
     button(left,236,half,libraryFilters.value("show_hidden",false)?"Show hidden ✓":"Show hidden",[this]{libraryFilters["show_hidden"]=!libraryFilters.value("show_hidden",false);saveLibraryFilters();},libraryFilters.value("show_hidden",false));
     button(left+half+12,236,half,libraryFilters.value("tags_any",false)?"Match any tag":"Match all tags",[this]{libraryFilters["tags_any"]=!libraryFilters.value("tags_any",false);saveLibraryFilters();});

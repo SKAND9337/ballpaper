@@ -13,6 +13,7 @@
 #include "layout_style.h"
 #include "theme_targets.h"
 #include "wallhaven_sync.h"
+#include "thumbnail_warmer.h"
 #include "core/deferred_call.h"
 #include <iostream>
 #include <map>
@@ -84,6 +85,7 @@ private:
     bool restoring=false;
   };
   Runtime runtime;
+  ThumbnailWarmer thumbnailWarmer;
   Json state;
   std::map<std::string, Slot> slots;
   Server server;

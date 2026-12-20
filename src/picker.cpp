@@ -37,6 +37,7 @@
 #include "desktop_launcher.h"
 #include "app_palette.h"
 #include "decoder.h"
+#include "thumbnail_warmer.h"
 #include "image_adjustments.h"
 #include "glass.h"
 #include "compositor_blur.h"
@@ -171,6 +172,7 @@ public:
   }
   ~Picker() {
     if(scanAlive)*scanAlive=false;
+    if(thumbnailBuild)*thumbnailBuild=false;
     if(discoveryAlive)*discoveryAlive=false;
     themeColourTimer.stop();
     sampleA.changed=sampleB.changed={};sampleA.clear();sampleB.clear();
@@ -348,6 +350,10 @@ private:
   std::string effectsStatus = "Preview only · Save sets the effect for future wallpaper changes.", previewCaption;
   bool appearanceTab = false, pointerInside = false, pointerDown = false;
   std::string appearanceStatus = "Preview changes immediately. Save to keep them.";
+  // Non-null while App Settings builds the layer thumbnail cache; set false to cancel.
+  std::shared_ptr<std::atomic_bool> thumbnailBuild;
+  ThumbnailProgress thumbnailProgress;
+  std::string thumbnailStatus;
   std::vector<std::future<void>> workers;
   bool running = true, dirty = true, busy = false, scanning = false, about = false;
   std::atomic_bool alive = true;
@@ -2720,8 +2726,9 @@ private:
     const float windowTop=92,windowHeight=184,coloursTop=windowTop+windowHeight+10,coloursHeight=noctalia?200:122;
     const float sourcesTop=coloursTop+coloursHeight+10,sourcesHeight=202;
     const float logoTop=sourcesTop+sourcesHeight+10,logoHeight=46+tileHeight+14,packsTop=logoTop+logoHeight+10,packsHeight=116;
+    const float cacheTop=packsTop+packsHeight+10,cacheHeight=146;
     text(*root,left,59,tintGlassFallback?"Desktop blur unavailable · tinted glass keeps controls readable":"Background blur available · strength follows compositor settings",12,muted,area);
-    beginScroll(84,h-104,packsTop+packsHeight);
+    beginScroll(84,h-104,cacheTop+cacheHeight);
 
     sectionCard(left,windowTop,area,windowHeight,"Window & Buttons");
     auto percent=[&](float y,const std::string& label,const std::string& id,float value,float Appearance::* member) {
@@ -2807,11 +2814,53 @@ private:
         refreshAppColours();appearanceStatus="Look imported. Previous settings: "+backup.string();
       }catch(const std::exception& e){appearanceStatus=e.what();}invalidate();},FileKind::LookPack);
     });
+
+    sectionCard(left,cacheTop,area,cacheHeight,"Thumbnail cache");
+    text(*root,x,cacheTop+40,"Prepares every wallpaper the fullscreen picker can show, so it opens instantly in any order.",12,muted,inner);
+    const unsigned cores=std::max(1U,std::thread::hardware_concurrency());
+    const bool building=thumbnailBuild!=nullptr;
+    const auto& p=thumbnailProgress;
+    const float barWidth=inner-196;
+    rect(*root,x,cacheTop+78,barWidth,8,rgbHex(appColours.palette.outline),4);
+    if(p.total && p.done)rect(*root,x,cacheTop+78,std::max(8.F,barWidth*p.done/p.total),8,accent,4);
+    const auto line=building?(p.total?"Building "+std::to_string(p.done)+" of "+std::to_string(p.total)+" · "+std::to_string(p.created)+" new":thumbnailStatus)
+        :!thumbnailStatus.empty()?thumbnailStatus:"Uses up to "+std::to_string(std::max(1U,cores-1))+" CPU cores at low priority. Also fills in slowly on its own while sorting is Random.";
+    paragraph(x,cacheTop+96,line,barWidth,12,2);
+    if(building)button(right-180,cacheTop+68,180,"Cancel",[this]{toggleThumbnailBuild();});
+    else primaryButton(right-180,cacheTop+68,180,"Build now",[this]{toggleThumbnailBuild();});
     endScroll();
     text(*root, left, h - 96, appearanceStatus, 12, muted, area);
     button(left, h - 60, 100, "Defaults", [this] { automationEdit.clear(); appearance = {}; onlineSources = {}; previewAppearance(); });
     button(w - 284, h - 60, 106, "Revert edits", [this] { automationEdit.clear(); appearance = savedAppearance; onlineSources = savedOnlineSources; refreshAppColours();appearanceStatus = "Saved settings restored."; invalidate(); });
     primaryButton(w-168,h-60,138,"Save",[this]{saveAppAppearance();});
+  }
+  void toggleThumbnailBuild() {
+    if(thumbnailBuild){*thumbnailBuild=false;thumbnailStatus="Cancelling…";invalidate();return;}
+    auto running=std::make_shared<std::atomic_bool>(true);
+    thumbnailBuild=running;thumbnailProgress={};thumbnailStatus="Finding wallpapers…";invalidate();
+    launch([this,running,directory=directory]{
+      const auto started=std::chrono::steady_clock::now();
+      ThumbnailProgress result;std::string error;
+      try {
+        result=buildLayerThumbnails(0,ThumbnailPriority::Foreground,[this,running](const ThumbnailProgress& p){
+          DeferredCall::callLater([this,running,p]{if(!alive || thumbnailBuild!=running)return;thumbnailProgress=p;invalidate();});
+        },*running,0,directory);
+      }catch(const std::exception& e){error=e.what();}
+      const auto seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+      if(!alive)return;
+      DeferredCall::callLater([this,running,result,error,seconds]{
+        if(!alive || thumbnailBuild!=running)return;
+        const bool cancelled=!*running;thumbnailBuild.reset();thumbnailProgress=result;
+        char time[32];std::snprintf(time,sizeof(time),"%.1f s",seconds);
+        const auto cached=std::to_string(result.done-result.created-result.failed);
+        const auto unreadable=result.failed?" · "+std::to_string(result.failed)+" couldn’t be read":std::string{};
+        thumbnailStatus=!error.empty()?error:cancelled?"Cancelled after "+std::to_string(result.done)+" of "+std::to_string(result.total)+".":
+          result.full?"Cache full (192 MB) after "+std::to_string(result.done)+" of "+std::to_string(result.total)+". The rest load when shown."+unreadable:
+          result.created?"Built "+std::to_string(result.created)+" thumbnails in "+time+" · "+cached+" were already cached"+unreadable+".":
+          "All "+std::to_string(result.done-result.failed)+" thumbnails were already cached"+unreadable+".";
+        invalidate();
+      });
+    });
   }
   void readLayerSettings() {
     try { layerConfig=savedLayerConfig=loadLayerConfig();layerConfigError.clear(); }
@@ -3302,7 +3351,7 @@ private:
       if(onlineProvider!="Wallhaven")button(w-212,80,88,"Clear",[this]{cancelLibrarySearch();query.clear();items.clear();filter();discoveryFailed=false;editingSearch=true;status.clear();invalidate();});
       if(onlineProvider=="Wallhaven")button(w-216,80,92,"Filters",[this]{openWallhaven("search");});
     }
-    if(!remote && !editingPath)button(w-312,80,92,libraryFilters.empty()?"Filters":"Filters •",[this]{openLibraryTools();});
+    if(!remote && !editingPath)button(w-312,80,92,!libraryFiltering()?"Filters":"Filters •",[this]{openLibraryTools();});
     if (!remote || editingPath) button(w-212,80,88,editingPath?"Cancel":"Folder…",[this]{if(editingPath){editingPath=false;invalidate();}else chooseFolder();});
     button(w-116,80,86,editingPath?"Open":discovering?"Cancel":remote?(onlineProvider=="Bing"?"Load":"Search"):"Refresh",[this]{if(discovering){cancelLibrarySearch();status="Search cancelled.";invalidate();}else if(editingPath)openFolder();else if(remote){whCollection=Json::object();searchRemote();}else rescan();},false,38,editingPath || (remote && !discovering)?ButtonTone::Primary:ButtonTone::Normal);
     if(editingPath){
@@ -3339,12 +3388,15 @@ private:
             youtubeHeight=heights[i];status="Resolution applies to new downloads.";invalidate();
           },{},true);
       }else button(settingsX,toolbarY,146,"Transition settings…",[this]{editingSearch=false;libraryReveal=true;invalidate();},false,30);
+      // Right-aligned so the toolbar keeps its layout; narrow windows still have it in Filters.
+      constexpr float sortWidth=172;
+      if(!remote && left+area-sortWidth>=settingsX+146+8)librarySortDropdown(left+area-sortWidth,toolbarY,sortWidth,true);
     }
     if(filtered.empty()){
       const float y=galleryTop+10;
       surface(*root,left,y,area,canvasHeight-16,rgbHex(appColours.palette.container),10);
       const bool searching=scanning || discovering;
-      const bool noMatches=!query.empty() || !libraryFilters.empty();
+      const bool noMatches=!query.empty() || libraryFiltering();
       const auto heading=scanning?"Reading wallpapers…":discovering?"Searching "+onlineProvider+"…":remote?
           (discoveryFailed?"Search couldn’t complete":onlineProvider=="YouTube"?"Find a video wallpaper":onlineProvider=="Bing"?"Browse daily wallpapers":"No wallpapers to show"):
           noMatches?"No matching wallpapers":activeBucket=="all"?"Add wallpapers to your library":"This bucket is empty";
@@ -3353,7 +3405,7 @@ private:
       text(*root,left+20,y+16,heading,21,ink,area-40);
       paragraph(left+20,y+48,hint,area-40,13,3);
       if(!remote && !searching) {
-        if(noMatches)button(left+20,y+115,158,"Clear search & filters",[this]{query.clear();libraryFilters=Json::object();saveLibraryFilters();});
+        if(noMatches)button(left+20,y+115,158,"Clear search & filters",[this]{query.clear();clearLibraryFilters();});
         else if(activeBucket=="all")primaryButton(left+20,y+115,150,"Choose folder…",[this]{chooseFolder();});
         else button(left+20,y+115,150,"Open Buckets",[this,activeBucket]{openBuckets();selectedBucket=activeBucket;});
       }
@@ -3645,9 +3697,10 @@ int main(int argc, char** argv) {
       throw std::runtime_error("The existing Ballpaper window is not responding");
     }
     if (directory.empty()) {
-      directory = ballpaper::defaultLibrary();
-      try { const auto config = ballpaper::loadLayerConfig(); if (!config.directory.empty()) directory = config.directory; } catch (...) {}
-      try {const auto config=ballpaper::loadBuckets();if(config.contains("directory"))directory=config["directory"].get<std::string>();}catch(...){}
+      ballpaper::fs::path savedDirectory;auto buckets=ballpaper::Json::object();
+      try {savedDirectory=ballpaper::loadLayerConfig().directory;}catch(...){}
+      try {buckets=ballpaper::loadBuckets();}catch(...){}
+      directory=ballpaper::resolveLibraryDirectory(buckets,savedDirectory);
     }
     ballpaper::Picker picker(directory, settings, appearanceSettings, effectSettings, view); picker.run(); return 0;
   } catch (const std::exception& e) { std::cerr << "ballpaper: " << e.what() << '\n'; return 1; }

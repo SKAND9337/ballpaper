@@ -7,6 +7,9 @@ namespace ballpaper {
 fs::path bucketsPath();
 Json defaultBuckets();
 Json loadBuckets();
+// Temporary launch folder, then bucket settings, saved layer folder, and the default.
+fs::path resolveLibraryDirectory(const Json& buckets, const fs::path& layerDirectory,
+                                 const fs::path& directoryOverride = {});
 void validateBuckets(const Json& config);
 // Read-modify-write under a process lock; never overwrite another editor's changes.
 Json editBuckets(const std::function<void(Json&)>& edit);

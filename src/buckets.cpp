@@ -102,6 +102,11 @@ void validateBuckets(const Json& c) {
     } else throw std::runtime_error("Workspace needs a bucket or wallpaper");
   }
 }
+fs::path resolveLibraryDirectory(const Json& buckets,const fs::path& layerDirectory,const fs::path& directoryOverride) {
+  if(!directoryOverride.empty())return directoryOverride;
+  if(buckets.contains("directory"))return buckets.at("directory").get<std::string>();
+  return layerDirectory.empty()?defaultLibrary():layerDirectory;
+}
 Json loadBuckets() {
   const auto path=bucketsPath();if(!fs::exists(path))return defaultBuckets();
   if(fs::file_size(path)>16*1024*1024)throw std::runtime_error("Bucket configuration is too large");

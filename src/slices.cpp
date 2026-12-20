@@ -1,5 +1,6 @@
 #include "slices.h"
 #include "buckets.h"
+#include "library.h"
 #include "slice_node.h"
 #include "selection_timing.h"
 #include "carousel.h"
@@ -676,11 +677,12 @@ SelectorExit runSlices(const fs::path& directory, const std::string& output, App
   }
   auto config = loadLayerConfig();
   const auto buckets=loadBuckets();
-  const auto folder = !directory.empty()?directory:buckets.contains("directory")?fs::path(buckets["directory"].get<std::string>()):config.directory.empty()?defaultLibrary():fs::path(config.directory);
+  const auto folder=resolveLibraryDirectory(buckets,config.directory,directory);
   const auto active=layerBucket(buckets,output);
   config.view=view.empty()?bucketPickerView(buckets,active,config.view):view;
   validateLayerConfig(config);
   auto items = bucketItems(buckets,active,folder);
+  sortItems(items,librarySortOrder());
   if (items.empty()) throw std::runtime_error("No available wallpapers in bucket: " + buckets["buckets"][active]["name"].get<std::string>());
   Slices slices(std::move(items), output, std::move(config), std::move(apply), active);
   const auto result=slices.run();if(activeView)*activeView=slices.viewId();return result;
