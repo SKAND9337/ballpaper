@@ -228,10 +228,17 @@ std::expected<LoadedImageFile,std::string> decodeThumbnailSource(RasterDecoder& 
   struct WebpTiming {
     ThumbnailMetrics* metrics;int format=0;
     std::chrono::steady_clock::time_point started{};
-    ~WebpTiming(){if(metrics)metrics->webpDecodeSeconds[format]+=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();}
+    double cpuStarted=-1;
+    ~WebpTiming(){if(metrics) {
+      metrics->webpDecodeSeconds[format]+=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+      const auto cpu=thumbnailThreadCpuSeconds();
+      if(cpu>=0 && cpuStarted>=0)metrics->webpDecodeCpuSeconds[format]+=std::max(0.0,cpu-cpuStarted);
+      else metrics->cpuTimeAvailable=false;
+    }}
   } webpTiming{metrics && webp?metrics:nullptr};
   if(webpTiming.metrics) {
     webpTiming.started=std::chrono::steady_clock::now();
+    webpTiming.cpuStarted=thumbnailThreadCpuSeconds();
     WebPBitstreamFeatures features{};
     if(WebPGetFeatures(bytes.data(),bytes.size(),&features)==VP8_STATUS_OK) {
       webpTiming.format=std::clamp(features.format,0,2);

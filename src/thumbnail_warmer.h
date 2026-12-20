@@ -24,6 +24,7 @@ enum class ThumbnailPriority { Background, Foreground };
 struct ThumbnailPerformance {
   ThumbnailMetrics work;
   double wallSeconds=0,scanSeconds=0;
+  double workerCpuSeconds=0,workerElapsedSeconds=0;
   unsigned workers=0,hardwareThreads=0;
   std::uintmax_t availableMemoryBytes=0,writtenBytes=0,writeLimitBytes=0;
 };

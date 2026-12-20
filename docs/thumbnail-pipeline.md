@@ -34,6 +34,17 @@ The `webp` object records the runtime decoder version, lossy/lossless/unknown bi
 
 `worker_seconds` sums elapsed time across workers, so its values can exceed wall time; these are not CPU-time measurements. Stages are cache lookup (including metadata and legacy lookup), source read, decode, separate resize, and PNG encode/write. JPEG's separate final resize is counted under resize; WebP's decoder-integrated scaling and orientation remain under decode. PNG encoding and filesystem writes are combined because libpng streams output to the file; publication checks and flushing are included, but the thumbnail files are not fsynced. Source pixel counts cover successful original decodes, excluding desktop hits and legacy migrations. Format counts cover source reads, including files that subsequently fail decoding. Retries skipped by the failure cache remain failures without another read.
 
+Actual execution time is measured with `CLOCK_THREAD_CPUTIME_ID` on the thumbnail workers:
+
+- `worker_cpu_seconds` gives CPU seconds for the same stages as `worker_seconds`. WebP's `decode_worker_cpu_seconds` gives the corresponding subtype breakdown.
+- `worker_cpu_total_seconds` sums execution time for the worker loops, including their bookkeeping and progress callbacks. `worker_elapsed_total_seconds` sums elapsed time for those same loops. Their non-negative difference is `worker_off_cpu_seconds`.
+- `average_worker_cpu_cores` divides worker CPU seconds by the complete build's wall seconds: a value of 12 means the equivalent of twelve logical CPUs executing continuously over that interval. It is not a percentage or a count of physical cores.
+- `worker_cpu_time_available` is false if any CPU clock read fails; CPU measurements and derived values then become JSON `null`, rather than misleading zeros.
+
+These clocks exclude the UI thread, library discovery, final aggregation/joining and any codec helper threads. Internal WebP threading remains disabled. Stage and subtype breakdowns overlap and must not be added to their totals. A large elapsed/CPU gap indicates time off CPU, which can include scheduling delays, I/O, locks or page faults; it does not identify scheduler contention alone. CPU seconds close to elapsed worker seconds indicate active execution, but do not distinguish a slower processor or lower clock speed from more decoding work. Clock sampling is enabled only for profiled builds, and very short stages have normal clock-sampling noise.
+
+CPU accounting was validated with the supplied 108-image sample, one thumbnail worker pinned to one logical CPU and a fresh temporary thumbnail cache per build. The idle run took 3.040s elapsed and 3.033s worker CPU time. With an equal-priority competing process on that same CPU, elapsed time rose to 6.101s while CPU time stayed at 3.033s; 3.067s was recorded off CPU. Removing the competing process returned the result to 3.037s elapsed and 3.030s CPU time. Cached revisits recorded zero decode CPU time. This checks execution/wait accounting, not multi-worker throughput or another machine's performance.
+
 Reports are opt-in through the manual build action; ordinary picker loads and background runs do not emit them. A report save failure is logged and does not change the build result. Copy the file before running another build if both cold and warm results are needed.
 
 ## Reproduce the measurements

@@ -49,6 +49,21 @@ void concurrentWarmers(const fs::path& a,const fs::path& b,std::uintmax_t budget
 int main() {
   char pattern[]="/tmp/ballpaper-thumbnail-warmer-XXXXXX";const fs::path root=mkdtemp(pattern);
   try {
+    // Sleeping advances elapsed time, not this thread's CPU clock. This catches
+    // accidentally reporting a steady/process clock as worker execution time.
+    ThumbnailMetrics waiting;
+    {
+      ThumbnailTimer timer(&waiting,ThumbnailMetrics::Read);
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      timer.change(ThumbnailMetrics::Decode);
+    }
+    check(waiting.cpuTimeAvailable && waiting.seconds[ThumbnailMetrics::Read]>=0.045
+      && waiting.cpuSeconds[ThumbnailMetrics::Read]<0.020,"Waiting was charged as CPU execution");
+    ThumbnailPerformance unavailable;unavailable.work.cpuTimeAvailable=false;
+    const auto unavailableEvent=thumbnailPerformanceEvent({},unavailable);
+    check(unavailableEvent["worker_cpu_total_seconds"].is_null() && unavailableEvent["worker_off_cpu_seconds"].is_null()
+      && unavailableEvent["average_worker_cpu_cores"].is_null() && unavailableEvent["worker_cpu_seconds"]["decode"].is_null()
+      && unavailableEvent["webp"]["decode_worker_cpu_seconds"]["lossy"].is_null(),"Unavailable CPU time was reported as zero");
     for(const auto* variable:{"XDG_CONFIG_HOME","XDG_STATE_HOME","XDG_CACHE_HOME"})setenv(variable,(root/variable).c_str(),1);
     for(const auto* folder:{"library","display","workspace","saved","override"})fs::create_directories(root/folder);
     png(root/"saved/saved.png",16);png(root/"override/override.png",16);
@@ -88,6 +103,11 @@ int main() {
     check(event["workers"]==2 && event["written_bytes"]==thumbnailCacheBytes(layerThumbnailSize),"Incorrect worker count or write accounting");
     check(performance.wallSeconds>=performance.scanSeconds && performance.work.seconds[ThumbnailMetrics::Decode]>0
       && performance.work.seconds[ThumbnailMetrics::EncodeWrite]>0,"Cold report omitted stage timings");
+    check(event["worker_cpu_time_available"]==true && performance.workerCpuSeconds>0 && performance.workerElapsedSeconds>0
+      && event["average_worker_cpu_cores"]==performance.workerCpuSeconds/performance.wallSeconds,
+      "Worker execution time was not aggregated into the report");
+    check(performance.work.cpuSeconds[ThumbnailMetrics::Decode]>0 && performance.work.cpuSeconds[ThumbnailMetrics::EncodeWrite]>0,
+      "Cold report omitted stage CPU timings");
     logThumbnailPerformance(event);
     const auto savedReport=[] {std::ifstream input(statePath().parent_path()/"thumbnail-cache-performance.json");return Json::parse(input);};
     check(savedReport()==event,"Manual report was not saved intact");
@@ -95,7 +115,8 @@ int main() {
     check(built.done==4 && !built.created,"Cached thumbnails were rebuilt");
     event=thumbnailPerformanceEvent(built,performance);
     check(event["cached"]==4 && event["source_bytes_read"]==0 && event["written_bytes"]==0
-      && performance.work.seconds[ThumbnailMetrics::Decode]==0 && performance.work.seconds[ThumbnailMetrics::EncodeWrite]==0,
+      && performance.work.seconds[ThumbnailMetrics::Decode]==0 && performance.work.seconds[ThumbnailMetrics::EncodeWrite]==0
+      && performance.work.cpuSeconds[ThumbnailMetrics::Decode]==0 && performance.work.cpuSeconds[ThumbnailMetrics::EncodeWrite]==0,
       "Warm report counted source decodes or writes");
     logThumbnailPerformance(event);
     check(savedReport()==event,"Latest report did not replace previous run");
@@ -119,6 +140,8 @@ int main() {
     built=buildLayerThumbnails(1,ThumbnailPriority::Foreground,[&](const ThumbnailProgress&){cancel=false;},cancel,0,{},&performance);
     check(built.total==5 && built.done<built.total && !built.created,"Cancelled build kept going");
     check(thumbnailPerformanceEvent(built,performance,true)["status"]=="cancelled" && performance.writtenBytes==0,"Cancellation report was wrong");
+    check(performance.work.cpuTimeAvailable && performance.work.cpuSeconds[ThumbnailMetrics::Decode]==0,
+      "Cancelled build invented decode CPU time");
 
     // Reserve exactly one real encoded thumbnail, independently of worker count.
     const auto first=warmThumbnail(root/"library/a.png",layerThumbnailSize);
@@ -179,13 +202,15 @@ int main() {
     check(webpMetrics.webpFormats==std::array<std::uint64_t,3>{0,1,2} && webpMetrics.webpAlpha==3
       && webpMetrics.webpAnimated==0 && webpMetrics.scaledWebp==2,"Incorrect WebP subtype or scaling counts");
     check(webpMetrics.webpDecodeSeconds[1]>0 && webpMetrics.webpDecodeSeconds[2]>0,"WebP subtype timings missing");
+    check(webpMetrics.webpDecodeCpuSeconds[1]>0 && webpMetrics.webpDecodeCpuSeconds[2]>0,"WebP subtype CPU timings missing");
     performance.work=webpMetrics;event=thumbnailPerformanceEvent({},performance);
     check(event["webp"]["lossy"]==1 && event["webp"]["lossless"]==2 && !event["webp"]["decoder_version"].get<std::string>().empty(),
       "Report omitted WebP decoder diagnostics");
     fs::remove_all(root/"XDG_CACHE_HOME");
     built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,{},alive,0,webpDirectory,&performance);
     check(!built.failed && performance.work.webpFormats==std::array<std::uint64_t,3>{0,1,2}
-      && performance.work.webpAlpha==3 && performance.work.webpDecodeSeconds[1]>0 && performance.work.webpDecodeSeconds[2]>0,
+      && performance.work.webpAlpha==3 && performance.work.webpDecodeSeconds[1]>0 && performance.work.webpDecodeSeconds[2]>0
+      && performance.work.webpDecodeCpuSeconds[1]>0 && performance.work.webpDecodeCpuSeconds[2]>0,
       "Worker aggregation lost WebP profiling data");
 
     fs::remove_all(root);

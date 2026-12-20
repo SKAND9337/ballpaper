@@ -101,6 +101,8 @@ ThumbnailProgress buildLayerThumbnails(unsigned threads,ThumbnailPriority priori
     for(unsigned i=0;i<threads;++i)workers.emplace_back([&] {
       ThumbnailMetrics metrics;
       lowerPriority(priority);
+      const auto workerStarted=performance?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
+      const auto cpuStarted=performance?thumbnailThreadCpuSeconds():-1;
       for(auto at=next++;at<sources.size() && alive && !full;at=next++) {
         try {
           const auto result=warmThumbnail(sources[at],layerThumbnailSize,writes,performance?&metrics:nullptr);
@@ -110,7 +112,16 @@ ThumbnailProgress buildLayerThumbnails(unsigned threads,ThumbnailPriority priori
         }catch(const std::exception&){++failed;} // Such as bad_alloc; must not reach the jthread.
         ++done;report(false);
       }
-      if(performance){std::lock_guard lock(reporting);performance->work.merge(metrics);}
+      if(performance) {
+        const auto elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-workerStarted).count();
+        const auto cpu=thumbnailThreadCpuSeconds();
+        const bool valid=cpu>=0 && cpuStarted>=0;
+        if(!valid)metrics.cpuTimeAvailable=false;
+        std::lock_guard lock(reporting);
+        performance->workerElapsedSeconds+=elapsed;
+        if(valid)performance->workerCpuSeconds+=std::max(0.0,cpu-cpuStarted);
+        performance->work.merge(metrics);
+      }
     });
   }
   if(performance){performance->writtenBytes=writes.bytes();performance->wallSeconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();}
@@ -119,6 +130,7 @@ ThumbnailProgress buildLayerThumbnails(unsigned threads,ThumbnailPriority priori
 }
 Json thumbnailPerformanceEvent(const ThumbnailProgress& result,const ThumbnailPerformance& performance,bool cancelled,bool errored) {
   const auto& work=performance.work;
+  const auto cpuValue=[&](double value){return work.cpuTimeAvailable?Json(value):Json(nullptr);};
   const int webpVersion=WebPGetDecoderVersion();
   return {{"event","thumbnail_cache_performance"},{"schema_version",1},{"trigger","manual"},
     {"finished_unix_ms",std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()},
@@ -126,6 +138,11 @@ Json thumbnailPerformanceEvent(const ThumbnailProgress& result,const ThumbnailPe
     {"tier_px",layerThumbnailSize},{"total",result.total},{"processed",result.done},{"created",result.created},
     {"cached",result.done-result.created-result.failed},{"failed",result.failed},{"legacy_hits",work.legacyHits},
     {"wall_seconds",performance.wallSeconds},{"scan_seconds",performance.scanSeconds},
+    {"worker_cpu_time_available",work.cpuTimeAvailable},{"worker_cpu_clock","CLOCK_THREAD_CPUTIME_ID"},
+    {"worker_cpu_total_seconds",cpuValue(performance.workerCpuSeconds)},
+    {"worker_elapsed_total_seconds",performance.workerElapsedSeconds},
+    {"worker_off_cpu_seconds",cpuValue(std::max(0.0,performance.workerElapsedSeconds-performance.workerCpuSeconds))},
+    {"average_worker_cpu_cores",performance.wallSeconds>0?cpuValue(performance.workerCpuSeconds/performance.wallSeconds):Json(nullptr)},
     {"created_per_second",performance.wallSeconds>0?result.created/performance.wallSeconds:0},
     {"workers",performance.workers},{"hardware_threads",performance.hardwareThreads},
     {"available_memory_bytes",performance.availableMemoryBytes},{"requested_priority","nice_10_io_best_effort_7"},
@@ -136,7 +153,11 @@ Json thumbnailPerformanceEvent(const ThumbnailProgress& result,const ThumbnailPe
     {"webp",{{"decoder_version",std::to_string(webpVersion>>16)+"."+std::to_string((webpVersion>>8)&255)+"."+std::to_string(webpVersion&255)},
       {"lossy",work.webpFormats[1]},{"lossless",work.webpFormats[2]},{"unknown",work.webpFormats[0]},
       {"with_alpha",work.webpAlpha},{"animated",work.webpAnimated},
-      {"decode_worker_seconds",{{"lossy",work.webpDecodeSeconds[1]},{"lossless",work.webpDecodeSeconds[2]},{"unknown",work.webpDecodeSeconds[0]}}}}},
+      {"decode_worker_seconds",{{"lossy",work.webpDecodeSeconds[1]},{"lossless",work.webpDecodeSeconds[2]},{"unknown",work.webpDecodeSeconds[0]}}},
+      {"decode_worker_cpu_seconds",{{"lossy",cpuValue(work.webpDecodeCpuSeconds[1])},{"lossless",cpuValue(work.webpDecodeCpuSeconds[2])},{"unknown",cpuValue(work.webpDecodeCpuSeconds[0])}}}}},
+    {"worker_cpu_seconds",{{"cache_lookup",cpuValue(work.cpuSeconds[ThumbnailMetrics::Lookup])},{"source_read",cpuValue(work.cpuSeconds[ThumbnailMetrics::Read])},
+      {"decode",cpuValue(work.cpuSeconds[ThumbnailMetrics::Decode])},{"resize",cpuValue(work.cpuSeconds[ThumbnailMetrics::Resize])},
+      {"encode_and_write",cpuValue(work.cpuSeconds[ThumbnailMetrics::EncodeWrite])}}},
     {"worker_seconds",{{"cache_lookup",work.seconds[ThumbnailMetrics::Lookup]},{"source_read",work.seconds[ThumbnailMetrics::Read]},
       {"decode",work.seconds[ThumbnailMetrics::Decode]},{"resize",work.seconds[ThumbnailMetrics::Resize]},
       {"encode_and_write",work.seconds[ThumbnailMetrics::EncodeWrite]}}}};
