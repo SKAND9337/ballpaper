@@ -104,6 +104,7 @@ test('wallhaven', executable('wallhaven-test', 'tests/wallhaven_test.cpp', depen
 test('current-wallpaper-actions', executable('wallpaper-actions-test', 'tests/wallpaper_actions_test.cpp', dependencies: common_dep))
 test('raster-decoder', executable('decoder-test', 'tests/decoder_test.cpp', dependencies: native_dep))
 executable('thumbnail-cache-benchmark', 'tests/thumbnail_benchmark.cpp', dependencies: native_dep, build_by_default: false)
+executable('webp-decode-benchmark', 'tests/webp_decode_benchmark.cpp', dependencies: [dependency('libwebp'), dependency('nlohmann_json'), dependency('threads')], build_by_default: false)
 test('desktop-thumbnails', executable('desktop-thumbnails-test', 'tests/desktop_thumbnails_test.cpp', dependencies: native_dep))
 test('thumbnail-warmer', executable('thumbnail-warmer-test', 'tests/thumbnail_warmer_test.cpp', dependencies: native_dep))
 test('background-targets', executable('background-targets-test', 'tests/background_targets_test.cpp', dependencies: native_dep), depends: ballpaper_helper)

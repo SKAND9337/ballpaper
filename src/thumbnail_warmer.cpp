@@ -8,6 +8,7 @@
 #include <iostream>
 #include <limits>
 #include <syncstream>
+#include <webp/decode.h>
 #include <pthread.h>
 #include <sched.h>
 #include <set>
@@ -118,6 +119,7 @@ ThumbnailProgress buildLayerThumbnails(unsigned threads,ThumbnailPriority priori
 }
 Json thumbnailPerformanceEvent(const ThumbnailProgress& result,const ThumbnailPerformance& performance,bool cancelled,bool errored) {
   const auto& work=performance.work;
+  const int webpVersion=WebPGetDecoderVersion();
   return {{"event","thumbnail_cache_performance"},{"schema_version",1},{"trigger","manual"},
     {"finished_unix_ms",std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()},
     {"status",errored?"error":cancelled?"cancelled":result.full?"write_limit":"completed"},
@@ -131,6 +133,10 @@ Json thumbnailPerformanceEvent(const ThumbnailProgress& result,const ThumbnailPe
     {"source_bytes_read",work.sourceBytes},{"decoded_source_pixels",work.sourcePixels},{"largest_decoded_source_pixels",work.maxSourcePixels},
     {"source_reads_by_format",{{"jpeg",work.formats[0]},{"png",work.formats[1]},{"webp",work.formats[2]},{"other",work.formats[3]}}},
     {"scaled_jpeg_decodes",work.scaledJpeg},{"scaled_webp_decodes",work.scaledWebp},
+    {"webp",{{"decoder_version",std::to_string(webpVersion>>16)+"."+std::to_string((webpVersion>>8)&255)+"."+std::to_string(webpVersion&255)},
+      {"lossy",work.webpFormats[1]},{"lossless",work.webpFormats[2]},{"unknown",work.webpFormats[0]},
+      {"with_alpha",work.webpAlpha},{"animated",work.webpAnimated},
+      {"decode_worker_seconds",{{"lossy",work.webpDecodeSeconds[1]},{"lossless",work.webpDecodeSeconds[2]},{"unknown",work.webpDecodeSeconds[0]}}}}},
     {"worker_seconds",{{"cache_lookup",work.seconds[ThumbnailMetrics::Lookup]},{"source_read",work.seconds[ThumbnailMetrics::Read]},
       {"decode",work.seconds[ThumbnailMetrics::Decode]},{"resize",work.seconds[ThumbnailMetrics::Resize]},
       {"encode_and_write",work.seconds[ThumbnailMetrics::EncodeWrite]}}}};

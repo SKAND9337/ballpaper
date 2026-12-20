@@ -8,6 +8,7 @@
 #include <set>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <webp/encode.h>
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb/stb_image_write.h>
@@ -155,6 +156,37 @@ int main() {
     fs::remove_all(root/"XDG_CACHE_HOME");
     built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,{},alive,0,root/"override");
     check(built.total==4 && built.created==4 && !built.full,"Build ignored the temporary library folder");
+
+    // Measure real WebP bitstreams, including alpha and the unscaled small-image path.
+    ThumbnailMetrics webpMetrics;ThumbnailWriteBudget webpBudget;
+    const auto webpDirectory=root/"webp-library";fs::create_directory(webpDirectory);
+    for(int fixture=0;fixture<3;++fixture) {
+      const int width=fixture==2?48:384,height=fixture==2?24:192;
+      std::vector<std::uint8_t> pixels(std::size_t(width)*height*4);
+      for(std::size_t i=0;i<pixels.size();i+=4){pixels[i]=i%251;pixels[i+1]=80;pixels[i+2]=190;pixels[i+3]=128;}
+      std::uint8_t* bytes=nullptr;
+      const auto length=fixture==0?WebPEncodeRGBA(pixels.data(),width,height,width*4,80,&bytes)
+        :WebPEncodeLosslessRGBA(pixels.data(),width,height,width*4,&bytes);
+      check(length>0,"Cannot encode WebP profiling fixture");
+      const auto path=webpDirectory/("profile-"+std::to_string(fixture)+".webp");
+      {std::ofstream file(path,std::ios::binary);file.write(reinterpret_cast<char*>(bytes),length);}WebPFree(bytes);
+      check(warmThumbnail(path,256,webpBudget,&webpMetrics).created,"WebP profiling fixture did not build");
+      ThumbnailMetrics cachedMetrics;
+      const auto hit=warmThumbnail(path,256,webpBudget,&cachedMetrics);
+      check(!hit.created && !hit.failed && cachedMetrics.webpFormats==std::array<std::uint64_t,3>{}
+        && cachedMetrics.webpDecodeSeconds==std::array<double,3>{},"WebP cache hit was reported as an original decode");
+    }
+    check(webpMetrics.webpFormats==std::array<std::uint64_t,3>{0,1,2} && webpMetrics.webpAlpha==3
+      && webpMetrics.webpAnimated==0 && webpMetrics.scaledWebp==2,"Incorrect WebP subtype or scaling counts");
+    check(webpMetrics.webpDecodeSeconds[1]>0 && webpMetrics.webpDecodeSeconds[2]>0,"WebP subtype timings missing");
+    performance.work=webpMetrics;event=thumbnailPerformanceEvent({},performance);
+    check(event["webp"]["lossy"]==1 && event["webp"]["lossless"]==2 && !event["webp"]["decoder_version"].get<std::string>().empty(),
+      "Report omitted WebP decoder diagnostics");
+    fs::remove_all(root/"XDG_CACHE_HOME");
+    built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,{},alive,0,webpDirectory,&performance);
+    check(!built.failed && performance.work.webpFormats==std::array<std::uint64_t,3>{0,1,2}
+      && performance.work.webpAlpha==3 && performance.work.webpDecodeSeconds[1]>0 && performance.work.webpDecodeSeconds[2]>0,
+      "Worker aggregation lost WebP profiling data");
 
     fs::remove_all(root);
     std::cout<<"thumbnail warmer checks passed\n";return 0;

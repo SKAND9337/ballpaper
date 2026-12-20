@@ -225,6 +225,20 @@ std::expected<LoadedImageFile,std::string> decodeThumbnailSource(RasterDecoder& 
   const bool webp = bytes.size() >= 12 && std::memcmp(bytes.data(), "RIFF", 4) == 0 && std::memcmp(bytes.data() + 8, "WEBP", 4) == 0;
   if(metrics){metrics->sourceBytes+=bytes.size();++metrics->formats[jpeg?0:isPng(bytes.data(),bytes.size())?1:webp?2:3];}
   timer.change(ThumbnailMetrics::Decode);
+  struct WebpTiming {
+    ThumbnailMetrics* metrics;int format=0;
+    std::chrono::steady_clock::time_point started{};
+    ~WebpTiming(){if(metrics)metrics->webpDecodeSeconds[format]+=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();}
+  } webpTiming{metrics && webp?metrics:nullptr};
+  if(webpTiming.metrics) {
+    webpTiming.started=std::chrono::steady_clock::now();
+    WebPBitstreamFeatures features{};
+    if(WebPGetFeatures(bytes.data(),bytes.size(),&features)==VP8_STATUS_OK) {
+      webpTiming.format=std::clamp(features.format,0,2);
+      metrics->webpAlpha+=features.has_alpha;metrics->webpAnimated+=features.has_animation;
+    }
+    ++metrics->webpFormats[webpTiming.format];
+  }
   if (auto scaled = jpeg && targetSize > 0 && !centerSquareCrop ? decodeJpegScaled(bytes, targetSize,timer) : std::nullopt) {
     if(metrics)++metrics->scaledJpeg;
     return std::move(*scaled);

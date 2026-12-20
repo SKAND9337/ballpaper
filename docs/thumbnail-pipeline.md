@@ -30,6 +30,8 @@ cat "${XDG_STATE_HOME:-$HOME/.local/state}/ballpaper/thumbnail-cache-performance
 
 The report includes status, timestamp, total/processed/created/cached/failed counts, worker count, available memory at startup, requested scheduling priority, written bytes, source bytes read, source formats detected from file contents, source pixel counts and scaled JPEG/WebP decode counts. `write_limit_bytes: null` means unlimited. `wall_seconds` includes library discovery and joining workers; `created_per_second` uses that full interval. This does not claim that the OS file cache was cold.
 
+The `webp` object records the runtime decoder version, lossy/lossless/unknown bitstream counts, alpha and animation counts, and decode worker seconds for each subtype. These fields describe originals actually read during this run; cached thumbnails do not reveal their originals' WebP subtype. A file that fails feature parsing is counted as unknown. WebP subtype times are a breakdown of the decode path, not extra time to add to `worker_seconds`. Small originals that need no scaling are included too.
+
 `worker_seconds` sums elapsed time across workers, so its values can exceed wall time; these are not CPU-time measurements. Stages are cache lookup (including metadata and legacy lookup), source read, decode, separate resize, and PNG encode/write. JPEG's separate final resize is counted under resize; WebP's decoder-integrated scaling and orientation remain under decode. PNG encoding and filesystem writes are combined because libpng streams output to the file; publication checks and flushing are included, but the thumbnail files are not fsynced. Source pixel counts cover successful original decodes, excluding desktop hits and legacy migrations. Format counts cover source reads, including files that subsequently fail decoding. Retries skipped by the failure cache remain failures without another read.
 
 Reports are opt-in through the manual build action; ordinary picker loads and background runs do not emit them. A report save failure is logged and does not change the build result. Copy the file before running another build if both cold and warm results are needed.
@@ -52,6 +54,34 @@ Local measurements on an Intel Core Ultra 9 275HX, optimized build, five runs fo
 | 1,000 entries cycling through those 54 images | 2.354 s | 0.053 s | 74,723,762 |
 
 The larger collections repeat sources using different paths. They measure larger thumbnail workloads, not independent cold disk reads. The earlier 1024px private-cache builder measured 2.410 s before scaled JPEG decoding and 1.373 s afterwards on that collection. The new 256px pipeline deliberately prepares fewer pixels, so those figures compare user-visible preparation policies, not equal-resolution codec throughput.
+
+## Isolating WebP decoding
+
+```sh
+nix develop --command meson compile -C build webp-decode-benchmark
+# Directory, runs, worker count, thumbnail size, decoder mode, repeats per source:
+nix develop --command build/webp-decode-benchmark /path/to/webp-sample 3 8 256 default 10
+nix develop --command build/webp-decode-benchmark /path/to/webp-sample 3 8 256 threaded 10
+```
+
+This separate benchmark preloads compressed files into memory and excludes source reads, EXIF application, and PNG cache encoding. It accepts static WebP files up to the application's 64-megapixel limit, with at most 2 GiB of compressed inputs. Repeats reuse these inputs in memory to keep many workers supplied; this is decoder throughput, not a cold disk benchmark. JSON includes wall time, process CPU time, worker time by bitstream subtype, the runtime libwebp version and corpus sizes. Alternative modes are compared byte-for-byte against default pixels outside the timed interval. `sources_with_changed_pixels` counts differing source outputs; `fast` can change pixels for images that are not being reduced much and is experimental only.
+
+`default` mirrors the existing scaled decoder; `threaded` enables libwebp's internal threading; `fast` explicitly disables filtering and fancy upsampling. For large reductions, [libwebp 1.6.0 already disables these operations](https://github.com/webmproject/libwebp/blob/v1.6.0/src/dec/webp_dec.c), so those flags are not an additional thumbnail optimisation. Output size alone does not measure source decoding cost. Compare sustained workloads and several worker counts before changing concurrency, especially when a small corpus contains a few much larger images.
+
+Initial controlled measurements used the 54 local originals converted with `cwebp -m 2 -q 80` and separately with `cwebp -m 2 -lossless`, libwebp 1.6.0, 256px output, and three timed runs per case. These are converted fixtures, not the reported user's WebP files. Median decoder-only wall seconds:
+
+| Bitstream | Workers | Existing decoder | Internal threading |
+| --- | ---: | ---: | ---: |
+| Lossy | 1 | 1.612 | 1.342 |
+| Lossy | 8 | 0.484 | 0.432 |
+| Lossy | 15 | 0.416 | 0.378 |
+| Lossy | 23 | 0.394 | 0.360 |
+| Lossless | 1 | 3.331 | 3.339 |
+| Lossless | 8 | 0.804 | 0.800 |
+| Lossless | 15 | 0.673 | 0.667 |
+| Lossless | 23 | 0.629 | 0.621 |
+
+All alternative-mode outputs matched default pixels for these fixtures. Explicit fast flags gave essentially unchanged timings. At one worker, reducing output to 128px changed lossy decode from 1.612 to 1.594 seconds and lossless from 3.331 to 3.328 seconds. Internal threading is promising for lossy latency, but 54 images leave few jobs per worker and the slowest files can dominate completion. No production decoder or concurrency default is changed on the strength of this small-corpus result.
 
 ## Validation
 
