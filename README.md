@@ -142,9 +142,8 @@ JPEG thumbnails decode at a reduced resolution before their final resize; WebP
 thumbnails also use decoder scaling. Full-resolution images and square JPEG crops
 keep their existing decoding path. Build time depends on source dimensions,
 formats and CPU capacity as well as the number of wallpapers. See [the thumbnail pipeline and benchmark](docs/thumbnail-pipeline.md) for details.
-Each manual build logs a `thumbnail_cache_performance` event and saves its latest
-report to `~/.local/state/ballpaper/thumbnail-cache-performance.json` (or under
-`$XDG_STATE_HOME`). Share that file when reporting cache performance.
+Detailed stage and CPU profiling remains available through the developer benchmarks
+described in the pipeline notes. Normal app runs do not collect or save these reports.
 
 
 The app starts in a normal window. **F11** or the expand/restore button toggles

@@ -2841,15 +2841,12 @@ private:
     launch([this,running,directory=directory]{
       const auto started=std::chrono::steady_clock::now();
       ThumbnailProgress result;std::string error;
-      ThumbnailPerformance performance;
       try {
         result=buildLayerThumbnails(0,ThumbnailPriority::Foreground,[this,running](const ThumbnailProgress& p){
           DeferredCall::callLater([this,running,p]{if(!alive || thumbnailBuild!=running)return;thumbnailProgress=p;invalidate();});
-        },*running,0,directory,&performance);
+        },*running,0,directory);
       }catch(const std::exception& e){error=e.what();}
       const auto seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
-      performance.wallSeconds=seconds;
-      logThumbnailPerformance(thumbnailPerformanceEvent(result,performance,!*running,!error.empty()));
       if(!alive)return;
       DeferredCall::callLater([this,running,result,error,seconds]{
         if(!alive || thumbnailBuild!=running)return;

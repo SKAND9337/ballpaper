@@ -7,7 +7,6 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
-#include <syncstream>
 #include <webp/decode.h>
 #include <pthread.h>
 #include <sched.h>
@@ -161,11 +160,6 @@ Json thumbnailPerformanceEvent(const ThumbnailProgress& result,const ThumbnailPe
     {"worker_seconds",{{"cache_lookup",work.seconds[ThumbnailMetrics::Lookup]},{"source_read",work.seconds[ThumbnailMetrics::Read]},
       {"decode",work.seconds[ThumbnailMetrics::Decode]},{"resize",work.seconds[ThumbnailMetrics::Resize]},
       {"encode_and_write",work.seconds[ThumbnailMetrics::EncodeWrite]}}}};
-}
-void logThumbnailPerformance(const Json& event) {
-  std::osyncstream(std::cerr)<<"ballpaper: "<<event.dump()<<'\n';
-  try {writeFileAtomic(statePath().parent_path()/"thumbnail-cache-performance.json",event.dump(2)+"\n");}
-  catch(const std::exception& e){std::osyncstream(std::cerr)<<"ballpaper: Could not save thumbnail performance report: "<<e.what()<<'\n';}
 }
 ThumbnailWarmer::ThumbnailWarmer() : thread([this](std::stop_token stop) { run(stop); }) {}
 void ThumbnailWarmer::run(std::stop_token stop) {

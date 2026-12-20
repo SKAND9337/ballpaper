@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise Build now and its saved/logged performance report in an isolated compositor."""
+"""Exercise Build now and verify ordinary app runs do not emit profiling reports."""
 import json, os, subprocess as sp, time
 from integration import ARTIFACTS, RUNTIME, LIBRARY, BIN, png, start, stop, wait_for, processes, logs
 
@@ -12,8 +12,9 @@ for key in ('WAYLAND_DISPLAY', 'DISPLAY', 'SWAYSOCK', 'NIRI_SOCKET', 'UMBRIEL_SO
             'HYPRLAND_INSTANCE_SIGNATURE', 'DBUS_SESSION_BUS_ADDRESS'):
     env.pop(key, None)
 report_path = ARTIFACTS/'state/ballpaper/thumbnail-cache-performance.json'
-def report():
-    return json.loads(report_path.read_text())
+def thumbnails():
+    return {str(p): (p.stat().st_size, p.stat().st_mtime_ns)
+            for p in (ARTIFACTS/'cache/thumbnails/large').glob('*.png')}
 try:
     for i in range(6):
         png(LIBRARY/f'{i}.png', 512, 288, lambda x, y, i=i: ((x+i*30)%256, y%256, 140))
@@ -33,21 +34,23 @@ try:
             pointer.stdin.write(command+'\n'); pointer.stdin.flush()
             assert pointer.stdout.readline().strip() == 'ok'
     build()
-    cold = wait_for(report, 'Manual build did not save its performance report')
-    assert cold['status'] == 'completed' and cold['total'] == cold['processed'] == 6
-    assert cold['created'] > 0 and cold['written_bytes'] > 0 and cold['write_limit_bytes'] is None
-    assert cold['source_reads_by_format']['png'] > 0 and cold['worker_seconds']['resize'] > 0
-    time.sleep(.25)
+    wait_for(lambda: len(thumbnails()) == 6, 'Manual build did not prepare every thumbnail')
+    # Allow completion to reach the UI before clicking the button again.
+    time.sleep(.5)
+    cold = thumbnails()
+    assert all(size > 0 for size, _ in cold.values())
+    assert not report_path.exists(), 'Manual build still saved a performance report'
+    # An old diagnostic report is user data: neither refresh it nor remove it.
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    old_report = '{"event":"thumbnail_cache_performance","previous_run":true}\n'
+    report_path.write_text(old_report)
     build()
-    warm = wait_for(lambda: (value if (value := report())['finished_unix_ms'] != cold['finished_unix_ms'] else None),
-                    'Second manual run did not replace the report')
-    assert warm['status'] == 'completed' and warm['cached'] == 6 and warm['created'] == 0
-    assert warm['source_bytes_read'] == warm['written_bytes'] == 0
-    events = [json.loads(line.split('ballpaper: ', 1)[1]) for line in (ARTIFACTS/'app.log').read_text().splitlines()
-              if '"event":"thumbnail_cache_performance"' in line]
-    assert events == [cold, warm], 'stderr events and saved reports disagree'
+    time.sleep(.5)
+    assert thumbnails() == cold, 'Cached thumbnails were rewritten'
+    assert report_path.read_text() == old_report, 'Ordinary build changed an old performance report'
+    assert 'thumbnail_cache_performance' not in (ARTIFACTS/'app.log').read_text(), 'Manual build still logged a performance event'
     assert app.poll() is None, 'Manual build crashed the picker'
-    print(json.dumps(dict(result='passed', checks=['manual action', 'cold report', 'warm report', 'stderr event', 'saved report'],
+    print(json.dumps(dict(result='passed', checks=['manual action', 'thumbnail creation', 'cache reuse', 'no performance event', 'no report writes'],
                           artifacts=str(ARTIFACTS)), indent=2))
 finally:
     for process in reversed(processes): stop(process)

@@ -20,13 +20,11 @@ App Settings and the random-order background warmer prepare the shared **256px**
 
 This is not a total-size cap on the desktop cache. Ballpaper does not scan the shared directory for quotas, lock the whole directory for each write, or evict another application's thumbnails. Shared cache cleanup remains separate. The old 192 MiB per-size pruning policy remains confined to private specialty previews.
 
-## Manual performance reports
+## Benchmark performance reports
 
-Every manual build emits one `thumbnail_cache_performance` JSON event to stderr on completion, cancellation or error. It also atomically replaces `thumbnail-cache-performance.json` in `$XDG_STATE_HOME/ballpaper` (default `~/.local/state/ballpaper`). No wallpaper paths or filenames are included in the report. To share the latest run:
+Normal manual builds no longer collect detailed stage/CPU timings, emit performance events or save JSON reports. The existing progress display and final elapsed-time summary remain. Reports saved by earlier diagnostic builds are left untouched.
 
-```sh
-cat "${XDG_STATE_HOME:-$HOME/.local/state}/ballpaper/thumbnail-cache-performance.json"
-```
+The developer `thumbnail-cache-benchmark` explicitly enables profiling and includes a `thumbnail_cache_performance` object in each JSON output line. No wallpaper paths or filenames are included in that object. The benchmark is not built by default or installed with the app; see the commands below to run it when further investigation is useful.
 
 The report includes status, timestamp, total/processed/created/cached/failed counts, worker count, available memory at startup, requested scheduling priority, written bytes, source bytes read, source formats detected from file contents, source pixel counts and scaled JPEG/WebP decode counts. `write_limit_bytes: null` means unlimited. `wall_seconds` includes library discovery and joining workers; `created_per_second` uses that full interval. This does not claim that the OS file cache was cold.
 
@@ -45,7 +43,7 @@ These clocks exclude the UI thread, library discovery, final aggregation/joining
 
 CPU accounting was validated with the supplied 108-image sample, one thumbnail worker pinned to one logical CPU and a fresh temporary thumbnail cache per build. The idle run took 3.040s elapsed and 3.033s worker CPU time. With an equal-priority competing process on that same CPU, elapsed time rose to 6.101s while CPU time stayed at 3.033s; 3.067s was recorded off CPU. Removing the competing process returned the result to 3.037s elapsed and 3.030s CPU time. Cached revisits recorded zero decode CPU time. This checks execution/wait accounting, not multi-worker throughput or another machine's performance.
 
-Reports are opt-in through the manual build action; ordinary picker loads and background runs do not emit them. A report save failure is logged and does not change the build result. Copy the file before running another build if both cold and warm results are needed.
+Ordinary picker loads, manual builds and background runs pass no performance collector, so the detailed timers and CPU-clock sampling remain inactive. Profiling is retained for explicit benchmark use.
 
 ## Reproduce the measurements
 
@@ -115,6 +113,6 @@ Every run completed all 1,080 entries without failures and wrote the same 84,838
 
 The desktop-cache regression test uses independently written PNGs, including text after IDAT and an undecodable original, to prove that a foreign cache hit bypasses source decoding. It covers URI escaping, source invalidation, corruption, larger-tier reuse, no upscale on a large request, legacy migration, transparency, private permissions, cache recursion, edits and write allowances. Decoder and layout tests cover JPEG variants and EXIF, physical sizing and HiDPI coverage. The complete Meson suite contains 33 tests.
 
-`nix develop --command python3 tests/manual_thumbnail_build.py` exercises the manual button in an isolated compositor and verifies cold/warm reports against stderr events. An uncapped 3,000-entry repeated-source benchmark wrote 224,622,669 bytes (214 MiB), completing every entry beyond the former 192 MiB limit; its cached revisit performed no source reads or writes. These fixtures establish accounting and limit behavior, not expected throughput for a different user's collection.
+`nix develop --command python3 tests/manual_thumbnail_build.py` exercises the manual button in an isolated compositor, checks thumbnail creation/reuse, and verifies that performance events and report writes stay disabled. An uncapped 3,000-entry repeated-source benchmark wrote 224,622,669 bytes (214 MiB), completing every entry beyond the former 192 MiB limit; its cached revisit performed no source reads or writes. These fixtures establish accounting and limit behavior, not expected throughput for a different user's collection.
 
 The legacy `layer_views.py` script currently has unrelated assumptions about all cards being clipped to their band and a fixed keyboard row in the F2 settings editor. The existing curved-card overflow behavior contradicts the first assumption. Its rendering/navigation checks were exercised, but the complete legacy script is not counted as a passing check. The dedicated grid, carousel-motion and overflow checks validate the thumbnail paths separately.

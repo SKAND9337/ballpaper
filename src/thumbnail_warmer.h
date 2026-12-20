@@ -30,8 +30,6 @@ struct ThumbnailPerformance {
 };
 Json thumbnailPerformanceEvent(const ThumbnailProgress& result,const ThumbnailPerformance& performance,
                                bool cancelled=false,bool errored=false);
-// Emits one structured stderr event and saves the latest manual report in XDG_STATE_HOME.
-void logThumbnailPerformance(const Json& event);
 // Fills the cache for the layer. threads 0 uses every core but one, limited by available memory.
 // progress runs on worker threads, at most every 150 ms and once at the end. Returns early when
 // alive becomes false, or new writes in this run would exceed `budget` (no eviction).

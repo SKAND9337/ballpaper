@@ -108,9 +108,6 @@ int main() {
       "Worker execution time was not aggregated into the report");
     check(performance.work.cpuSeconds[ThumbnailMetrics::Decode]>0 && performance.work.cpuSeconds[ThumbnailMetrics::EncodeWrite]>0,
       "Cold report omitted stage CPU timings");
-    logThumbnailPerformance(event);
-    const auto savedReport=[] {std::ifstream input(statePath().parent_path()/"thumbnail-cache-performance.json");return Json::parse(input);};
-    check(savedReport()==event,"Manual report was not saved intact");
     built=buildLayerThumbnails(2,ThumbnailPriority::Foreground,{},alive,0,{},&performance);
     check(built.done==4 && !built.created,"Cached thumbnails were rebuilt");
     event=thumbnailPerformanceEvent(built,performance);
@@ -118,8 +115,6 @@ int main() {
       && performance.work.seconds[ThumbnailMetrics::Decode]==0 && performance.work.seconds[ThumbnailMetrics::EncodeWrite]==0
       && performance.work.cpuSeconds[ThumbnailMetrics::Decode]==0 && performance.work.cpuSeconds[ThumbnailMetrics::EncodeWrite]==0,
       "Warm report counted source decodes or writes");
-    logThumbnailPerformance(event);
-    check(savedReport()==event,"Latest report did not replace previous run");
     check(thumbnailPerformanceEvent(built,performance,false,true)["status"]=="error","Error report status was lost");
 
     // A source that cannot be decoded fails once per version, and is retried after it changes.
