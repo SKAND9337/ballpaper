@@ -70,7 +70,9 @@ case "$format" in
         cd /build/arch
         runuser -u builder -- makepkg --printsrcinfo > /output/recipe/SRCINFO
         mapfile -t dependencies < <(awk '($1 == "depends" || $1 == "makedepends" || $1 == "checkdepends") {print $3}' /output/recipe/SRCINFO)
-        pacman -S --noconfirm --needed "${dependencies[@]}"
+        # A provider such as CachyOS's zlib-ng-compat satisfies zlib, and installing zlib by name would conflict with it.
+        mapfile -t missing < <(pacman -T "${dependencies[@]}" || true)
+        if ((${#missing[@]})); then pacman -S --noconfirm --needed "${missing[@]}"; fi
         runuser -u builder -- env CI_JOBS="${CI_JOBS:-2}" SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" makepkg --noconfirm
         cp /build/arch/ballpaper-*.pkg.tar.zst /output/packages/
         cp PKGBUILD /output/recipe/
