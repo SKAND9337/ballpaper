@@ -487,6 +487,11 @@
     if(width>=inlineCondition)renderConditionBody(kind,target+"/"+kind,x+288,line,width-346);
     else renderConditionBody(kind,target+"/"+kind,x+12,y+58,width-24);
   }
+  void chooseRuleFile() {
+    choose("Choose a wallpaper for this rule",false,false,[this](const auto& paths){
+      if(automationPage=="rule")changeRule([&](auto& rule){if(rule.contains("path"))rule["path"]=paths.front().string();});
+    });
+  }
   void renderRuleEditor(float left,float area,float h) {
     ruleFields.clear();
     const float x=left+16,inner=area-32;
@@ -522,7 +527,7 @@
         if(rule.value("target","desktop")!="desktop")setRuleTarget(rule,rule.value("target",""));
       });
     },bucket);
-    button(x+92,y,120,"Wallpaper file",[this,bucket]{
+    button(x+92,y,120,desktop?"Wallpaper file":"One image",[this,bucket]{
       if(bucket)changeRule([this](auto& rule){
         rule.erase("bucket");rule.erase("cadence");
         if(rule.value("target","desktop")=="desktop")rule["path"]=filtered.empty()?directory.string():items[filtered[selected]].path;
@@ -564,12 +569,10 @@
         ruleField(x+268,y,54,"@hours",{}," h");ruleField(x+328,y,54,"@minutes",{}," m");ruleField(x+388,y,54,"@seconds",{}," s");
       }else if(desktop)text(*root,x+226,y+11,"When the rule starts",13,muted,inner-226);
     }else {
-      ruleField(target,y,targetWidth-92,"/path","Wallpaper path");
-      button(target+targetWidth-84,y,84,"Browse…",[this]{
-        choose("Choose a wallpaper for this rule",false,false,[this](const auto& paths){
-          if(automationPage=="rule")changeRule([&](auto& rule){if(rule.contains("path"))rule["path"]=paths.front().string();});
-        });
-      });
+      const float libraryWidth=desktop?0:106;
+      ruleField(target,y,targetWidth-92-libraryWidth,"/path","Wallpaper path");
+      if(!desktop)primaryButton(target+targetWidth-190,y,98,"Library…",[this,destination]{openScreenLibrary(destination);});
+      button(target+targetWidth-84,y,84,desktop?"Browse…":"File…",[this]{chooseRuleFile();});
     }
 
     if(!desktop) {

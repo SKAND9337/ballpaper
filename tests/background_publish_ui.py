@@ -80,7 +80,14 @@ try:
     assert not (state/'greeter.png').exists(), 'Menu/Enter published a login image without explicit confirmation'
     keys('-k','Escape')
     assert not (state/'greeter.png').exists(), 'Cancelling changed the login image'
-    keys('-k','Menu','-k','End','-k','Return','-k','Home','-k','Down','-k','Return')
+    click(70,304);shot('login-compact')
+    click(470,249);shot('login-library')
+    assert not (state/'greeter.png').exists(), 'Opening the Library chose a file'
+    keys('-k','Return','-k','Return');shot('confirm-library-login')
+    assert not (state/'greeter.png').exists(), 'Enter accepted a public Library image'
+    keys('-k','Escape')
+    assert not (state/'greeter.png').exists(), 'Cancelling a Library login choice exported an image'
+    click(600,490) # Set login image, still inside the Library.
     click(490,313)
     wait_for(lambda:(state/'greeter.png').exists(),'No prepared image')
     time.sleep(.5)
@@ -118,7 +125,11 @@ try:
     assert not (state/'lockscreen.png').exists(), 'Enabling unexpectedly selected an image'
     shot('setup-needs-image')
     keys('-k','Page_Down')
-    click(450,694)
+    click(450,694);shot('setup-library')
+    assert not (state/'lockscreen.png').exists(), 'Setup opened the file picker by default'
+    keys('-k','Escape')
+    click(923,163);keys('-k','Page_Down')
+    click(890,694) # Explicit file chooser fallback.
     wait_for(lambda:(state/'lockscreen.png').exists(),'Setup chooser did not export the selected image')
     original=(state/'lockscreen.png').read_bytes()
     shot('setup-image-selected')
@@ -168,6 +179,21 @@ try:
     wait_for(lambda:lock.read_bytes()==original,'Unlock did not prepare the next image')
     click(927,323)
     assert not ctl('backgrounds','status')['lockscreen']['automatic']
+    # Choose one image from the reserved collection without touching the desktop.
+    wait_for(lambda:not live()['schedule_rule'],'Automatic updates stayed on')
+    desktop=ctl('status')['outputs'][0].get('current')
+    click(620,250);click(405,139);choose(1)
+    shot('lock-library-bucket')
+    click(824,97);shot('lock-library-favourites')
+    click(824,97)
+    keys('-M','ctrl','f','-m','ctrl','second','-k','Return')
+    shot('lock-library-search')
+    click(600,310) # The gallery click must not apply the image to the desktop.
+    wait_for(lambda:lock.read_bytes()!=original,'Selecting a Library image did not change the lock screen')
+    assert ctl('buckets','list')['active_bucket']=='all'
+    assert not (ARTIFACTS/'config/ballpaper/library-view.toml').exists()
+    assert ctl('status')['outputs'][0].get('current')==desktop
+    shot('lock-library-return')
     click(795,98);shot('login-rules')
     click(310,539);choose(0)
     keys('Public','-k','Return')
@@ -179,9 +205,18 @@ try:
     click(905,99);click(635,483)
     login=ctl('schedule','list')['rules'][1]
     assert login['target']=='greeter' and login['cadence']=='session',login
+    # Selecting a single file for a rule edits only the unsaved draft.
+    click(910,625);click(370,404);click(809,405)
+    keys('-M','ctrl','f','-m','ctrl','second','-k','Return','-k','Return')
+    shot('login-library-rule')
+    assert ctl('schedule','list')['rules'][1]==login
+    click(905,99);click(635,483)
+    assert ctl('schedule','list')['rules'][1]['path']==str(second)
+    assert (state/'greeter.png').read_bytes()==original
+    assert ctl('status')['outputs'][0].get('current')==desktop
     assert not ctl('backgrounds','status')['greeter']['automatic']
     assert not marker.exists() and app.poll() is None
-    print(json.dumps({'result':'passed','checks':['explicit locker and greeter selection','Noctalia lock setup commands','configuration confirmation gate','one-time permission command' if trusted_helper else 'uninstalled helper rejected','native and explicit NixOS guides','login image confirmation and cancellation','setup image chooser','disable preserves image and rejects updates','reserved screen bucket','independent screen rule and next image','no automatic configuration or authentication'], 'artifacts':str(ARTIFACTS)}))
+    print(json.dumps({'result':'passed','checks':['explicit locker and greeter selection','Noctalia lock setup commands','configuration confirmation gate','one-time permission command' if trusted_helper else 'uninstalled helper rejected','native and explicit NixOS guides','login image confirmation and cancellation','Library and explicit file chooser','screen rule draft selection','desktop isolation','disable preserves image and rejects updates','reserved screen bucket','independent screen rule and next image','no automatic configuration or authentication'], 'artifacts':str(ARTIFACTS)}))
 
 finally:
     for proc in reversed(processes):stop(proc)

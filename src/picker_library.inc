@@ -15,7 +15,7 @@
       saveLibraryFilters();
     },compact?"Sort · "+std::string(librarySortLabels[chosen]):std::string{},compact);
     const auto bounds=visibleBounds(x,y,width,compact?30:38);
-    if(bounds.h>0)squareHints.emplace_back(bounds,"Also sets the order in the fullscreen picker (--layer)");
+    if(!screenLibrary && bounds.h>0)squareHints.emplace_back(bounds,"Also sets the order in the fullscreen picker (--layer)");
   }
   std::optional<Item> libraryItem;
   std::optional<CurrentWallpaper> libraryDisplay;
@@ -45,7 +45,7 @@
   }
   void writeLibraryFilters(const Json& filters) {
     validateLibraryFilter(filters);
-    writeSettings(settingsPath("library-view.toml"),filters);
+    if(!screenLibrary)writeSettings(settingsPath("library-view.toml"),filters);
     libraryFilters=filters;
     rescan();
   }
@@ -215,12 +215,12 @@
     input(left,432,half,"min_width","Minimum width");input(left+half+12,432,half,"min_height","Minimum height");
     input(left,502,half,"max_width","Maximum width");input(left+half+12,502,half,"max_height","Maximum height");
     input(left,572,half,"colour","Average colour (#RRGGBB)");
-    primaryButton(left+half+12,594,half,"Save as bucket filter",[this]{
+    if(!screenLibrary)primaryButton(left+half+12,594,half,"Save as bucket filter",[this]{
       auto f=libraryFilters;if(!query.empty())f["q"]=query;
       try{bucketConfig=changeBuckets({{"action","filter"},{"bucket",bucketConfig.at("active_bucket")},{"filter",f}});status="Bucket filter saved; schedules use it too.";}catch(const std::exception& e){status=e.what();}invalidate();
     });
     endScroll();text(*root,left,h-78,status,12,muted,area);
-    text(*root,left,h-52,"Filters apply as you edit them.",12,muted,area-132);
+    text(*root,left,h-52,screenLibrary?"Filters apply only to this selection.":"Filters apply as you edit them.",12,muted,area-132);
     if(libraryEdit.empty())secondaryButton(left+area-120,h-58,120,"Done",[this]{goBack();});
     else primaryButton(left+area-120,h-58,120,"Save field",[this]{commitLibraryField();});
   }

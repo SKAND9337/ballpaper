@@ -17,8 +17,16 @@ edit or verify another application's configuration. An exported image alone does
 not connect a locker or greeter. Legacy enabled targets without a consumer
 selection must be configured through this flow before further updates.
 
-After enabling exports, choose an image on the setup page or open **Screen rules**
-to set up automatic updates. Enabling exports alone does not create an image.
+After enabling exports, select **Choose from Library** on the setup page or
+in **Lock & Login**. The heading shows which screen you are choosing for.
+Search your local Library, filter by favourites or switch between regular
+buckets and buckets reserved for that screen. Changes to filters, sort order
+and bucket selection here are temporary.
+
+Click an image or press Enter to select it. Confirm a login image before
+sharing it with all users. **Cancel** returns to **Lock & Login** without
+changing the image. For a file outside the Library, use **Choose file…**.
+Enabling exports alone does not create an image.
 
 You can also right-click a Library item → **Lock screen / login background…**
 to change either image. Manual login changes ask for confirmation because the
@@ -47,7 +55,8 @@ Running consumers may cache an image until their next launch.
    Use **Manage screen rules…** to return.
 2. Choose **New rule**. Leave **When** empty for an always-on rotation, or
    add conditions such as weekdays and sunset. Choose a reserved bucket and
-   cadence, or a single wallpaper file. Save the rule.
+   cadence, or choose **One image → Library…** for a single image.
+   Selecting an image here fills in the rule draft. Save the rule to use it.
 3. Turn **Automatic updates** on for this screen. Login requires explicit
    confirmation because all users can see the image. Check that you are comfortable
    sharing every image, including future additions from folders or online sources.

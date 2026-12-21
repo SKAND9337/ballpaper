@@ -20,7 +20,43 @@
   std::string greeterCommand;
   int backgroundTargetChoice=0;
   void openBackgroundSettings() { openAutomation("backgrounds"); }
-  void chooseBackgroundImage(const std::string& target) {
+  struct ScreenLibrary {
+    std::string target,bucket,previousQuery;
+    Json previousFilters;
+    GalleryView previousView;
+    bool forRule;
+  };
+  std::optional<ScreenLibrary> screenLibrary;
+  void openScreenLibrary(const std::string& target) {
+    if(busy || choosingFiles || screenLibrary)return;
+    const bool forRule=automationPage=="rule";
+    if(forRule) {
+      commitAutomationField();
+      if(!automationEdit.empty())return;
+    }
+    if(selectionMode)toggleSelection();
+    screenLibrary=ScreenLibrary{target,"all",remote?localQuery:query,libraryFilters,gallery.view,forRule};
+    gallery.preview=false;status.clear();items.clear();filtered.clear();
+    localLibrary();
+    query.clear();filter();
+  }
+  void closeScreenLibrary() {
+    const bool forRule=screenLibrary->forRule;
+    query=std::move(screenLibrary->previousQuery);
+    libraryFilters=std::move(screenLibrary->previousFilters);
+    gallery.setView(screenLibrary->previousView);
+    screenLibrary.reset();
+    gallery.preview=false;editingSearch=libraryTools=false;libraryEdit.clear();
+    items.clear();filter();rescan();
+    if(forRule){automationPage="rule";status.clear();invalidate();}
+    else openAutomation("screens");
+  }
+  void backgroundImageButtons(float x,float y,float width,const std::string& target) {
+    const float fileWidth=std::min(140.F,width*.36F);
+    primaryButton(x,y,width-fileWidth-8,"Choose from Library",[this,target]{openScreenLibrary(target);});
+    button(x+width-fileWidth,y,fileWidth,"Choose file…",[this,target]{chooseBackgroundFile(target);});
+  }
+  void chooseBackgroundFile(const std::string& target) {
     choose(target=="greeter"?"Choose login screen image":"Choose lock screen image",false,false,[this,target](const auto& paths){
       Item item;item.path=paths.front().string();item.name=paths.front().filename().string();
       setExternalBackground(std::move(item),target);
@@ -76,19 +112,18 @@
     const float x=left+16,inner=area-32,right=x+inner;
     beginScroll(130,h-54,612+rows.size()*80);
     surface(*root,left,138,area,146,rgbHex(appColours.palette.container),12);
-    const float preview=std::min(216.F,inner*.33F),body=x+preview+16;
+    const float preview=std::min({216.F,inner*.33F,inner-332}),body=x+preview+16;
     rect(*root,x,154,preview,114,rgbHex(appColours.palette.surface),9);
     const std::string path=entry.value(login?"published_image":"image","");
     std::error_code ec;
     const auto stamp=fs::last_write_time(path,ec);
     if(!ec && screenPreviewTimes[path]!=stamp){invalidateThumbnail(path);screenPreviewTimes[path]=stamp;}
     if(ec || !thumbnail(path,x,154,preview,114,9))icon(x+preview/2-14,197,"photo",28,muted);
-    text(*root,body,154,!enabled?"Setup required":!ready?"Permission needed":ec?"No image yet":"Current image",17,ink,right-body,TextEllipsize::End,FontWeight::SemiBold);
+    text(*root,body,154,!enabled?"Setup required":!ready?"Permission needed":ec?"No image yet":"Current image",17,ink,right-body-(enabled?80:0),TextEllipsize::End,FontWeight::SemiBold);
     paragraph(body,182,login?"Visible to everyone when the greeter next loads.":"Your locker loads this image when it opens or refreshes.",right-body,12,2);
-    const float half=(right-body-8)/2;
     if(enabled) {
-      button(body,230,half,"Setup…",[this]{openBackgroundSettings();});
-      button(body+half+8,230,half,"Choose image…",[this,target]{chooseBackgroundImage(target);});
+      button(right-74,148,74,"Setup…",[this]{openBackgroundSettings();},false,30);
+      backgroundImageButtons(body,230,right-body,target);
     }else primaryButton(body,230,right-body,login?"Set up login screen…":"Set up lock screen…",[this]{openBackgroundSettings();});
 
     sectionCard(left,296,area,152,"Automatic updates");
@@ -202,7 +237,7 @@
     y+=110;
     text(*root,left,y,login?"3. Choose the login image":"2. Choose the lock screen image",17,ink,area);
     paragraph(left,y+34,"Choose a single image here. To rotate a collection, open Screen rules above. Desktop timers run independently.",area,12,4);
-    if(enabled)button(left,y+112,area,login?"Choose login image…":"Choose lock screen image…",[this,target]{chooseBackgroundImage(target);});
+    if(enabled)backgroundImageButtons(left,y+112,area,target);
     else text(*root,left,y+122,"Enable image updates above before choosing an image.",12,muted,area);
     y+=172;
     if(login && enabled && entry.value("exported",false) && entry.value("updates_ready",false)) {
@@ -231,15 +266,17 @@
     button(left,602,area,"Return to login setup",[this]{backgroundTargetChoice=1;openBackgroundSettings();});
     endScroll();text(*root,left,h-38,status,11,muted,area);
   }
-  void setExternalBackground(Item item,const std::string& target,bool confirmed=false) {
+  void setExternalBackground(Item item,std::string target,bool confirmed=false) {
     try{
       if(!backgroundTargetsStatus().at(target).value("enabled",false)) {
+        if(screenLibrary)closeScreenLibrary();
         backgroundTargetChoice=target=="greeter"?1:0;openBackgroundSettings();status="Choose your consumer and complete its one-time configuration first.";return;
       }
     }catch(const std::exception& e){status=e.what();invalidate();return;}
     if(target=="greeter" && !confirmed) {
       confirmLoginBackground(item.name,[this,item]{setExternalBackground(item,"greeter",true);});return;
     }
+    if(screenLibrary)closeScreenLibrary();
     work([this,item,target]{
       const auto path=downloadOnlineItem(item,&alive);
       const auto result=setBackgroundImage(path,target,alive);
@@ -326,7 +363,7 @@
     }catch(const std::exception& e){status=e.what();invalidate();}
   }
   void wallpaperMenu(std::size_t index,float x,float y) {
-    if(index>=filtered.size() || busy)return;
+    if(index>=filtered.size() || busy || screenLibrary)return;
     selectFromPointer(index);
     Item item=items[filtered[index]];
     try{item=restoreWallhavenItem(std::move(item));}catch(const std::exception& e){status=e.what();invalidate();return;}

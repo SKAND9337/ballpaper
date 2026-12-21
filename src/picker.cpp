@@ -457,6 +457,11 @@ private:
     const auto cancel=scanAlive;
     auto buckets=bucketConfig;const auto localFilters=libraryFilters;
     if(selectionMode)buckets["active_bucket"]="all";
+    if(screenLibrary){
+      auto& id=screenLibrary->bucket;
+      if(!buckets["buckets"].contains(id) || buckets["buckets"][id].value("reserved_for",screenLibrary->target)!=screenLibrary->target)id="all";
+      buckets["active_bucket"]=id;
+    }
     scanning = true;
     const auto generation = ++scanGeneration;
     const auto path = directory;
@@ -622,8 +627,16 @@ private:
     });
   }
   void apply(bool keepLooping = false) {
-    if (filtered.empty()) return;
+    if (filtered.empty() || busy || !galleryActive()) return;
     auto item = items[filtered[selected]];
+    if(screenLibrary){
+      if(scanning)return;
+      if(screenLibrary->forRule) {
+        closeScreenLibrary();
+        changeRule([&](auto& rule){rule["path"]=item.path;});
+      }else setExternalBackground(std::move(item),screenLibrary->target);
+      return;
+    }
     if (item.metadata.value("provider", "") == "YouTube") item.metadata["max_height"] = youtubeHeight;
     const auto target = output, fit = mode;
     paused = false; mutedAudio = true; volume = 50;
@@ -1022,6 +1035,14 @@ private:
       if(event.sym==XKB_KEY_F3 && editingAppSettings())open();else leavePage(std::move(open));
       return;
     }
+    if(screenLibrary && (event.modifiers & KeyMod::Ctrl)) {
+      if(event.sym==XKB_KEY_l || event.sym==XKB_KEY_L)return;
+      if(event.sym==XKB_KEY_f || event.sym==XKB_KEY_F) {
+        if(libraryTools)goBack();
+        if(!libraryTools){editingSearch=replaceInput=true;invalidate();}
+        return;
+      }
+    }
     if ((event.modifiers & KeyMod::Ctrl) && (event.sym == XKB_KEY_l || event.sym == XKB_KEY_L)) { leavePage([this]{resetNavigation();beginPath();});return; }
     if ((event.modifiers & KeyMod::Ctrl) && (event.sym == XKB_KEY_f || event.sym == XKB_KEY_F)) {
       if(layerSettings && effectsTab && effectMenu){
@@ -1252,6 +1273,8 @@ private:
       if (editingSearch && !remote) filter();
       invalidate(); return;
     }
+    if(screenLibrary && ((event.modifiers&KeyMod::Ctrl) || event.sym==XKB_KEY_b || event.sym==XKB_KEY_i ||
+                         event.sym==XKB_KEY_c || event.sym==XKB_KEY_w))return;
     if(selectionMode && event.sym==XKB_KEY_space){markWallpaper();return;}
     if(!remote && (event.modifiers&KeyMod::Ctrl) && event.sym==XKB_KEY_a){if(!selectionMode)toggleSelection();for(auto i:filtered)marked.add(items[i].path);invalidate();return;}
     if(event.sym==XKB_KEY_f && (!remote || onlineProvider=="Wallhaven")){
@@ -1297,7 +1320,7 @@ private:
     return about ? "about" : remote ? "wallhaven" : "library";
   }
   bool canGoBack() const {
-    return !galleryActive() || remote || editingPath || editingSearch || gallery.preview || selectionMode || libraryReveal;
+    return screenLibrary || !galleryActive() || remote || editingPath || editingSearch || gallery.preview || selectionMode || libraryReveal;
   }
   bool goBack() {
     if(dropdown){closeDropdown();invalidate();return true;}
@@ -1352,6 +1375,7 @@ private:
     else if(editingPath || editingSearch){editingPath=editingSearch=false;}
     else if(selectionMode)toggleSelection();
     else if(galleryActive() && gallery.preview)gallery.preview=false;
+    else if(screenLibrary)closeScreenLibrary();
     else if(remote){
       if(whPage=="details")backFromWallhavenDetails();
       else if(onlineProvider!="Wallhaven" || whPage=="discover")localLibrary();
@@ -1763,6 +1787,7 @@ private:
   // Runs action, which leaves the page, once unsaved settings or rule edits are dealt with.
   void leavePage(std::function<void()> action) {
     dialog.reset();
+    if(screenLibrary)closeScreenLibrary();
     if(editingAppSettings() || automationPage=="rule"){
       commitAutomationField();
       if(!automationEdit.empty())return;
@@ -3294,7 +3319,7 @@ private:
   void setGalleryView(GalleryView view) {
     layerSettings = colors = about = editingBorder = libraryReveal = false;
     gallery.preview = false; gallery.style=galleryStyle(view);gallery.setView(view); gallery.select(selected,false);
-    try { saveLibraryView(view); }
+    try { if(!screenLibrary)saveLibraryView(view); }
     catch(const std::exception& e) { status=e.what(); }
     invalidate();
   }
@@ -3363,12 +3388,14 @@ private:
       auto canvas=std::make_unique<GalleryNode>(gallery);galleryNode=canvas.get();
       canvas->setPosition(left,galleryTop);canvas->setSize(area,canvasHeight);root->addChild(std::move(canvas));
     }
-    const auto activeBucket=bucketConfig.at("active_bucket").get<std::string>();
+    const auto activeBucket=screenLibrary?screenLibrary->bucket:bucketConfig.at("active_bucket").get<std::string>();
     const auto bucketName=bucketConfig["buckets"][activeBucket]["name"].get<std::string>();
     const auto context=editingPath?"Open saves the default folder for Library and the layer picker."
         :remote?(!whCollection.empty()?whCollection.value("label","Collection"):
           onlineProvider=="YouTube"?"Video wallpapers":onlineProvider=="Bing"?"Daily wallpapers by region":
           whTotal>0?"Wallhaven · "+std::to_string(whTotal)+" results":"Wallhaven search results")
+        :screenLibrary?(screenLibrary->forRule?"Choose an image for this rule. Save the rule to use it.":
+          screenLibrary->target=="greeter"?"Choose a login image. Everyone can see it before sign-in.":"Choose an image for your lock screen.")
         :selectionMode?"Choose wallpapers to add to a bucket":bucketName+"  ·  "+directory.string();
     text(*root,left,59,context,12,muted,area-(canGoBack()?94:0));
     const float searchWidth=area-((editingPath||remote)?186:290);
@@ -3381,7 +3408,10 @@ private:
       if(onlineProvider=="Wallhaven")button(w-216,80,92,"Filters",[this]{openWallhaven("search");});
     }
     if(!remote && !editingPath)button(w-312,80,92,!libraryFiltering()?"Filters":"Filters •",[this]{openLibraryTools();});
-    if (!remote || editingPath) button(w-212,80,88,editingPath?"Cancel":"Folder…",[this]{if(editingPath){editingPath=false;invalidate();}else chooseFolder();});
+    if(screenLibrary)button(w-212,80,88,"Favourites",[this]{
+      libraryFilters["favorites"]=!libraryFilters.value("favorites",false);saveLibraryFilters();
+    },libraryFilters.value("favorites",false));
+    else if (!remote || editingPath) button(w-212,80,88,editingPath?"Cancel":"Folder…",[this]{if(editingPath){editingPath=false;invalidate();}else chooseFolder();});
     button(w-116,80,86,editingPath?"Open":discovering?"Cancel":remote?(onlineProvider=="Bing"?"Load":"Search"):"Refresh",[this]{if(discovering){cancelLibrarySearch();status="Search cancelled.";invalidate();}else if(editingPath)openFolder();else if(remote){whCollection=Json::object();searchRemote();}else rescan();},false,38,editingPath || (remote && !discovering)?ButtonTone::Primary:ButtonTone::Normal);
     if(editingPath){
       paragraph(left,140,"Enter a folder path, or use Browse to choose a folder.",area,13,2);
@@ -3396,30 +3426,41 @@ private:
       const auto view=static_cast<int>(gallery.view);
       const std::vector<std::string> views(galleryNames.begin(),galleryNames.end());
       dropdownButton(left,toolbarY,viewWidth,views,view,[this](int index){setGalleryView(static_cast<GalleryView>(index));},{},true);
-      std::vector<std::string> outputs{"*"},outputLabels{"All displays"};
-      for(const auto& entry:runtime.connection.outputs()){
-        outputs.push_back(entry.connectorName);outputLabels.push_back(entry.connectorName);
+      if(screenLibrary) {
+        auto ids=bucketIds();
+        std::erase_if(ids,[this](const auto& id){return bucketConfig["buckets"][id].value("reserved_for",screenLibrary->target)!=screenLibrary->target;});
+        std::vector<std::string> labels;
+        for(const auto& id:ids)labels.push_back(bucketConfig["buckets"][id]["name"]);
+        dropdownButton(left+viewWidth+8,toolbarY,area-viewWidth-188,labels,std::ranges::find(ids,activeBucket)-ids.begin(),[this,ids](int at){
+          screenLibrary->bucket=ids[at];gallery.preview=false;items.clear();filter();rescan();
+        },{},true);
+        librarySortDropdown(left+area-172,toolbarY,172,true);
+      }else {
+        std::vector<std::string> outputs{"*"},outputLabels{"All displays"};
+        for(const auto& entry:runtime.connection.outputs()){
+          outputs.push_back(entry.connectorName);outputLabels.push_back(entry.connectorName);
+        }
+        auto target=std::ranges::find(outputs,output);
+        if(target==outputs.end()){outputs.push_back(output);outputLabels.push_back(output+" (disconnected)");target=std::prev(outputs.end());}
+        dropdownButton(left+viewWidth+8,toolbarY,targetWidth,outputLabels,target-outputs.begin(),
+          [this,outputs](int index){output=outputs[index];invalidate();},{},true);
+        static const std::array<std::string,4> fits{"cover","contain","stretch","center"},fitLabels{"Fill","Fit","Stretch","Centre"};
+        const auto fit=std::ranges::find(fits,mode)-fits.begin();
+        const float fitX=left+viewWidth+targetWidth+16;
+        dropdownButton(fitX,toolbarY,fitWidth,{"Fill (crop to screen)","Fit (show whole image)","Stretch to screen","Centre at actual size"},fit,
+                       [this](int index){mode=fits[index];invalidate();},"Fit · "+fitLabels[fit],true);
+        const float settingsX=fitX+fitWidth+8;
+        if(remote && onlineProvider=="YouTube"){
+          static constexpr std::array heights{720,1080,2160};
+          dropdownButton(settingsX,toolbarY,150,{"Download · 720p","Download · 1080p","Download · 4K"},
+            std::ranges::find(heights,youtubeHeight)-heights.begin(),[this](int i){
+              youtubeHeight=heights[i];status="Resolution applies to new downloads.";invalidate();
+            },{},true);
+        }else button(settingsX,toolbarY,146,"Transition settings…",[this]{editingSearch=false;libraryReveal=true;invalidate();},false,30);
+        // Right-aligned so the toolbar keeps its layout; narrow windows still have it in Filters.
+        constexpr float sortWidth=172;
+        if(!remote && left+area-sortWidth>=settingsX+146+8)librarySortDropdown(left+area-sortWidth,toolbarY,sortWidth,true);
       }
-      auto target=std::ranges::find(outputs,output);
-      if(target==outputs.end()){outputs.push_back(output);outputLabels.push_back(output+" (disconnected)");target=std::prev(outputs.end());}
-      dropdownButton(left+viewWidth+8,toolbarY,targetWidth,outputLabels,target-outputs.begin(),
-        [this,outputs](int index){output=outputs[index];invalidate();},{},true);
-      static const std::array<std::string,4> fits{"cover","contain","stretch","center"},fitLabels{"Fill","Fit","Stretch","Centre"};
-      const auto fit=std::ranges::find(fits,mode)-fits.begin();
-      const float fitX=left+viewWidth+targetWidth+16;
-      dropdownButton(fitX,toolbarY,fitWidth,{"Fill (crop to screen)","Fit (show whole image)","Stretch to screen","Centre at actual size"},fit,
-                     [this](int index){mode=fits[index];invalidate();},"Fit · "+fitLabels[fit],true);
-      const float settingsX=fitX+fitWidth+8;
-      if(remote && onlineProvider=="YouTube"){
-        static constexpr std::array heights{720,1080,2160};
-        dropdownButton(settingsX,toolbarY,150,{"Download · 720p","Download · 1080p","Download · 4K"},
-          std::ranges::find(heights,youtubeHeight)-heights.begin(),[this](int i){
-            youtubeHeight=heights[i];status="Resolution applies to new downloads.";invalidate();
-          },{},true);
-      }else button(settingsX,toolbarY,146,"Transition settings…",[this]{editingSearch=false;libraryReveal=true;invalidate();},false,30);
-      // Right-aligned so the toolbar keeps its layout; narrow windows still have it in Filters.
-      constexpr float sortWidth=172;
-      if(!remote && left+area-sortWidth>=settingsX+146+8)librarySortDropdown(left+area-sortWidth,toolbarY,sortWidth,true);
     }
     if(filtered.empty()){
       const float y=galleryTop+10;
@@ -3430,11 +3471,19 @@ private:
           (discoveryFailed?"Search couldn’t complete":onlineProvider=="YouTube"?"Find a video wallpaper":onlineProvider=="Bing"?"Browse daily wallpapers":"No wallpapers to show"):
           noMatches?"No matching wallpapers":activeBucket=="all"?"Add wallpapers to your library":"This bucket is empty";
       const auto hint=searching?"":remote?(!status.empty()?status:onlineProvider=="YouTube"?"Search or paste a video URL, then press Enter.":"Enter a region such as en-GB, then choose Load."):
-          noMatches?"Try a different search or clear your filters.":activeBucket=="all"?"Choose a folder with images or videos.":"Add wallpapers from Buckets or switch to All wallpapers.";
+          noMatches?"Try a different search or clear your filters.":screenLibrary?"Select another bucket or choose a file outside the Library.":activeBucket=="all"?"Choose a folder with images or videos.":"Add wallpapers from Buckets or switch to All wallpapers.";
       text(*root,left+20,y+16,heading,21,ink,area-40);
       paragraph(left+20,y+48,hint,area-40,13,3);
       if(!remote && !searching) {
         if(noMatches)button(left+20,y+115,158,"Clear search & filters",[this]{query.clear();clearLibraryFilters();});
+        else if(screenLibrary){
+          if(activeBucket!="all")button(left+20,y+115,150,"All wallpapers",[this]{screenLibrary->bucket="all";rescan();});
+          else button(left+20,y+115,150,"Choose file…",[this]{
+            const auto choice=*screenLibrary;
+            closeScreenLibrary();
+            if(choice.forRule)chooseRuleFile();else chooseBackgroundFile(choice.target);
+          });
+        }
         else if(activeBucket=="all")primaryButton(left+20,y+115,150,"Choose folder…",[this]{chooseFolder();});
         else button(left+20,y+115,150,"Open Buckets",[this,activeBucket]{openBuckets();selectedBucket=activeBucket;});
       }
@@ -3443,13 +3492,14 @@ private:
       const auto& item=items[filtered[selected]];
       const bool video=isVideo(item.path);
       text(*root,left,h-132,item.name,18,ink,area);
-      if(video && (!remote || fs::exists(item.path))){
+      if(!screenLibrary && video && (!remote || fs::exists(item.path))){
         button(left,h-106,90,paused?"Resume":"Pause",[this]{paused=!paused;playback("pause",paused);},false,28);
         button(left+98,h-106,90,mutedAudio?"Unmute":"Mute",[this]{mutedAudio=!mutedAudio;playback("mute",mutedAudio);},false,28);
         button(left+196,h-106,100,"Vol "+std::to_string(volume),[this]{volume=volume>=100?0:volume+10;playback("volume",volume);},false,28);
         primaryButton(left+304,h-106,area-304,"Set & lock rotation",[this]{apply(true);},28);
       } else {
         std::string detail = status;
+        if(screenLibrary && video && detail.empty())detail="Uses a still frame from this video.";
         if (video && remote && item.metadata.value("provider", "") == "YouTube") {
           detail = item.artist;
           if (item.metadata.value("duration", Json()).is_number()) {
@@ -3462,6 +3512,16 @@ private:
              (detail.empty()?"":" · "+detail),11,muted,area);
       }
     } else if(!remote)text(*root,left,h-108,status,12,muted,area);
+    if(screenLibrary) {
+      button(left,h-64,84,"Cancel",[this]{closeScreenLibrary();},false,34);
+      if(!filtered.empty()){
+        secondaryButton(left+92,h-64,84,gallery.preview?"Close":"Preview",[this]{gallery.preview=!gallery.preview;invalidate();},34);
+        const auto label=screenLibrary->forRule?"Use in rule":screenLibrary->target=="greeter"?"Set login image…":"Set lock screen";
+        primaryButton(w-212,h-64,182,busy || scanning?"Working…":label,[this]{apply();},34);
+      }
+      if(gallery.moving())window.requestFrameTick();
+      return;
+    }
     if(selectionMode) {
       iconButton(left,h-64,112,"select-all","Select all",[this]{for(auto i:filtered)marked.add(items[i].path);invalidate();});
       iconButton(left+120,h-64,90,"x","Clear",[this]{marked.clear();invalidate();});
@@ -3591,8 +3651,9 @@ private:
     navigation(394,effectsTitle,[this]{openEffects();},layerSettings&&effectsTab&&!effectAssignment);
     navigation(430,"App Settings",[this]{openLayerSettings();appearanceTab=true;invalidate();},layerSettings&&appearanceTab);
     navigation(h-54,"About",[this]{about=true;colors=layerSettings=editingBorder=false;editingRole.clear();invalidate();},about);
-    const bool showSources=browsing && !libraryTools && (!remote || whPage!="details");
+    const bool showSources=browsing && !screenLibrary && !libraryTools && (!remote || whPage!="details");
     const std::string title=libraryTools?(libraryItem?(libraryDisplay?"Additional Settings":"Wallpaper details"):"Library filters"):
+        screenLibrary?"Library · "+screenName(screenLibrary->target):
         automationPage=="screens"?"Lock & Login":
         displays?(currentWallpapersPage || !automationPage.empty()?"Displays":"Wallpaper details"):
         schedule?(automationPage=="rule"?(ruleIndex<0?"New rule":"Edit rule"):automationTitle):
@@ -3604,7 +3665,7 @@ private:
     const float sourceStart=left+titleWidth+12;
     // Narrow windows give the title's space to the source tabs, leaving room for Back.
     const bool sourcesOnly=showSources && w<sourceStart+278+216;
-    if(!sourcesOnly)text(*root,left,25,title,25,ink,showSources?titleWidth:area-185,TextEllipsize::End,FontWeight::SemiBold);
+    if(!sourcesOnly)text(*root,left,25,title,screenLibrary && area<540?21:25,ink,showSources?titleWidth:area-185,TextEllipsize::End,FontWeight::SemiBold);
     if(showSources) {
       const int source=!remote?0:onlineProvider=="Wallhaven"?1:onlineProvider=="Bing"?2:3;
       const std::array<std::string,4> sources{"Local","Wallhaven","Bing Daily","YouTube"},providers{"","Wallhaven","Bing","YouTube"};
