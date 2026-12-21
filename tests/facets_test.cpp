@@ -1,5 +1,6 @@
 #include "facets.h"
 #include "xmp_keywords.h"
+#include <atomic>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -68,7 +69,8 @@ int main() {
       const auto name=i<6?"alpha-"+std::to_string(i):i<9?"beta-"+std::to_string(i):"single"+std::to_string(i);
       const auto path=root/"lib"/(i%3==1?"sub":"")/(name+".png");write(path,std::string(i+1,'p'));items.push_back({path.string(),name});
     }
-    int calls=0;
+    // facetSignatures calls this from several worker threads.
+    std::atomic_int calls=0;
     FacetPixels pixels=[&](const Item& item)->std::optional<std::tuple<std::vector<std::uint8_t>,int,int>> {
       ++calls;const auto i=std::size_t(&item-items.data());const auto& c=colours[i%4];
       return std::tuple{solid(16,9,c[0],c[1],c[2]),16,9};
