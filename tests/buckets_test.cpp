@@ -20,6 +20,16 @@ int main() {
     for(const auto& path:{image,video,nested/"notes.txt"})std::ofstream(path)<<"test";
     auto folderConfig=changeBuckets({{"action","create"},{"name","Folders"}});
     const auto folderId=bucketId(folderConfig,"Folders");
+    changeBuckets({{"action","reserve"},{"bucket",folderId},{"target","lockscreen"}});
+    require(loadBuckets()["buckets"][folderId]["reserved_for"]=="lockscreen","Reservation not saved");
+    for(const auto& op:{Json{{"action","activate"},{"bucket",folderId}},
+                       Json{{"action","assign-output"},{"bucket",folderId},{"output","DP-1"}},
+                       Json{{"action","assign"},{"bucket",folderId},{"workspace",Json::array({"name","Work"}).dump()}},
+                       Json{{"action","reserve"},{"bucket","all"},{"target","greeter"}}}){
+      bool rejected=false;try{changeBuckets(op);}catch(...){rejected=true;}
+      require(rejected,"Screen bucket leaked into a desktop assignment");
+    }
+    changeBuckets({{"action","reserve"},{"bucket",folderId},{"target","desktop"}});
     changeBuckets({{"action","add"},{"bucket",folderId},{"paths",{image.string()}}});
     folderConfig=changeBuckets({{"action","add-folder"},{"bucket",folderId},{"paths",{folder.string(),nested.string(),folder.string(),empty.string()}}});
     require(folderConfig["buckets"][folderId]["folders"].size()==3,"Duplicate folder link accepted");

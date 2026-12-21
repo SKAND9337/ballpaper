@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "schedule.h"
 #include "library.h"
 #include "buckets.h"
 #include "ipc.h"
@@ -46,10 +47,17 @@ void validateBuckets(const Json& c) {
     if(!c["outputs"].is_object() || c["outputs"].size()>64)throw std::runtime_error("Invalid output assignments");
     for(const auto& [output,id]:c["outputs"].items()){label(output);if(!id.is_string() || !c["buckets"].contains(id.get<std::string>()))throw std::runtime_error("Output bucket does not exist");}
   }
+  std::set<std::string> desktop{"all",c.at("active_bucket").get<std::string>()};
+  if(c.contains("outputs"))for(const auto& id:c["outputs"])desktop.insert(id.get<std::string>());
+  for(const auto& binding:c["workspaces"])if(binding.contains("bucket"))desktop.insert(binding["bucket"].get<std::string>());
   std::set<std::string> names;
   for(const auto& [id,b]:c["buckets"].items()) {
     label(id);const auto name=b.at("name").get<std::string>();label(name);
     if((c["buckets"].contains(name) && name!=id) || !names.insert(lower(name)).second)throw std::runtime_error("Bucket names must be unique");
+    if(b.contains("reserved_for")) {
+      if(b["reserved_for"]!="lockscreen" && b["reserved_for"]!="greeter")throw std::runtime_error("Invalid screen reservation");
+      if(desktop.contains(id))throw std::runtime_error("Use a named bucket that is not active or assigned to a display or workspace");
+    }
     const auto& interval=b.at("interval_seconds");
     if(!interval.is_number_integer() || interval.get<long long>()<0 || interval.get<long long>()>31536000)
       throw std::runtime_error("Rotation must be off (0) or 1–31536000 seconds");
@@ -155,10 +163,24 @@ Json changeBuckets(const Json& op) {
     if(action=="create") {
       const auto name=cleanName(op.at("name").get<std::string>());label(name);
       unsigned n=1;while(c["buckets"].contains("bucket-"+std::to_string(n)))++n;
-      c["buckets"]["bucket-"+std::to_string(n)]={{"name",name},{"members",Json::array()},{"interval_seconds",0},{"order","shuffle"}};
+      auto& created=c["buckets"]["bucket-"+std::to_string(n)];
+      created={{"name",name},{"members",Json::array()},{"interval_seconds",0},{"order","shuffle"}};
+      if(op.contains("reserved_for"))created["reserved_for"]=op["reserved_for"];
       return;
     }
     const auto id=bucketId(c,op.at("bucket"));auto& b=c["buckets"][id];
+    if(action=="reserve" || (action=="delete" && b.contains("reserved_for"))) {
+      // IDs may be reused after deletion. Never silently retarget a screen rule.
+      const auto schedules=loadSchedules();
+      for(const auto& rule:schedules["rules"])if(rule.contains("bucket") &&
+          (rule["bucket"]==id || lower(rule["bucket"])==lower(b["name"])))
+        throw std::runtime_error("Change the bucket in rule “"+rule.value("id","")+"” first");
+      if(action=="reserve") {
+        if(op.at("target")=="desktop")b.erase("reserved_for");
+        else b["reserved_for"]=op.at("target");
+        return;
+      }
+    }
     if(action=="activate")c["active_bucket"]=id;
     else if(action=="filter") {if(op.at("filter").empty())b.erase("filter");else {validateLibraryFilter(op.at("filter"));b["filter"]=op.at("filter");}}
     else if(action=="reorder") {

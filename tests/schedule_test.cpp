@@ -47,6 +47,20 @@ int main() {
     auto config=defaultSchedules();config["rules"]={{{"id","first"},{"path","/a.png"},{"when",{{"all",Json::array()}}},{"outputs",{"DP-1"}}},{{"id","second"},{"bucket","all"},{"when",{{"all",Json::array()}}}}};
     saveSchedules(config);check(loadSchedules()==config,"Schedule TOML roundtrip failed");
     check(matchingSchedule(config,ctx,"DP-1")["id"]=="first" && matchingSchedule(config,ctx,"DP-2")["id"]=="second","Rule priority/output scope failed");
+    auto screens=config;
+    auto lock=Json{{"id","Lock"},{"target","lockscreen"},{"bucket","bucket-1"},{"cadence","unlock"},{"when",{{"all",Json::array()}}}};
+    auto login=lock;login["id"]="Login";login["target"]="greeter";login["cadence"]="session";
+    screens["rules"].insert(screens["rules"].begin(),lock);screens["rules"].push_back(login);
+    saveSchedules(screens);
+    check(loadSchedules()==screens,"Screen settings lost during TOML roundtrip");
+    check(matchingSchedule(screens,ctx,"DP-1")["id"]=="first" &&
+          matchingSchedule(screens,ctx,"","lockscreen")==lock && matchingSchedule(screens,ctx,"","greeter")==login,
+          "First match must be independent per destination");
+    for(const auto& patch:{Json{{"target","other"}},Json{{"target","desktop"}},Json{{"target","greeter"}},
+                          Json{{"bucket","all"}},Json{{"outputs",{"DP-1"}}},Json{{"interval_seconds",30}},Json{{"cadence","unknown"}}}){
+      auto invalid=screens;invalid["rules"][0].update(patch);rejects([&]{validateSchedules(invalid);});
+    }
+    screens["enabled"]=false;check(matchingSchedule(screens,ctx,"","lockscreen").empty(),"Disabled screen rule matched");
     config["enabled"]=false;check(matchingSchedule(config,ctx,"DP-1").empty(),"Disabled rules matched");
     config["rules"][1]["id"]="first";rejects([&]{validateSchedules(config);});
     std::tm date{};date.tm_year=126;date.tm_mon=5;date.tm_mday=21;date.tm_yday=171;

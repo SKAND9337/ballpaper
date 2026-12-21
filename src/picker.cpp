@@ -754,11 +754,7 @@ private:
       DeferredCall::callLater([this,source,settings] {
         if (!alive) return;
         imageSaved=settings;
-        runtime.textures.invalidatePath(source.string());
-        std::erase_if(thumbnails,[this,&source](auto& entry) {
-          if (entry.second->request.path!=source.string()) return false;
-          entry.second->subscription.disconnect();runtime.textures.release(entry.second->request);return true;
-        });
+        invalidateThumbnail(source.string());
         filter();invalidate();
       });
       if (applyNow) applyWallpaper(source.string(),target,fit,alive);
@@ -1314,11 +1310,12 @@ private:
         if(!automationEdit.empty())return true;
       }
       if(automationPage=="rule"){
-        leavePage([this]{if(automationPage=="rule"){automationPage="rules";status.clear();}invalidate();});
+        leavePage([this]{if(automationPage=="rule"){automationPage=ruleFromScreens?"screens":"rules";status.clear();}invalidate();});
         return true;
       }
       automationEdit.clear();
-      if(automationPage=="rules")openSchedule();
+      if(automationPage=="rules" || automationPage=="screens")openSchedule();
+      else if(automationPage=="backgrounds" || automationPage=="greeter-command")openAutomation("screens");
       else openCurrentWallpapers();
     }
     else if(bucketsPage){
@@ -1614,6 +1611,13 @@ private:
     if(dialog)renderDialog();
     window.setSceneRoot(root.get());
   }
+  void invalidateThumbnail(const std::string& path) {
+    runtime.textures.invalidatePath(path);
+    std::erase_if(thumbnails,[this,&path](auto& entry) {
+      if(entry.second->request.path!=path)return false;
+      entry.second->subscription.disconnect();runtime.textures.release(entry.second->request);return true;
+    });
+  }
   bool thumbnail(const std::string& path, float x, float y, float width, float height, float radius = 6, int targetSize = 256, bool contain = false) {
     const ThumbnailKey key{path, targetSize};
     visibleThumbnails.insert(key);
@@ -1770,7 +1774,7 @@ private:
         // Part of a failed save can already be stored, so ask the save itself. Other pages compare their drafts.
         if(!saveLayerSettings(false,false)){if(effectsTab)effectsStatus=settingsStatus;return;}
       }
-      else if(save){if(rule)saveRule();else saveAppAppearance();}
+      else if(save){if(rule){saveRule(action);return;}else saveAppAppearance();}
       else if(rule)ruleDraft=savedRuleDraft;
       else if(picker){
         revertPickerStyle();
@@ -2168,7 +2172,9 @@ private:
     return true;
   }
   std::string& bucketInput() {return bucketEdit=="interval"?timerDraft[timerUnit]:bucketDraft;}
-  void beginBucketEdit(const std::string& field) {
+  std::string newBucketTarget;
+  void beginBucketEdit(const std::string& field,const std::string& target={}) {
+    newBucketTarget=target;
     bucketMenu=false;bucketEdit=field;replaceInput=true;
     bucketDraft=field=="rename"?bucketConfig["buckets"][selectedBucket]["name"].get<std::string>():"";
     pageScroll=0;bucketStatus.clear();invalidate();
@@ -2255,6 +2261,7 @@ private:
       Json op{{"action",bucketEdit},{"bucket",selectedBucket}};
       const auto field=bucketEdit,draft=bucketDraft;
       op["name"]=draft;
+      if(field=="create" && !newBucketTarget.empty())op["reserved_for"]=newBucketTarget;
       if(bucketOperation(op)) {
         bucketEdit.clear();if(field=="create") {
           selectedBucket=bucketId(bucketConfig,draft);
@@ -2315,9 +2322,14 @@ private:
     std::sort(ids.begin(),ids.end(),[this](const auto& a,const auto& b){if(a=="all" || b=="all")return a=="all" && b!="all";return lower(bucketConfig["buckets"][a]["name"])<lower(bucketConfig["buckets"][b]["name"]);});
     return ids;
   }
+  std::vector<std::string> targetBuckets(const std::string& target="desktop") const {
+    auto ids=bucketIds();
+    std::erase_if(ids,[&](const auto& id){return bucketConfig["buckets"][id].value("reserved_for","desktop")!=target;});
+    return ids;
+  }
   void renderBucketEditor(float left,float area,float h) {
     text(*root,left,132,bucketEdit=="create"?"Create a bucket":"Rename bucket",20,ink,area);
-    text(*root,left,170,"Give this collection a name.",13,muted,area);
+    text(*root,left,170,newBucketTarget.empty()?"Give this collection a name.":"Reserved for "+screenName(newBucketTarget)+". Give this collection a name.",13,muted,area);
     fieldButton(left,210,area,bucketDraft+"│",[this]{replaceInput=true;},true);
     iconButton(left,266,120,"check","Save",[this]{commitBucketEdit();},false,ButtonTone::Primary);
     iconButton(left+128,266,120,"x","Cancel",[this]{bucketEdit.clear();invalidate();});
@@ -2325,7 +2337,7 @@ private:
   }
   void renderBucketMenu(float left,float area,float h) {
     text(*root,left,130,!whPendingSource.empty()?"Link Wallhaven source to…":whPendingItem?"Add Wallhaven wallpaper to…":addingToBucket?"Add "+std::to_string(marked.size())+" selected to…":workspaceTarget.empty()?"Choose a bucket":"Assign a bucket",20,ink,area);
-    auto ids=bucketIds();if(addingToBucket || !whPendingSource.empty() || whPendingItem)std::erase(ids,"all");
+    auto ids=workspaceTarget.empty()?bucketIds():targetBuckets();if(addingToBucket || !whPendingSource.empty() || whPendingItem)std::erase(ids,"all");
     beginScroll(174,h-76,184+ids.size()*52);
     for(std::size_t i=0;i<ids.size();++i) {
       const auto id=ids[i];
@@ -2417,7 +2429,7 @@ private:
         icon(left+area-108,y+16,"circle-check",18,accent);text(*root,left+area-82,y+18,"Current",12,ink,68);
       }
       const auto binding=bucketConfig["workspaces"].value(key,Json::object());
-      const auto ids=bucketIds();std::vector<std::string> names{"Default · active bucket"};int chosen=0;
+      const auto ids=targetBuckets();std::vector<std::string> names{"Default · active bucket"};int chosen=0;
       for(const auto& id:ids){names.push_back(bucketConfig["buckets"][id]["name"]);if(binding.value("bucket",std::string{})==id)chosen=names.size()-1;}
       if(binding.contains("path")){names.push_back("Image · "+fs::path(binding["path"].get<std::string>()).filename().string());chosen=names.size()-1;}
       dropdownButton(left+16,y+76,area-180,names,chosen,[this,key,ids](int at){
@@ -2583,7 +2595,7 @@ private:
     const float x=left+16,right=left+area-16,inner=area-32;
     const bool wide=area>=676;
     automationTabs(left);
-    const auto ids=bucketIds();
+    const auto ids=targetBuckets();
     const auto displays=automationOnline?automationStatus.value("outputs",Json::array()).size():0;
     const bool fixed=savedTransition.selection=="fixed",custom=savedTransition.selection=="set";
     std::vector<EffectDefinition> choices;
@@ -2654,14 +2666,32 @@ private:
     iconButton(w-172,126,142,"plus","New bucket",[this]{beginBucketEdit("create");});
     const bool active=bucketConfig["active_bucket"]==selectedBucket;
     beginScroll(182,h-76,selectedBucket=="all"?394:std::max(550.0,602.0+(folders.size()+members.size())*66+sources.size()*124));
-    iconButton(left,190,area,active?"circle-check":"circle",active?"Active in Library and layer picker":"Use in Library and layer picker",[this]{bucketOperation({{"action","activate"},{"bucket",selectedBucket}});},active);
-    text(*root,left,256,"Layer picker style",14,ink,area-238);
-    std::vector<std::string> styles{"Use default"};for(const auto name:galleryNames)styles.emplace_back(name);
-    const auto view=b.value("picker_view",std::string("default"));
-    const int chosen=view=="default"?0:1+std::distance(galleryIds.begin(),std::ranges::find(galleryIds,view));
-    dropdownButton(left+area-220,244,220,styles,chosen,[this](int at){
-      bucketOperation({{"action","picker"},{"bucket",selectedBucket},{"view",at?std::string(galleryIds[at-1]):"default"}});
+    const auto reserved=b.value("reserved_for","desktop");
+    const bool desktop=reserved=="desktop";
+    if(selectedBucket!="all")dropdownButton(left+area-180,190,180,{"Desktop","Lock screen only","Login only"},
+        desktop?0:reserved=="lockscreen"?1:2,[this](int at){
+      bucketOperation({{"action","reserve"},{"bucket",selectedBucket},{"target",at==1?"lockscreen":at==2?"greeter":"desktop"}});
     });
+    if(desktop)iconButton(left,190,selectedBucket=="all"?area:area-188,active?"circle-check":"circle",active?"Active in Library and layer picker":"Use in Library and layer picker",[this]{bucketOperation({{"action","activate"},{"bucket",selectedBucket}});},active);
+    else button(left,190,area-188,"Manage screen rules…",[this,reserved]{
+      backgroundTargetChoice=reserved=="greeter";openAutomation("screens");
+    });
+    if(!desktop) {
+      text(*root,left,256,"Rotation order",14,ink,area-238);
+      const std::vector<std::string> orders{"shuffle","name","name-desc","newest","oldest","manual"};
+      dropdownButton(left+area-220,244,220,{"Shuffle","Name A–Z","Name Z–A","Newest","Oldest","Added order"},
+        std::ranges::find(orders,b.value("order",""))-orders.begin(),[this,orders](int at){
+          bucketOperation({{"action","rotation"},{"bucket",selectedBucket},{"order",orders[at]}});
+        });
+    }else {
+      text(*root,left,256,"Layer picker style",14,ink,area-238);
+      std::vector<std::string> styles{"Use default"};for(const auto name:galleryNames)styles.emplace_back(name);
+      const auto view=b.value("picker_view",std::string("default"));
+      const int chosen=view=="default"?0:1+std::distance(galleryIds.begin(),std::ranges::find(galleryIds,view));
+      dropdownButton(left+area-220,244,220,styles,chosen,[this](int at){
+        bucketOperation({{"action","picker"},{"bucket",selectedBucket},{"view",at?std::string(galleryIds[at-1]):"default"}});
+      });
+    }
     if(selectedBucket=="all") {
       icon(left,320,"photo",32,muted);
       paragraph(left+48,318,"All wallpapers follows your Library. Create a bucket to group selected wallpapers.",area-48,14,3);
@@ -3499,7 +3529,7 @@ private:
     else if (pointerInside && px >= 14 && px < 174 && py >= y && py < y + 34)
       surface(*root, 14, y, 160, 34, rgbHex(appColours.palette.container), 8);
     if (active) rect(*root, 14, y + 10, 3, 18, accent, 1);
-    static const std::map<std::string,std::string> symbols{{"Library","photo"},{"Displays","device-desktop"},{"Buckets","folders"},{"Workspaces","layout-grid"},{automationTitle,"clock"},{"Theme colours","palette"},{"Picker Styles","stack-2"},{effectsTitle,"sparkles"},{"App Settings","adjustments"},{"About","info-circle"}};
+    static const std::map<std::string,std::string> symbols{{"Library","photo"},{"Displays","device-desktop"},{"Lock & Login","lock"},{"Buckets","folders"},{"Workspaces","layout-grid"},{automationTitle,"clock"},{"Theme colours","palette"},{"Picker Styles","stack-2"},{effectsTitle,"sparkles"},{"App Settings","adjustments"},{"About","info-circle"}};
     icon(27,y+7,symbols.at(label),20,active?ink:muted);
     const float size=label==effectsTitle?11.5F:13.F;
     text(*root,56,y+8+(13.F-size)*.5F,label,size,active?ink:muted,116,TextEllipsize::End,active?FontWeight::SemiBold:FontWeight::Normal);
@@ -3539,12 +3569,12 @@ private:
     panel(0, 188, appColours.palette.sidebar); panel(188, w - 188, appColours.palette.surface);
     auto divider=rgbHex(appColours.palette.outline);divider.a=opacity*.48F;
     rect(*root,187,0,1,h,divider);
-    rect(*root,24,284,140,1,divider);
+
     tintGlassFallback=!runtime.connection.extension<CompositorBlur>().supported();
     window.setOpaque(appearance.opacity == 100);
     const int logoSize = savedAppearance.sidebarLogo == 0 ? 32 : 48;
     sidebarLogo(savedAppearance.sidebarLogo, 40 - logoSize / 2.0F, 42 - logoSize / 2.0F, logoSize);
-    text(*root,68,30,"Ballpaper",22,ink,118,TextEllipsize::End,FontWeight::SemiBold);
+    text(*root,68,31,"Ballpaper",19,ink,118,TextEllipsize::End,FontWeight::SemiBold);
     text(*root, 26, 88, "WALLPAPERS", 10, muted, 150);
     const bool displays=currentWallpapersPage || automationPage=="displays" || automationPage=="video" || automationPage=="backgrounds" || automationPage=="greeter-command" ||
         (remote && whPage=="details" && whDetailsReturn==2 && !bucketsPage && !layerSettings && !colors && !about);
@@ -3555,7 +3585,7 @@ private:
     navigation(180,"Buckets",[this]{openBuckets();},bucketsPage&&!workspacePage&&!schedulePage);
     navigation(216,"Workspaces",[this]{openBuckets();refreshWorkspaces();},bucketsPage&&workspacePage);
     navigation(252,automationTitle,[this]{openSchedule();},schedule);
-    text(*root,26,300,"CUSTOMISE",10,muted,150);
+    navigation(288,"Lock & Login",[this]{openAutomation("screens");},automationPage=="screens");
     navigation(322,"Theme colours",[this]{theme();},colors);
     navigation(358,"Picker Styles",[this]{openLayerSettings();},layerSettings&&!appearanceTab&&(!effectsTab||effectAssignment.has_value()));
     navigation(394,effectsTitle,[this]{openEffects();},layerSettings&&effectsTab&&!effectAssignment);
@@ -3563,6 +3593,7 @@ private:
     navigation(h-54,"About",[this]{about=true;colors=layerSettings=editingBorder=false;editingRole.clear();invalidate();},about);
     const bool showSources=browsing && !libraryTools && (!remote || whPage!="details");
     const std::string title=libraryTools?(libraryItem?(libraryDisplay?"Additional Settings":"Wallpaper details"):"Library filters"):
+        automationPage=="screens"?"Lock & Login":
         displays?(currentWallpapersPage || !automationPage.empty()?"Displays":"Wallpaper details"):
         schedule?(automationPage=="rule"?(ruleIndex<0?"New rule":"Edit rule"):automationTitle):
         bucketsPage?(workspacePage?"Workspaces":"Buckets"):colors?(imageAdjustmentsPage?"Image adjustments":"Theme colours"):

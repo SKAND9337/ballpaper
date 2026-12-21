@@ -406,13 +406,18 @@ can override the layer picker's bucket on its target display. Empty buckets do n
 fall back to unrelated images: the layer reports that no wallpapers are available,
 and automatic rotation keeps the previous wallpaper with an error in `status`.
 
-Each bucket also has a **Layer picker style** dropdown. Choose a layout or **Use
+Each desktop bucket also has a **Layer picker style** dropdown. Choose a layout or **Use
 default** to follow the Picker Styles page. Layout shortcuts inside the picker save
 to the bucket being displayed, including workspace-assigned buckets. **Use** on the
 Picker Styles page sets that bucket back to **Use default**. Layout sizes
 and appearance remain shared.
 
-The separate **Automation** page configures each bucket, including All wallpapers.
+Open **Lock & Login** in the sidebar or under **Automation** to reserve
+buckets, preview images and set [lock screen and login rules](docs/backgrounds.md).
+The lock screen can prepare its next image after unlock. The login screen can
+prepare one image per session. Both require separate opt-in.
+
+**Automation → Rotation** configures desktop buckets, including All wallpapers.
 Turn on **Same wallpaper on all displays** to use one wallpaper choice and one
 timer across monitors, including shuffle and random intervals. It uses the active
 bucket and temporarily suspends per-workspace assignments, preserving them for
@@ -428,7 +433,7 @@ draws a new wait between the minimum and maximum after each wallpaper change.
 The chosen wait survives polling and service restarts. **Off** preserves the
 saved times.
 The **Swap transition** controls set the effect, duration and direction
-for all schedules. **Preview…** opens the effect library.
+for desktop schedules. **Preview…** opens the effect library.
 **Set shuffle style** offers random without repeats, alphabetical, last or oldest
 modified, and the order wallpapers were added to the bucket.
 **Pause all** (or **Resume all**) and **Next now** control the service on all displays;

@@ -20,7 +20,8 @@ Json defaultSchedules();
 void validateSchedules(const Json& config);
 Json loadSchedules();
 void saveSchedules(const Json& config);
-Json matchingSchedule(const Json& config,const ScheduleContext& context,const std::string& output);
+Json matchingSchedule(const Json& config,const ScheduleContext& context,const std::string& output,
+                      const std::string& target="desktop");
 ScheduleContext scheduleContext(const Json& config,const std::vector<std::string>& outputs,
                                 std::time_t now=std::time(nullptr),const fs::path& powerRoot="/sys/class/power_supply");
 // Local minute of sunrise/sunset. Polar day/night returns no crossing.

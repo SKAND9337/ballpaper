@@ -173,13 +173,26 @@ void validateSchedules(const Json& config) {
     require(validMode(rule.value("mode","cover")),"Invalid schedule fit mode");
     const auto outputs=rule.value("outputs",Json::array());require(outputs.is_array() && outputs.size()<=64,"Invalid schedule outputs");
     for(const auto& output:outputs)require(text(output),"Invalid schedule output");
+    const auto target=rule.value("target","desktop");
+    require(target=="desktop" || target=="lockscreen" || target=="greeter","Unknown rule target");
+    if(target!="desktop") {
+      require(outputs.empty(),"Lock and login rules cannot select individual displays");
+      require(rule.value("bucket","")!="all","Reserve a named bucket for this screen");
+    }
+    if(rule.contains("cadence")) {
+      const auto cadence=rule.at("cadence");
+      require(target!="desktop" && rule.contains("bucket") && !rule.value("interval_seconds",0) &&
+              (cadence=="daily" || cadence=="session" || (cadence=="unlock" && target=="lockscreen")),
+              "Choose either a screen event or an interval for a screen bucket");
+    }
   }
 }
 Json loadSchedules() {const auto path=settingsPath("schedules.toml");if(!fs::exists(path))return defaultSchedules();auto c=readSettings(path);validateSchedules(c);return c;}
 void saveSchedules(const Json& config){validateSchedules(config);writeSettings(settingsPath("schedules.toml"),config);}
-Json matchingSchedule(const Json& config,const ScheduleContext& ctx,const std::string& output) {
+Json matchingSchedule(const Json& config,const ScheduleContext& ctx,const std::string& output,const std::string& target) {
   if(!config.value("enabled",true))return Json::object();
   for(const auto& rule:config["rules"]) {
+    if(rule.value("target","desktop")!=target)continue;
     const auto outputs=rule.value("outputs",std::vector<std::string>{});
     if(rule.value("enabled",true) && (outputs.empty() || std::ranges::find(outputs,output)!=outputs.end()) && matchesSchedule(rule["when"],ctx))return rule;
   }

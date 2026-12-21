@@ -55,7 +55,7 @@ Json backgroundTargetsStatus() {
     const auto path=backgroundImagePath(target);
     const auto entry=config.value(target,Json::object());
     result[target]={{"enabled",entry.value("enabled",false) && !entry.value("consumer",std::string{}).empty()},
-      {"consumer",entry.value("consumer",std::string{})},{"format",entry.value("format","file")},
+      {"automatic",entry.value("automatic",false)},{"consumer",entry.value("consumer",std::string{})},{"format",entry.value("format","file")},
       {"image",path.string()},{"exported",fs::is_regular_file(path)}};
   }
   result["greeter"]["published_image"]=publicGreeterImage().string();
@@ -75,7 +75,7 @@ void configureBackgroundConsumer(const std::string& target,const std::string& co
   if(!lock.acquired())throw std::runtime_error("Background settings are being changed by another process");
   auto config=load();if(!config.contains(target))config[target]=Json::object();auto& entry=config[target];
   if(entry.value("consumer",std::string{})!=consumer || entry.value("format","file")!=format) {
-    entry["enabled"]=false;
+    entry["enabled"]=false;entry["automatic"]=false;
     if(target=="lockscreen")entry["refresh_argv"]=Json::array();
   }
   entry["consumer"]=consumer;entry["format"]=format;writeSettings(preferences(),config);
@@ -96,7 +96,20 @@ void configureBackgroundTarget(const std::string& target,bool enabled) {
     throw std::runtime_error("Choose your locker or greeter in Displays > Lock & Login before enabling exports");
   if(enabled && target=="lockscreen" && config[target].value("consumer","")=="noctalia" && config[target].value("refresh_argv",Json::array()).empty())
     throw std::runtime_error("Run the Noctalia setup commands shown in Displays > Lock & Login before enabling exports");
+  if(!enabled)config[target]["automatic"]=false;
   config[target]["enabled"]=enabled;writeSettings(preferences(),config);
+}
+void configureBackgroundAutomation(const std::string& target,bool enabled) {
+  validateTarget(target);
+  fs::create_directories(preferences().parent_path());SessionLock lock(preferences().string()+".lock");
+  if(!lock.acquired())throw std::runtime_error("Background settings are being changed by another process");
+  auto config=load();
+  if(enabled) {
+    requireBackgroundTarget(target);
+    if(target=="greeter" && !greeterUpdatesReady())throw std::runtime_error("Allow login image updates in Setup first");
+  }
+  config[target]["automatic"]=enabled;
+  writeSettings(preferences(),config);
 }
 void requireBackgroundTarget(const std::string& target) {
   validateTarget(target);
@@ -153,9 +166,18 @@ std::string greeterSetupCommand() {
   const auto publisher=trustedPublisher();
   return "sudo -- "+shellQuote(publisher.string())+" --setup";
 }
-Json setBackgroundImage(const fs::path& source,const std::string& target,const std::atomic_bool& alive,bool adjustments) {
+void authorizeGreeterUpdates(const std::atomic_bool& alive) {
+  const auto publisher=trustedPublisher();
+  const auto result=runTool({"pkexec","--disable-internal-agent",publisher.string(),"--setup"},std::chrono::seconds(120),&alive);
+  if(result.code==126)throw std::runtime_error("Authorization cancelled.");
+  if(result.code || !greeterUpdatesReady())
+    throw std::runtime_error("Could not allow updates. Check your polkit agent or use the terminal command.");
+}
+Json setBackgroundImage(const fs::path& source,const std::string& target,const std::atomic_bool& alive,bool adjustments,
+                        const std::function<void()>& beforePublish) {
   requireBackgroundTarget(target);
   PreparedBackground prepared(source,target,alive,adjustments);
+  if(beforePublish)beforePublish();
   if(target=="greeter") {
     const auto path=prepared.commit();
     if(greeterUpdatesReady()) {

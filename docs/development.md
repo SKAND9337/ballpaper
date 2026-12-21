@@ -43,9 +43,12 @@ With `BALLPAPER_TEST_BIN` pointing to the installed package's `bin` directory,
 `tests/background_publish_ui.py` checks explicit consumer selection, complete
 Noctalia lock instructions, native versus explicitly chosen NixOS greeter
 instructions, and the one-time permission command. It checks that copying setup
-text does not configure external programs or launch authentication. These tests
-refuse to run the public publication path after live setup; unit tests exercise
-repeated unprivileged publication and directory safety in private temporary paths.
+text does not configure external programs or launch authentication. A private
+logind fixture drives a lock and unlock cycle. The test also reserves separate
+buckets, checks the login rule confirmation and verifies that desktop timers
+leave the lock image alone. These tests refuse to run the public publication
+path after live setup. Unit tests exercise repeated unprivileged publication
+and directory safety in private temporary paths.
 
 ## Check an installed package
 

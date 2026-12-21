@@ -5,9 +5,10 @@ The exporter works without a running compositor, desktop shell or wallpaper
 daemon. Noctalia and Umbriel are not required. The locker continues to own locking
 and authentication; the display manager continues to own login sessions.
 
-Open **Displays → Lock & Login**, then choose **Lock screen** or **Login
-screen**. Each has its own saved consumer selection; neither is assumed or
-inferred from your distribution. Select your application and follow its one-time
+Open **Lock & Login** in the sidebar or from **Automation**. Choose **Lock
+screen** or **Login screen** and open setup. **Displays → Lock & Login** also
+opens setup directly. Ballpaper remembers your choice of application for each
+screen. Select your application and follow its one-time
 instructions. Noctalia Greeter offers separate **Edit greeter.toml** and
 **Managed through NixOS** instructions; the native file is the default.
 
@@ -16,12 +17,11 @@ edit or verify another application's configuration. An exported image alone does
 not connect a locker or greeter. Legacy enabled targets without a consumer
 selection must be configured through this flow before further updates.
 
-After enabling exports, finish setup with **Choose lock screen image…** or
-**Choose login image…** on the same page. Enabling exports alone does not create
-an image. The page shows when an image still needs to be selected.
+After enabling exports, choose an image on the setup page or open **Screen rules**
+to set up automatic updates. Enabling exports alone does not create an image.
 
 You can also right-click a Library item → **Lock screen / login background…**
-to change either image. Login image changes ask for confirmation because the
+to change either image. Manual login changes ask for confirmation because the
 image appears before login for all users. Routine changes need no terminal command.
 Desktop selections and rotations do not change either image.
 
@@ -38,6 +38,66 @@ images use a static poster frame. These exports do not reproduce desktop transit
 effects or video playback. The consuming application controls display placement
 and fit. Changing an image does not restart a locker, greeter, or desktop session.
 Running consumers may cache an image until their next launch.
+
+## Automatic screen updates
+
+1. In **Lock & Login**, choose a screen and **Reserve bucket…**. Create a
+   collection or select a named bucket that is free of desktop assignments and
+   rules. Add images in **Buckets**, where you can also set **Rotation order**.
+   Use **Manage screen rules…** to return.
+2. Choose **New rule**. Leave **When** empty for an always-on rotation, or
+   add conditions such as weekdays and sunset. Choose a reserved bucket and
+   cadence, or a single wallpaper file. Save the rule.
+3. Turn **Automatic updates** on for this screen. Login requires explicit
+   confirmation because all users can see the image. Check that you are comfortable
+   sharing every image, including future additions from folders or online sources.
+
+A reservation applies to the bucket. Files can still appear in other buckets
+and in **All wallpapers**. To release a bucket, remove its rule references
+and choose **Desktop** in **Buckets**.
+
+**Automation → Rules** checks the first matching rule independently for each
+display, the lock screen and the login screen. Put specific rules above an
+always-on fallback. A rule prepares one image when it becomes active. If no
+rule matches, the last export stays in place. **Use rules** controls all rules.
+Turning off a screen's **Automatic updates** pauses just that screen. Disabling
+exports or changing its consumer also clears the automatic opt-in.
+
+| Bucket cadence | When Ballpaper prepares another image while the rule is active |
+| --- | --- |
+| After unlock | On a reported locked-to-unlocked change, ready for the next lock |
+| Once per session | On a new sign-in, ready for the next use of the greeter or locker |
+| Daily | When the local calendar date changes |
+| When rule starts | Only when entering the rule |
+| Repeat | After the selected interval, independent of the desktop timer |
+
+The user service must be running. It cannot refresh the greeter while signed
+out. Session detection uses the boot and `XDG_SESSION_ID`, falling back to
+service start if the session ID is missing. **After unlock** samples the
+[logind session lock hint](https://man7.org/linux/man-pages/man5/org.freedesktop.login1.5.html).
+Brief locks may be missed. If your locker does not report that hint, choose a
+different cadence or call `ballpaperctl backgrounds next lockscreen` from its
+post-unlock hook. **Next image** also advances the matching bucket on demand.
+Desktop pause, lock, next and transition controls operate separately.
+
+For scripting, reserve a bucket with `ballpaperctl buckets reserve Night lockscreen`.
+Use its ID from `ballpaperctl buckets list` in a rule in `schedules.toml`.
+
+```toml
+[[rules]]
+id = "Next lock"
+target = "lockscreen"
+bucket = "bucket-1"
+cadence = "unlock"
+when = { all = [] }
+```
+
+The default target is `desktop`. Screen targets are `lockscreen` and `greeter`.
+For screen buckets, use `cadence = "daily"`, `"session"` or `"unlock"` (lock only),
+or omit cadence and set `interval_seconds` (zero means on entry). Omit `outputs`.
+After setup, `ballpaperctl backgrounds automatic lockscreen on` opts in.
+Substitute `greeter` to allow public login updates, or use `off` to pause.
+Inspect `backgrounds` in `ballpaperctl status` for active rules and export errors.
 
 ## Lock screen
 
@@ -112,10 +172,13 @@ Setup has two separate, one-time steps:
 
 1. **Configure your chosen greeter.** Copy the displayed settings into the named
    configuration file, preserving login and authentication settings.
-2. **Allow image updates.** Choose **Show one-time permission command**, review it,
-   and run it in a terminal. `sudo` creates a dedicated image directory writable
-   by your account and readable by the greeter. Ballpaper never launches
-   authentication or handles passwords.
+2. **Allow image updates.** Choose **Authorize with polkit…** to request
+   administrator approval through your desktop's authentication agent.
+   [pkexec](https://polkit.pages.freedesktop.org/polkit/pkexec.1.html) runs the
+   system-installed greeter helper with `--setup` to create a dedicated public
+   image directory writable by your account. If pkexec or an agent is unavailable,
+   choose **Terminal command…**, review the `sudo` command and run it yourself.
+   Ballpaper never handles passwords or requests authorization on a timer.
 
 Then confirm the configuration and enable exports. If an image is already
 prepared, choose **Apply prepared login image**. Future selections update the
@@ -139,7 +202,7 @@ account-specific path when migrating from the per-image command flow.
 | Other greeters | The documented image-path setting for that greeter |
 
 Changing the login image affects everyone who uses that configured greeter.
-The exported image is publicly readable; only images you select are exported.
+The exported image is publicly readable. This includes images selected by login rules.
 The helper's legacy `--publish IMAGE.png` command remains available for explicit
 one-off administrator publication, but Ballpaper no longer uses it for routine
 changes.
@@ -184,6 +247,5 @@ failures return a portal error. Portal images do not inherit saved Ballpaper ima
 adjustments. Greeter backgrounds are a separate action because the XDG Wallpaper
 portal does not define a greeter target.
 
-Exports are explicit selections; they do not automatically follow desktop
-rotations. No changes to other lockers or greeters are inferred from installed
+Desktop rotations never trigger screen exports. No changes to other lockers or greeters are inferred from installed
 packages. Actual consumer configuration is necessary before enabling a target.

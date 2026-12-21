@@ -28,7 +28,7 @@ env['PATH']=str(helpers)+':'+env['PATH']
 def keys(*args):sp.run(['wtype','-s','150',*args,'-s','150'],env=env,check=True)
 def ctl(*args):return json.loads(sp.check_output([str(BIN/'ballpaperctl'),*args],env=env))
 def shot(name):sp.run(['grim',str(ARTIFACTS/(name+'.png'))],env=env,check=True)
-portal=None
+portal=accounts=None
 helper=(BIN/'ballpaper-greeter-publish').resolve()
 trusted_helper=all(p.stat().st_uid==0 for p in (helper,*helper.parents))
 try:
@@ -127,11 +127,65 @@ try:
     failed=sp.run([str(BIN/'ballpaperctl'),'backgrounds','set','lockscreen',str(image)],env=env,capture_output=True)
     assert failed.returncode and (state/'lockscreen.png').read_bytes()==original, 'Disabled target accepted an update or lost its image'
     shot('setup-updates-disabled')
+    # The sidebar reaches screen scheduling directly. Save an always-on rule,
+    # then explicitly allow it to update only the preconfigured lock screen.
+    ctl('backgrounds','enable','lockscreen')
+    second=LIBRARY/'second.png';png(second,120,80,lambda x,y:(200,100,20))
+    ctl('buckets','create','Night')
+    ctl('buckets','add','Night',str(image),str(second))
+    ctl('buckets','rotation','Night','1','manual')
+    accounts=sp.Popen([str(ROOT/'build/greeter-accounts-fixture')],env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True)
+    env['DBUS_SYSTEM_BUS_ADDRESS']=accounts.stdout.readline().strip()
+    assert env['DBUS_SYSTEM_BUS_ADDRESS'].startswith('unix:')
+    daemon=start([str(BIN/'ballpaperd')],env,'daemon')
+    wait_for(lambda:(RUNTIME/'ballpaper.sock').exists(),'No service')
+    click(70,304);shot('screen-schedules')
+    click(310,539);choose(1)
+    assert ctl('buckets','list')['buckets']['bucket-1']['reserved_for']=='lockscreen'
+    click(905,492);shot('lock-rule')
+    click(905,99)
+    rule=ctl('schedule','list')['rules'][0]
+    assert rule['target']=='lockscreen' and rule['cadence']=='unlock' and rule['bucket']=='bucket-1',rule
+    assert not ctl('backgrounds','status')['lockscreen']['automatic']
+    click(866,323)
+    def live():return ctl('status')['backgrounds']['lockscreen']
+    wait_for(lambda:live()['schedule_rule']==rule['id'] and not live()['pending'],'No active rule')
+    assert not live()['error'],live()
+    lock=state/'lockscreen.png'
+    before=lock.stat().st_mtime_ns
+    time.sleep(2.2)
+    assert lock.stat().st_mtime_ns==before, 'Desktop timer leaked into the lock screen'
+    assert not ctl('status')['outputs'][0]['schedule_rule'], 'Screen rule leaked to the desktop'
+    shot('lock-active')
+    click(900,395)
+    wait_for(lambda:lock.read_bytes()!=original,'Next image failed')
+    wait_for(lambda:not live()['pending'],'Screen job did not finish')
+    wait_for(lambda:live()['lock_hint_available'],'No logind lock hint')
+    accounts.stdin.write('lock\n');accounts.stdin.flush()
+    time.sleep(2.4)
+    assert lock.read_bytes()!=original, 'Image changed while locked'
+    accounts.stdin.write('unlock\n');accounts.stdin.flush()
+    wait_for(lambda:lock.read_bytes()==original,'Unlock did not prepare the next image')
+    click(927,323)
+    assert not ctl('backgrounds','status')['lockscreen']['automatic']
+    click(795,98);shot('login-rules')
+    click(310,539);choose(0)
+    keys('Public','-k','Return')
+    assert ctl('buckets','list')['buckets']['bucket-2']['reserved_for']=='greeter'
+    click(70,304);click(905,492);shot('login-rule')
+    click(905,99);keys('-k','Return')
+    assert len(ctl('schedule','list')['rules'])==1, 'Enter accepted public rule'
+    keys('-k','Escape')
+    click(905,99);click(635,483)
+    login=ctl('schedule','list')['rules'][1]
+    assert login['target']=='greeter' and login['cadence']=='session',login
+    assert not ctl('backgrounds','status')['greeter']['automatic']
     assert not marker.exists() and app.poll() is None
-    print(json.dumps({'result':'passed','checks':['explicit locker and greeter selection','Noctalia lock setup commands','configuration confirmation gate','one-time permission command' if trusted_helper else 'uninstalled helper rejected','native and explicit NixOS guides','login image confirmation and cancellation','setup image chooser','disable preserves image and rejects updates','no automatic configuration or authentication'], 'artifacts':str(ARTIFACTS)}))
+    print(json.dumps({'result':'passed','checks':['explicit locker and greeter selection','Noctalia lock setup commands','configuration confirmation gate','one-time permission command' if trusted_helper else 'uninstalled helper rejected','native and explicit NixOS guides','login image confirmation and cancellation','setup image chooser','disable preserves image and rejects updates','reserved screen bucket','independent screen rule and next image','no automatic configuration or authentication'], 'artifacts':str(ARTIFACTS)}))
 
 finally:
     for proc in reversed(processes):stop(proc)
+    if accounts:accounts.communicate('\n',timeout=5)
     if portal:portal.communicate('\n',timeout=5)
     for log in logs:log.close()
     print('Artifacts:',ARTIFACTS,flush=True)

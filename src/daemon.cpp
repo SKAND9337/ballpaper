@@ -1,4 +1,5 @@
 #include "background.h"
+#include "background_schedule.h"
 #include "history.h"
 #include "schedule.h"
 #include "providers.h"
@@ -92,6 +93,7 @@ private:
   ThemeFollower themes;
   EventHooks hooks;
   BucketLoader libraryLoader;
+  BackgroundSchedules backgroundSchedules;
   Json playbackPolicy=defaultPlaybackPolicy();
   std::string playbackError,weatherError;
   std::atomic_bool weatherAlive=true;
@@ -201,6 +203,7 @@ private:
       const auto saved=state["contexts"].value(context,Json::object());
       try {
         const auto id=rule.contains("bucket")?bucketId(buckets,rule.at("bucket")):buckets.at("active_bucket").get<std::string>();
+        if(buckets["buckets"][id].contains("reserved_for"))throw std::runtime_error("Bucket reserved for a lock or login screen");
         const int seconds=rule.value("interval_seconds",rule.contains("bucket")?buckets["buckets"][id].value("interval_seconds",0):0);
         const auto changedAt=saved.value("changed_at",now);
         const bool due=seconds>0 && (now-changedAt>=seconds || now<changedAt);
@@ -242,6 +245,7 @@ private:
       try {auto next=loadSchedules();if(next.value("location",Json())!=schedules.value("location",Json()))nextWeatherRead=0;schedules=std::move(next);scheduleError.clear();}catch(const std::exception& e){scheduleError=e.what();}
       std::vector<std::string> outputs;for(const auto& [name,slot]:slots)outputs.push_back(name);
       conditions=scheduleContext(schedules,outputs);
+      if(scheduleError.empty() && bucketError.empty())backgroundSchedules.tick(schedules,buckets,conditions,state,now);
       if(weatherJob.valid() && weatherJob.wait_for(std::chrono::seconds(0))==std::future_status::ready){try{weatherJob.get();weatherError.clear();}catch(const std::exception& e){weatherError=e.what();}}
       if(!weatherJob.valid() && now>=nextWeatherRead && schedules.value("enabled",true) && schedules.contains("location") && schedules["rules"].dump().find("\"weather\"")!=std::string::npos) {
         nextWeatherRead=now+900;const auto location=schedules["location"];
@@ -408,6 +412,7 @@ private:
   Json handle(const Json& request) {
     if (!request.is_object()) return failure("Expected an object");
     const auto command = request.value("command", "");
+    if(command=="background-next")return backgroundSchedules.advance(request.value("target",""));
     if(command=="lock" || command=="unlock") {
       const auto target=request.value("output","*");if(target!="*" && !slots.contains(target))return failure("Output not found: "+target);
       for(auto& [key,slot]:slots)if(target=="*" || target==key){state["locked"][key]=command=="lock";if(command=="lock")pendingNext.erase(key);if(command=="unlock")slot.policy.clear();}
@@ -462,7 +467,7 @@ private:
         }
         outputs.push_back(row);
       }
-      return {{"ok", true}, {"outputs", outputs}, {"theme", themes.status()},{"hooks",hooks.status()},{"bucket_error",bucketError},{"schedule_error",scheduleError},{"playback_error",playbackError},{"weather_error",weatherError},{"workspace_error",workspaces.error}};
+      return {{"ok", true}, {"outputs", outputs}, {"backgrounds",backgroundSchedules.status()}, {"theme", themes.status()},{"hooks",hooks.status()},{"bucket_error",bucketError},{"schedule_error",scheduleError},{"playback_error",playbackError},{"weather_error",weatherError},{"workspace_error",workspaces.error}};
     }
     if (command != "apply" && command != "stop" && command != "playback") return failure("Unknown command");
     const auto target = request.value("output", "*");

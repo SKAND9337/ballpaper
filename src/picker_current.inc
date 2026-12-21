@@ -45,6 +45,105 @@
       return std::string("Login image updated. It appears when your configured greeter next loads it.");
     });
   }
+  std::map<std::string,fs::file_time_type> screenPreviewTimes;
+  void toggleScreenRules(const std::string& target,bool on) {
+    auto apply=[this,target,on]{
+      try {
+        configureBackgroundAutomation(target,on);
+        if(on)startAutomation();
+        status=on?"Screen rules enabled.":"Screen rules paused. The last image is retained.";
+      }catch(const std::exception& e){status=e.what();}
+      invalidate();
+    };
+    if(target=="greeter" && on)openDialog({"Allow automatic login images?","Current and future rule images will be public to all users.",{
+      {"Cancel",92,ButtonTone::Normal,{}},{"Allow updates",144,ButtonTone::Primary,apply}},{}});
+    else apply();
+  }
+  void renderScreenSchedules(float left,float area,float h) {
+    for(int i=0;i<2;++i)button(left+i*(area+8)/2,80,(area-8)/2,i?"Login screen":"Lock screen",
+      [this,i]{backgroundTargetChoice=i;pageScroll=0;status.clear();invalidate();},backgroundTargetChoice==i);
+    const bool login=backgroundTargetChoice==1;
+    const std::string target=login?"greeter":"lockscreen";
+    Json entry=Json::object();
+    try{entry=backgroundTargetsStatus().at(target);}catch(const std::exception& e){status=e.what();}
+    const bool enabled=entry.value("enabled",false),ready=enabled && entry.value("updates_ready",true);
+    const bool automatic=entry.value("automatic",false);
+    const auto live=automationStatus.value("backgrounds",Json::object()).value(target,Json::object());
+    const auto active=live.value("schedule_rule","");
+    const auto& rules=scheduleSettings["rules"];
+    std::vector<int> rows;
+    for(std::size_t i=0;i<rules.size();++i)if(rules[i].value("target","desktop")==target)rows.push_back(i);
+    const float x=left+16,inner=area-32,right=x+inner;
+    beginScroll(130,h-54,612+rows.size()*80);
+    surface(*root,left,138,area,146,rgbHex(appColours.palette.container),12);
+    const float preview=std::min(216.F,inner*.33F),body=x+preview+16;
+    rect(*root,x,154,preview,114,rgbHex(appColours.palette.surface),9);
+    const std::string path=entry.value(login?"published_image":"image","");
+    std::error_code ec;
+    const auto stamp=fs::last_write_time(path,ec);
+    if(!ec && screenPreviewTimes[path]!=stamp){invalidateThumbnail(path);screenPreviewTimes[path]=stamp;}
+    if(ec || !thumbnail(path,x,154,preview,114,9))icon(x+preview/2-14,197,"photo",28,muted);
+    text(*root,body,154,!enabled?"Setup required":!ready?"Permission needed":ec?"No image yet":"Current image",17,ink,right-body,TextEllipsize::End,FontWeight::SemiBold);
+    paragraph(body,182,login?"Visible to everyone when the greeter next loads.":"Your locker loads this image when it opens or refreshes.",right-body,12,2);
+    const float half=(right-body-8)/2;
+    if(enabled) {
+      button(body,230,half,"Setup…",[this]{openBackgroundSettings();});
+      button(body+half+8,230,half,"Choose image…",[this,target]{chooseBackgroundImage(target);});
+    }else primaryButton(body,230,right-body,login?"Set up login screen…":"Set up lock screen…",[this]{openBackgroundSettings();});
+
+    sectionCard(left,296,area,152,"Automatic updates");
+    if(ready || automatic)onOffPair(right,306,automatic,[this,target](bool on){toggleScreenRules(target,on);});
+    std::string detail=!ready?"Complete Setup to use automatic updates.":!automatic?"Off · the last image stays in place.":
+      !scheduleSettings.value("enabled",true)?"Rules are off in Automation → Rules.":!automationOnline?"Waiting for the wallpaper service…":
+      !live.value("error","").empty()?live.value("error",""):active.empty()?"No matching rule. The last image stays in place.":
+      (live.value("pending",false)?"Preparing · ":"Active · ")+active;
+    text(*root,x,345,detail,13,automatic?accent:muted,inner);
+    const bool canAdvance=automatic && !active.empty() && live.value("bucket",false);
+    const bool noHint=live.value("cadence","")=="unlock" && !live.value("lock_hint_available",false);
+    paragraph(x,370,login?"Prepare the next login image while signed in. Choose Once per session to change it once per sign-in.":
+      noHint?"Lock state unavailable. Choose Daily, use Next image or run ballpaperctl backgrounds next lockscreen after unlocking.":
+      "After unlock prepares the next image if your locker reports locks to logind. Choose Daily or Repeat for other lockers.",inner-(canAdvance?112:0),12,4);
+    if(canAdvance)button(right-104,378,104,"Next image",[this,target]{
+      work([target]{
+        const auto result=request({{"command","background-next"},{"target",target}});
+        if(!result.value("ok",false))throw std::runtime_error(result.value("error","Cannot advance screen"));
+        return std::string("Next image queued.");
+      });
+    });
+    sectionCard(left,460,area,132+rows.size()*80,"Screen rules");
+    primaryButton(right-102,472,102,"New rule",[this,target]{editRule(-1,target);});
+    button(right-214,472,104,"All rules",[this]{openAutomation("rules");});
+    auto available=targetBuckets();std::erase(available,"all");
+    std::vector<std::string> options{"Create a bucket…"};
+    for(const auto& id:available)options.push_back(bucketConfig["buckets"][id]["name"]);
+    menuButton(x,520,154,"Reserve bucket…",options,[this,target,available](int at){
+      if(!at){automationPage.clear();openBuckets();beginBucketEdit("create",target);return;}
+      try{
+        bucketConfig=changeBuckets({{"action","reserve"},{"bucket",available[at-1]},{"target",target}});
+        status="Bucket reserved. Choose New rule to schedule it.";
+      }catch(const std::exception& e){status=e.what();}
+      invalidate();
+    });
+    const auto ids=targetBuckets(target);
+    std::vector<std::string> names;
+    for(const auto& id:ids)names.push_back(bucketConfig["buckets"][id]["name"]);
+    if(ids.empty())text(*root,x+166,532,"Reserve a bucket or use a file.",12,muted,inner-166);
+    else menuButton(x+162,520,inner-162,"Edit reserved buckets ("+std::to_string(ids.size())+")…",names,[this,ids](int at){
+      selectedBucket=ids[at];automationPage.clear();openBuckets();
+    });
+    text(*root,x,568,rows.empty()?"Add a rule to rotate images or select one by time of day.":"First match wins. Change priority in All rules.",12,muted,inner);
+    float y=598;
+    for(int i:rows){
+      const auto& rule=rules[i];
+      const auto id=rule.value("id","");
+      text(*root,x,y,(rule.value("enabled",true)?"":"Off · ")+id,14,id==active?accent:ink,inner-86);
+      text(*root,x,y+22,describeSchedule(rule["when"]),12,muted,inner-86);
+      text(*root,x,y+42,ruleResult(rule),12,muted,inner-86);
+      button(right-76,y+10,76,"Edit",[this,i]{editRule(i);});
+      y+=80;
+    }
+    endScroll();text(*root,left,h-38,status,12,muted,area);
+  }
   void renderBackgroundSettings(float left,float area,float h) {
     displayTabs(left,area);
     for(int i=0;i<2;++i)button(left+i*(area+8)/2,134,(area-8)/2,i?"Login screen":"Lock screen",[this,i]{backgroundTargetChoice=i;pageScroll=0;status.clear();invalidate();},backgroundTargetChoice==i);
@@ -62,7 +161,8 @@
     const int lines=std::max(8,static_cast<int>(std::count(guide.begin(),guide.end(),'\n')+guide.size()/std::max(20.F,area/7)+2));
     const float afterGuide=466+lines*18+24;
     beginScroll(182,h-64,selected?afterGuide+(login?620:456):410);
-    dropdownButton(left,194,area,names,selected,[this,target,ids](int at){
+    button(left+area-128,194,128,"Screen rules…",[this]{openAutomation("screens");});
+    dropdownButton(left,194,area-136,names,selected,[this,target,ids](int at){
       if(!at)return;
       try{configureBackgroundConsumer(target,ids[at]);status="Consumer selected. Apply the instructions below before enabling exports.";}
       catch(const std::exception& e){status=e.what();}pageScroll=0;invalidate();
@@ -84,10 +184,13 @@
     float y=afterGuide;
     if(login) {
       text(*root,left,y,"2. Allow image updates once",17,ink,area);
-      paragraph(left,y+34,entry.value("updates_ready",false)?"The dedicated image directory is writable. Explicit login image selections can update it without another permission command.":"A one-time administrator command creates a dedicated image directory for your account. After that, Ballpaper can update the login image directly.",area,12,4);
-      if(!entry.value("updates_ready",false))button(left,y+112,area,"Show one-time permission command…",[this]{
+      paragraph(left,y+34,entry.value("updates_ready",false)?"The dedicated image directory is writable. Explicit login image selections can update it without another permission command.":"Authorize once to create a public image directory for your account. Use the terminal command if your desktop has no polkit agent.",area,12,4);
+      if(!entry.value("updates_ready",false)) {
+        primaryButton(left,y+112,(area-8)/2,"Authorize with polkit…",[this]{authorizeLogin();});
+        button(left+(area+8)/2,y+112,(area-8)/2,"Terminal command…",[this]{
         try{greeterCommand=greeterSetupCommand();openAutomation("greeter-command");}catch(const std::exception& e){status=e.what();invalidate();}
-      });
+        });
+      }
       y+=164;
     }
     const bool enabled=entry.value("enabled",false);
@@ -98,7 +201,7 @@
     paragraph(left,y+48,"Enabling confirms you applied the settings above; it does not create an image or verify the external configuration.",area,11,3);
     y+=110;
     text(*root,left,y,login?"3. Choose the login image":"2. Choose the lock screen image",17,ink,area);
-    paragraph(left,y+34,"Desktop wallpaper changes and rotations do not change this image. Choose it here, or use Library → right-click → Lock screen / login background…",area,12,4);
+    paragraph(left,y+34,"Choose a single image here. To rotate a collection, open Screen rules above. Desktop timers run independently.",area,12,4);
     if(enabled)button(left,y+112,area,login?"Choose login image…":"Choose lock screen image…",[this,target]{chooseBackgroundImage(target);});
     else text(*root,left,y+122,"Enable image updates above before choosing an image.",12,muted,area);
     y+=172;
@@ -109,12 +212,20 @@
     paragraph(left,y,"Disabling stops future image updates. It keeps the last image and your locker or greeter settings. To stop displaying that image, choose a different background in your locker or greeter, or undo the copied configuration. This does not disable locking or login.",area,12,8);
     endScroll();text(*root,left,h-38,status,11,muted,area);
   }
+  void authorizeLogin() {
+    work([this]{
+      authorizeGreeterUpdates(alive);
+      DeferredCall::callLater([this]{if(alive && automationPage=="greeter-command"){backgroundTargetChoice=1;openBackgroundSettings();}});
+      return std::string("Permission granted. Login images can now be published.");
+    });
+  }
   void renderGreeterCommand(float left,float area,float h) {
     displayTabs(left,area);
     beginScroll(134,h-64,700);
     text(*root,left,146,"One-time permission setup",20,ink,area);
-    paragraph(left,184,"Review and run this command in a terminal. It grants your account a dedicated, publicly readable image directory. Later image changes need no command or password prompt.",area,13,4);
-    button(left,280,area,"Copy setup command",[this]{copyBackgroundText(greeterCommand);});
+    paragraph(left,184,"Authorize with polkit or run the command below to create a publicly readable image directory for your account. Later changes need no password.",area,13,4);
+    primaryButton(left+(area+8)/2,280,(area-8)/2,"Authorize with polkit…",[this]{authorizeLogin();});
+    button(left,280,(area-8)/2,"Copy setup command",[this]{copyBackgroundText(greeterCommand);});
     paragraph(left,338,greeterCommand,area,12,8);
     paragraph(left,506,"Configure your greeter to read: "+publicGreeterImage().string(),area,12,4);
     button(left,602,area,"Return to login setup",[this]{backgroundTargetChoice=1;openBackgroundSettings();});
@@ -133,7 +244,8 @@
       const auto path=downloadOnlineItem(item,&alive);
       const auto result=setBackgroundImage(path,target,alive);
       if(target=="greeter" && !result.value("published",false))DeferredCall::callLater([this,command=result.at("command").get<std::string>()]{
-        if(!alive)return;greeterCommand=command;openAutomation("greeter-command");
+        if(!alive)return;
+        greeterCommand=command;openAutomation("greeter-command");
       });
       return target=="greeter"?(result.value("published",false)?std::string("Login image updated for the configured greeter."):std::string("Image prepared. Complete the one-time permission setup."))
                              :std::string("Lock screen image exported for the configured locker.");

@@ -1,4 +1,5 @@
 #include "background_targets.h"
+#include "background_schedule.h"
 #include "decoder.h"
 #include "greeter_publish.h"
 #include <cairo.h>
@@ -29,8 +30,22 @@ int main(int argc,char** argv) {
     check(!backgroundTargetsStatus()["lockscreen"]["enabled"],"Targets must be opt-in");
     fails([&]{setBackgroundImage(source,"lockscreen",alive);});
     fails([&]{configureBackgroundTarget("lockscreen",true);});
+    fails([&]{configureBackgroundAutomation("lockscreen",true);});
+    Json rule{{"target","lockscreen"},{"bucket","bucket-1"},{"cadence","unlock"}};
+    Json saved{{"rule",rule},{"day",1},{"session","a"},{"changed_at",10}};
+    check(!backgroundDue(rule,saved,1000,2,"b",false) && backgroundDue(rule,saved,10,1,"a",true),"Unlock cadence followed time");
+    rule["cadence"]="daily";saved["rule"]=rule;
+    check(!backgroundDue(rule,saved,99999,1,"b",true) && backgroundDue(rule,saved,11,2,"a",false),"Daily cadence ignored local date");
+    rule["target"]="greeter";rule["cadence"]="session";saved["rule"]=rule;
+    check(!backgroundDue(rule,saved,99999,2,"a",true) && backgroundDue(rule,saved,11,1,"b",false),"Session cadence followed timer");
+    rule.erase("cadence");rule["interval_seconds"]=15;saved["rule"]=rule;
+    check(!backgroundDue(rule,saved,24,1,"a",false) && backgroundDue(rule,saved,25,1,"a",false),"Screen repeat timing failed");
+    check(backgroundDue(rule,Json::object(),10,1,"a",false),"First image was not prepared on entry");
     configureBackgroundConsumer("lockscreen","custom");
     configureBackgroundTarget("lockscreen",true);
+    check(!backgroundTargetsStatus()["lockscreen"]["automatic"],"Manual enable started automatic updates");
+    configureBackgroundAutomation("lockscreen",true);
+    check(backgroundTargetsStatus()["lockscreen"]["automatic"],"Automatic opt-in failed");
     saveImageAdjustments(source,{120});
     const auto result=setBackgroundImage(source,"lockscreen",alive);
     const fs::path image=result["image"].get<std::string>();
@@ -63,6 +78,7 @@ int main(int argc,char** argv) {
     check(bytes(image)==beforeRefreshFailure,"Failed refresh replaced stable image");
     configureBackgroundRefresh({});
     configureBackgroundConsumer("lockscreen","noctalia");
+    check(!backgroundTargetsStatus()["lockscreen"]["automatic"],"Consumer change retained automatic consent");
     check(!backgroundTargetsStatus()["lockscreen"]["enabled"],"Changing consumers must require setup confirmation");
     fails([&]{configureBackgroundTarget("lockscreen",true);});
     check(backgroundSetup("noctalia").find("blurred_desktop false")!=std::string::npos &&

@@ -49,20 +49,42 @@
     if(key=="all" || key=="any")return std::ranges::any_of(value,[](const auto& child){return ruleNeedsLocation(child);});
     return key=="weather" || (key=="time" && std::ranges::any_of(value,[](const auto& at){return at.template get<std::string>().starts_with("sun");}));
   }
-  void editRule(int index) {
+  bool ruleFromScreens=false;
+  static std::string screenName(const std::string& target) {
+    return target=="greeter"?"Login screen":target=="lockscreen"?"Lock screen":"Desktop";
+  }
+  void setRuleTarget(Json& rule,const std::string& target) {
+    rule["target"]=target;rule["outputs"]=Json::array();rule.erase("cadence");
+    rule["interval_seconds"]=0;
+    if(rule.contains("bucket")) {
+      const auto ids=targetBuckets(target);
+      if(target=="desktop")rule["bucket"]=bucketConfig.at("active_bucket");
+      else {
+        rule["bucket"]=ids.empty()?"":ids.front();
+        rule["cadence"]=target=="greeter"?"session":"unlock";
+      }
+    }
+  }
+  void editRule(int index,const std::string& target="desktop") {
+    ruleFromScreens=automationPage=="screens";
     ruleIndex=index;automationPage="rule";automationEdit.clear();status="Choose when the rule applies and what it shows.";
     if(index>=0)ruleDraft=scheduleSettings["rules"][index];
     else {
       std::set<std::string> names;
       for(const auto& rule:scheduleSettings["rules"])names.insert(rule.at("id"));
-      std::string name="New rule";
-      for(int n=2;names.contains(name);++n)name="New rule "+std::to_string(n);
+      const auto base=target=="desktop"?std::string("New rule"):screenName(target);
+      std::string name=base;
+      for(int n=2;names.contains(name);++n)name=base+" "+std::to_string(n);
       ruleDraft=Json{{"id",name},{"enabled",true},{"bucket",bucketConfig.at("active_bucket")},{"interval_seconds",1800},
         {"outputs",Json::array()},{"when",Json::object({{"all",Json::array({defaultCondition("time")})}})}};
+      if(target!="desktop"){
+        setRuleTarget(ruleDraft,target);
+        ruleDraft["when"]["all"]=Json::array();
+      }
     }
     if(!ruleDraft.contains("outputs"))ruleDraft["outputs"]=Json::array();
     if(!ruleDraft.contains("interval_seconds"))
-      ruleDraft["interval_seconds"]=ruleDraft.contains("bucket")?
+      ruleDraft["interval_seconds"]=ruleDraft.value("target","desktop")=="desktop" && ruleDraft.contains("bucket")?
         bucketConfig["buckets"].value(ruleDraft["bucket"].get<std::string>(),Json::object()).value("interval_seconds",0):0;
     auto when=simplifyCondition(ruleDraft["when"]);
     if(const auto key=when.begin().key();key!="all" && key!="any")when=Json::object({{"all",Json::array({when})}});
@@ -119,7 +141,11 @@
     beginRuleField(next.id);
   }
   static void validateRule(const Json& rule) {
-    auto check=defaultSchedules();check["rules"].push_back(rule);validateSchedules(check);
+    auto check=defaultSchedules();check["rules"].push_back(rule);
+    // Allow editing the other fields before picking a source. Save requires a real source.
+    if(rule.value("bucket","-").empty())check["rules"][0]["bucket"]="pending";
+    if(rule.value("path","-").empty())check["rules"][0]["path"]="/pending";
+    validateSchedules(check);
   }
   Json ruleWithField(const std::string& id,const std::string& draft) const {
     auto next=ruleDraft;
@@ -170,16 +196,32 @@
     }catch(const std::exception& e){status=e.what();}
     invalidate();
   }
-  void saveRule() {
+  void saveRule(std::function<void()> after={},bool confirmed=false) {
     commitAutomationField();
     if(!automationEdit.empty())return;
     try{
+      const auto target=ruleDraft.value("target","desktop");
+      if(target!="desktop" && ruleDraft.contains("bucket")) {
+        const auto id=ruleDraft.value("bucket","");
+        if(id.empty() || loadBuckets().at("buckets").value(id,Json::object()).value("reserved_for","")!=target)
+          throw std::runtime_error("Reserve a bucket for this screen or choose a wallpaper file.");
+      }
+      if(target!="desktop" && ruleDraft.contains("path") && !fs::is_regular_file(ruleDraft.value("path","")))
+        throw std::runtime_error("Choose an existing wallpaper file.");
+      if(target=="greeter" && !confirmed) {
+        openDialog({"Save a public login rule?","All users may see images from this file or bucket.",{
+          {"Cancel",92,ButtonTone::Normal,{}},{"Save rule",114,ButtonTone::Primary,[this,after]{saveRule(after,true);}}},{}});
+        return;
+      }
       auto next=scheduleSettings;auto& rules=next["rules"];
       for(std::size_t i=0;i<rules.size();++i)if(static_cast<int>(i)!=ruleIndex && rules[i].at("id")==ruleDraft.at("id"))
         throw std::runtime_error("Another rule is already called “"+ruleDraft.at("id").get<std::string>()+"”.");
       if(ruleIndex<0)rules.push_back(ruleDraft);else rules[ruleIndex]=ruleDraft;
       saveSchedules(next);scheduleSettings=std::move(next);
-      automationPage="rules";startAutomation();status="Rule saved.";
+      automationPage=ruleFromScreens && target!="desktop"?"screens":"rules";
+      if(target!="desktop")backgroundTargetChoice=target=="greeter";
+      startAutomation();status=target=="desktop"?"Rule saved.":"Rule saved. Manage automatic updates in Lock & Login.";
+      if(after)after();
     }catch(const std::exception& e){status=e.what();}
     invalidate();
   }
@@ -200,11 +242,16 @@
     else {
       const auto id=rule.at("bucket").get<std::string>();
       target=bucketConfig["buckets"].value(id,Json::object()).value("name",id);
-      if(rule.contains("interval_seconds")){
+      if(id.empty())target="Choose a reserved bucket";
+      if(rule.contains("cadence")){
+        const auto cadence=rule.value("cadence","");
+        target+=cadence=="unlock"?" · after unlock":cadence=="session"?" · once per session":" · daily";
+      }else if(rule.contains("interval_seconds")){
         const auto seconds=rule["interval_seconds"].get<long long>();
         target+=seconds?" · changes "+describeInterval(seconds):" · changes once, when the rule starts";
       }
     }
+    if(rule.value("target","desktop")!="desktop")return screenName(rule.value("target",""))+" · "+target;
     std::string displays;
     for(const auto& name:rule.value("outputs",std::vector<std::string>{}))displays+=(displays.empty()?"":", ")+name;
     return "Shows "+target+" · "+(displays.empty()?"all displays":displays);
@@ -223,7 +270,7 @@
     surface(*root,left,140,area,150,rgbHex(appColours.palette.container),12);
     const bool enabled=scheduleSettings.value("enabled",true);
     text(*root,x,153,"Use rules",16,ink,inner-124,TextEllipsize::End,FontWeight::SemiBold);
-    text(*root,x,178,"First match wins. Locks and pauses take priority.",12,muted,inner-124);
+    text(*root,x,178,"First match wins for each screen or display.",12,muted,inner-124);
     onOffPair(right,154,enabled,[this](bool on){
       changeSchedules([on](auto& next){next["enabled"]=on;},on?"Rules are on.":"Rules are off. Displays follow their buckets.");
       if(on)startAutomation();
@@ -247,8 +294,9 @@
       const auto& rule=rules[i];
       const auto id=rule.at("id").get<std::string>();
       const bool on=rule.value("enabled",true);
-      const bool active=enabled && on && std::ranges::any_of(automationStatus.value("outputs",Json::array_t{}),
-        [&](const auto& row){return row.value("schedule_rule","")==id;});
+      const bool active=enabled && on && (automationStatus.value("backgrounds",Json::object()).value(rule.value("target","desktop"),Json::object()).value("schedule_rule","")==id ||
+        std::ranges::any_of(automationStatus.value("outputs",Json::array_t{}),
+        [&](const auto& row){return row.value("schedule_rule","")==id;}));
       surface(*root,left,y,area,114,rgbHex(appColours.palette.container),12);
       const float badgeWidth=active?badge(right-124,y+17,"Active now",rgbHex(appColours.palette.tertiary))+10:0;
       text(*root,x,y+16,id,16,on?ink:muted,inner-124-badgeWidth,TextEllipsize::End,FontWeight::SemiBold);
@@ -446,8 +494,14 @@
     ruleField(left,80,area-250,"/id","Rule name",{},true);
     onOffPair(left+area-122,82,ruleDraft.value("enabled",true),[this](bool on){changeRule([on](auto& rule){rule["enabled"]=on;});});
     primaryButton(left+area-110,80,110,"Save rule",[this]{saveRule();});
-    text(*root,left,126,describeSchedule(ruleDraft["when"]),13,accent,area);
-    text(*root,left,146,ruleResult(ruleDraft),12,muted,area);
+    const auto destination=ruleDraft.value("target","desktop");
+    const bool desktop=destination=="desktop";
+    dropdownButton(left,126,154,{"Desktop","Lock screen","Login screen"},desktop?0:destination=="lockscreen"?1:2,[this,destination](int i){
+      const std::string target=i==0?"desktop":i==1?"lockscreen":"greeter";
+      if(target!=destination)changeRule([&](auto& rule){setRuleTarget(rule,target);});
+    });
+    text(*root,left+166,126,describeSchedule(ruleDraft["when"]),13,accent,area-166);
+    text(*root,left+166,146,ruleResult(ruleDraft),12,muted,area-166);
 
     const bool needsLocation=!scheduleSettings.contains("location") && ruleNeedsLocation(ruleDraft["when"]);
     const float whenTop=182,whenHeight=48+conditionHeight(ruleDraft["when"],inner,true)+(needsLocation?26:0)+14;
@@ -463,34 +517,52 @@
     sectionCard(left,showTop,area,showHeight,"Show");
     float y=showTop+46;
     button(x,y,84,"Bucket",[this,bucket]{
-      if(!bucket)changeRule([this](auto& rule){rule.erase("path");rule["bucket"]=bucketConfig.at("active_bucket");});
+      if(!bucket)changeRule([this](auto& rule){
+        rule.erase("path");rule["bucket"]=bucketConfig.at("active_bucket");
+        if(rule.value("target","desktop")!="desktop")setRuleTarget(rule,rule.value("target",""));
+      });
     },bucket);
     button(x+92,y,120,"Wallpaper file",[this,bucket]{
       if(bucket)changeRule([this](auto& rule){
-        rule.erase("bucket");
-        rule["path"]=filtered.empty()?directory.string():items[filtered[selected]].path;
+        rule.erase("bucket");rule.erase("cadence");
+        if(rule.value("target","desktop")=="desktop")rule["path"]=filtered.empty()?directory.string():items[filtered[selected]].path;
+        else {rule["path"]="";rule["interval_seconds"]=0;}
       });
     },!bucket);
     const float target=wide?x+220:x,targetWidth=wide?inner-220:inner;
     if(!wide)y+=46;
     if(bucket){
-      const auto ids=bucketIds();std::vector<std::string> names;
+      const auto ids=targetBuckets(destination);std::vector<std::string> names;
       for(const auto& id:ids)names.push_back(bucketConfig["buckets"][id]["name"]);
       const auto at=std::ranges::find(ids,ruleDraft["bucket"].get<std::string>());
       const bool missing=at==ids.end();
-      dropdownButton(target,y,targetWidth,names,missing?0:at-ids.begin(),[this,ids](int i){
+      if(ids.empty())text(*root,target,y+11,"Reserve a bucket in Lock & Login first",12,muted,targetWidth);
+      else dropdownButton(target,y,targetWidth,names,missing?0:at-ids.begin(),[this,ids](int i){
         changeRule([&](auto& rule){rule["bucket"]=ids[i];});
       },missing?"Missing bucket. Choose another.":"");
       y+=48;
       // The total can pass through zero while its three fields are edited one at a time.
       const bool timing=automationEdit=="@hours" || automationEdit=="@minutes" || automationEdit=="@seconds";
       const bool repeats=timing || ruleDraft.value("interval_seconds",0)>0;
-      button(x,y,84,"Repeat",[this,repeats]{if(!repeats)changeRule([](auto& rule){rule["interval_seconds"]=1800;});},repeats);
-      button(x+92,y,120,"Change once",[this,repeats]{if(repeats)changeRule([](auto& rule){rule["interval_seconds"]=0;});},!repeats);
+      if(!desktop) {
+        const auto cadence=ruleDraft.value("cadence","");
+        std::vector<std::string> options{"When rule starts","Daily","Once per session","Repeat"};
+        if(destination=="lockscreen")options.push_back("After unlock");
+        dropdownButton(x,y,212,options,repeats?3:cadence=="unlock"?4:cadence=="daily"?1:cadence=="session"?2:0,[this](int i){
+          changeRule([i](auto& rule){
+            rule.erase("cadence");
+            rule["interval_seconds"]=i==3?1800:0;
+            if(i==1 || i==2 || i==4)rule["cadence"]=i==1?"daily":i==2?"session":"unlock";
+          });
+        });
+      }else {
+        button(x,y,84,"Repeat",[this,repeats]{if(!repeats)changeRule([](auto& rule){rule["interval_seconds"]=1800;});},repeats);
+        button(x+92,y,120,"Change once",[this,repeats]{if(repeats)changeRule([](auto& rule){rule["interval_seconds"]=0;});},!repeats);
+      }
       if(repeats){
         text(*root,x+226,y+11,"Every",13,muted,42);
         ruleField(x+268,y,54,"@hours",{}," h");ruleField(x+328,y,54,"@minutes",{}," m");ruleField(x+388,y,54,"@seconds",{}," s");
-      }else text(*root,x+226,y+11,"When the rule starts",13,muted,inner-226);
+      }else if(desktop)text(*root,x+226,y+11,"When the rule starts",13,muted,inner-226);
     }else {
       ruleField(target,y,targetWidth-92,"/path","Wallpaper path");
       button(target+targetWidth-84,y,84,"Browse…",[this]{
@@ -500,6 +572,11 @@
       });
     }
 
+    if(!desktop) {
+      sectionCard(left,displaysTop,area,displaysHeight,screenName(destination));
+      paragraph(x,displaysTop+40,destination=="greeter"?"Images are public. Ballpaper prepares the next login while you are signed in.":"After unlock needs a locker that reports its state to logind. The next image is prepared in advance.",inner,12,3);
+      endScroll();text(*root,left,h-38,status,12,muted,area);return;
+    }
     sectionCard(left,displaysTop,area,displaysHeight,"On displays");
     std::vector<std::string> labels{"All displays"};labels.insert(labels.end(),displays.begin(),displays.end());
     const auto& outputs=ruleDraft["outputs"];

@@ -10,7 +10,7 @@
   void openSchedule(){
     automationPage.clear();automationEdit.clear();otherTimer.clear();openBuckets();schedulePage=true;refreshAutomationStatus();invalidate();
   }
-  bool automationVisible() const { return (bucketsPage && schedulePage && automationPage.empty()) || automationPage=="rules"; }
+  bool automationVisible() const { return (bucketsPage && schedulePage && automationPage.empty()) || automationPage=="rules" || automationPage=="screens"; }
   // Live state for the Automation tabs. Unlike Displays, this never starts the service.
   void refreshAutomationStatus() {
     if(fetchingAutomation)return;
@@ -25,7 +25,7 @@
         if(!automationVisible())return;
         const bool online=state.value("ok",false);
         const auto weather=online?state.value("weather_error",""):std::string{};
-        if(std::exchange(automationChecked,true) && online==automationOnline && weather==automationWeatherError && state.value("outputs",Json())==automationStatus.value("outputs",Json()))return;
+        if(std::exchange(automationChecked,true) && automationPage!="screens" && state.value("backgrounds",Json())==automationStatus.value("backgrounds",Json()) && online==automationOnline && weather==automationWeatherError && state.value("outputs",Json())==automationStatus.value("outputs",Json()))return;
         automationOnline=online;automationWeatherError=weather;automationStatus=state;invalidate();
       });
     });
@@ -38,6 +38,10 @@
       if(automationEdit.empty())openSchedule();
     },!rules);
     button(left+120,80,112,"Rules",[this,rules]{if(!rules && settleTimer())openAutomation("rules");},rules);
+    button(left+240,80,118,"Lock & Login",[this,rules]{
+      if(rules)commitAutomationField();
+      if(automationEdit.empty() && (rules || settleTimer()))openAutomation("screens");
+    });
   }
   void displayTabs(float left,float area) {
     const float cell=std::min(144.F,(area-226)/3);
@@ -64,7 +68,7 @@
     bucketsPage=colors=layerSettings=about=false;editingSearch=editingPath=false;
     try{bucketConfig=loadBuckets();scheduleSettings=loadSchedules();automationPlayback=loadPlaybackPolicy();}catch(const std::exception& e){status=e.what();}
     if(page=="displays")displayCommand(Json::object());
-    else if(page=="rules")refreshAutomationStatus();
+    else if(page=="rules" || page=="screens")refreshAutomationStatus();
     invalidate();
   }
   void displayCommand(Json command) {
@@ -207,6 +211,7 @@
     endScroll();
   }
   void renderAutomation(float left,float area,float h) {
+    if(automationPage=="screens"){renderScreenSchedules(left,area,h);return;}
     if(automationPage=="backgrounds"){renderBackgroundSettings(left,area,h);return;}
     if(automationPage=="greeter-command"){renderGreeterCommand(left,area,h);return;}
     if(automationPage=="displays") {
@@ -218,7 +223,7 @@
       beginScroll(130,h-70,142+outputs.size()*stride);
       const float previewWidth=std::min(360.F,area*.43F);
       const float previewX=left+area-previewWidth-14,bodyX=left+14,bodyWidth=previewX-bodyX-16;
-      const auto ids=bucketIds();
+      const auto ids=targetBuckets();
       std::vector<std::string> names{"Use active bucket"};
       for(const auto& id:ids)names.push_back(bucketConfig["buckets"][id]["name"]);
       float y=142;

@@ -187,7 +187,7 @@ excluded until resumed. The shared wallpaper and random wait survive service
 restarts. Use `ballpaperctl buckets same-wallpaper on` or `off` to script the switch.
 
 **Automation → Swap transition** controls the effect, duration and direction for
-all scheduled changes. Choose **Fixed**, **Random** or **My set** in
+scheduled desktop changes. Choose **Fixed**, **Random** or **My set** in
 the card heading.
 
 **Bucket Timers** sit at the top of the page. The **Shuffle Rules** dropdown chooses
@@ -207,9 +207,11 @@ The **Now** card shows each display's bucket, active rule and rotation state fro
 running service, with one button to pause or resume every display. **Automation → Rules**
 lists conditional rules in the order they are checked. Set **Location** there before using
 sunrise, sunset or weather. Leaving an edited rule asks whether to save it, and deleting
-a rule asks first. Rules are stored in `schedules.toml`.
+a rule asks first. Rules are stored in `schedules.toml`. The destination defaults
+to Desktop. [Lock screen and login rules](backgrounds.md#automatic-screen-updates)
+have independent image selections and can use event-based rotation.
 
-The file stores `interval_seconds` as the fixed wait or minimum, with optional
+For desktop timers, `buckets.toml` stores `interval_seconds` as the fixed wait or minimum, with optional
 `interval_max_seconds` as the maximum. Both are whole seconds, up to 31536000;
 a random range requires a positive minimum no greater than the maximum.
 `rotation_enabled` can disable a schedule without clearing its range. Old files
@@ -230,7 +232,7 @@ Script this with `ballpaperctl buckets add-folder BUCKET FOLDER...` and
 `ballpaperctl buckets remove-folder BUCKET FOLDER...`. Folder paths are stored in
 the bucket's optional `folders` array, alongside individually selected `members`.
 
-Each bucket has a **Layer picker style** dropdown. **Use default** follows the
+Each desktop bucket has a **Layer picker style** dropdown. **Use default** follows the
 layout in use on the **Picker Styles** page; other choices override it for that
 bucket. **Use** on that page sets the current bucket back to **Use default**.
 The picker uses the current workspace's assigned bucket when available. Switching

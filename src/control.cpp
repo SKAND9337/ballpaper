@@ -28,6 +28,7 @@ int main(int argc, char** argv) {
     "       ballpaperctl portal FILE [--set-on background|lockscreen|both]\n"
     "       ballpaperctl backgrounds status | setup swaylock|hyprlock|regreet|sddm|noctalia|noctalia-greeter\n"
     "       ballpaperctl backgrounds enable|disable lockscreen|greeter\n"
+    "       ballpaperctl backgrounds automatic lockscreen|greeter on|off | next lockscreen|greeter\n"
     "       ballpaperctl backgrounds select lockscreen|greeter CONSUMER\n"
     "       ballpaperctl backgrounds set|export lockscreen|greeter FILE\n"
     "       ballpaperctl backgrounds refresh-command [EXECUTABLE ARG...] (empty clears; {image} is the exported snapshot)\n"
@@ -52,6 +53,7 @@ int main(int argc, char** argv) {
     "       ballpaperctl buckets add|remove BUCKET FILE... | rotation BUCKET SECONDS [shuffle|name|name-desc|newest|oldest|manual]\n"
     "       ballpaperctl buckets add-folder|remove-folder BUCKET FOLDER... (includes subfolders)\n"
     "       ballpaperctl buckets same-wallpaper on|off\n"
+    "       ballpaperctl buckets reserve BUCKET desktop|lockscreen|greeter\n"
     "       ballpaperctl buckets picker BUCKET default|slices|depth|wall|hex|sandy|hand|collection|fan\n"
     "       ballpaperctl library list [DIRECTORY] [FILTER.toml] | info FILE | favorite|hide FILE on|off | tags FILE TAG... | notes FILE TEXT\n"
     "       ballpaperctl buckets filter BUCKET FILTER.toml|none | reorder BUCKET FILE... | assign-output BUCKET OUTPUT | unassign-output OUTPUT\n"
@@ -71,6 +73,15 @@ int main(int argc, char** argv) {
       }
       if(action=="status" && argc<=3){std::cout<<backgroundTargetsStatus().dump(2)<<'\n';return 0;}
       if(action=="select" && argc==5){configureBackgroundConsumer(argv[3],argv[4]);std::cout<<backgroundTargetsStatus().dump(2)<<'\n';return 0;}
+      if(action=="automatic" && argc==5 && (std::string(argv[4])=="on" || std::string(argv[4])=="off")) {
+        configureBackgroundAutomation(argv[3],std::string(argv[4])=="on");
+        std::cout<<backgroundTargetsStatus().dump(2)<<'\n';return 0;
+      }
+      if(action=="next" && argc==4) {
+        const auto result=request({{"command","background-next"},{"target",argv[3]}});
+        if(!result.value("ok",false))throw std::runtime_error(result.value("error","Cannot advance screen"));
+        std::cout<<result.dump(2)<<'\n';return 0;
+      }
       if(action=="setup" && argc==4){std::cout<<backgroundSetup(argv[3]);return 0;}
       if((action=="enable" || action=="disable") && argc==4) {
         configureBackgroundTarget(argv[3],action=="enable");std::cout<<backgroundTargetsStatus().dump(2)<<'\n';return 0;
@@ -119,6 +130,7 @@ int main(int argc, char** argv) {
       else if(action=="same-wallpaper" && argc==4 && (std::string(argv[3])=="on" || std::string(argv[3])=="off"))op["enabled"]=std::string(argv[3])=="on";
       else if(action=="create" && argc==4)op["name"]=argv[3];
       else if((action=="activate" || action=="delete") && argc==4)op["bucket"]=argv[3];
+      else if(action=="reserve" && argc==5){op["bucket"]=argv[3];op["target"]=argv[4];}
       else if(action=="picker" && argc==5){op["bucket"]=argv[3];op["view"]=argv[4];}
       else if(action=="rename" && argc==5){op["bucket"]=argv[3];op["name"]=argv[4];}
       else if((action=="add" || action=="remove" || action=="add-folder" || action=="remove-folder") && argc>=5){op["bucket"]=argv[3];op["paths"]=Json::array();for(int i=4;i<argc;++i)op["paths"].push_back(argv[i]);}
