@@ -34,17 +34,29 @@ test -s /usr/share/ballpaper/assets/fonts/noctalia-tabler.ttf
 test -s /usr/share/ballpaper/transitions/studio/environment.rgba
 test -s /usr/share/licenses/ballpaper/LICENSE
 case "$format" in
-    deb) apt-get install -y --no-install-recommends python3 sway grim wtype libgl1-mesa-dri fonts-dejavu-core desktop-file-utils ;;
-    rpm) dnf install -y --setopt=install_weak_deps=False python3 sway grim wtype mesa-dri-drivers dejavu-sans-fonts desktop-file-utils shadow-utils util-linux ;;
-    arch) pacman -S --noconfirm --needed python sway grim wtype mesa ttf-dejavu desktop-file-utils qemu-user ;;
+    deb) apt-get install -y --no-install-recommends python3 binutils sway grim wtype libgl1-mesa-dri fonts-dejavu-core desktop-file-utils ;;
+    rpm) dnf install -y --setopt=install_weak_deps=False python3 binutils sway grim wtype mesa-dri-drivers dejavu-sans-fonts desktop-file-utils shadow-utils util-linux ;;
+    arch) pacman -S --noconfirm --needed python binutils sway grim wtype mesa ttf-dejavu desktop-file-utils qemu-user ;;
 esac
+python3 /source/scripts/ci/check-webp.py /usr/bin/ballpaper /usr/bin/ballpaperd /usr/bin/ballpaperctl /usr/bin/ballpaper-portal
+test -s /usr/share/licenses/ballpaper/libwebp-COPYING
+test -s /usr/share/licenses/ballpaper/libwebp-PATENTS
 if [[ "$format" == arch ]]; then
     # Native smoke tests can hide -march=native mistakes when build and test use
     # the same runner. Nehalem has no AVX/AVX2/AVX-512; fail before publishing.
     for executable in ballpaper ballpaperd ballpaperctl; do
         qemu-x86_64 -cpu Nehalem "/usr/bin/$executable" --help > /dev/null
     done
-    printf '%s\n' 'Installed commands passed on the no-AVX Nehalem CPU model.' > /output/cpu-check.txt
+    # Exercise the codec, not just --help: generic DSP code must run without AVX.
+    /output/recipe/webp-pixels generate /output/cpu-fixtures
+    for source in /output/cpu-fixtures/*.webp; do
+        for size in 17 256; do
+            /output/recipe/webp-pixels "$source" "$size" /output/cpu-native.pixels
+            qemu-x86_64 -cpu Nehalem /output/recipe/webp-pixels "$source" "$size" /output/cpu-nehalem.pixels
+            cmp /output/cpu-native.pixels /output/cpu-nehalem.pixels
+        done
+    done
+    printf '%s\n' 'Installed commands and 40 decoder comparisons passed on the no-AVX Nehalem CPU model.' > /output/cpu-check.txt
 fi
 # Arch's Sway carries CAP_SYS_NICE, outside Docker's capability bounding set.
 # The headless compositor needs no elevated capabilities in this disposable container.
