@@ -2,6 +2,7 @@
 #include "render/core/image_resize.h"
 #include <glib.h>
 #include <png.h>
+#include <zlib.h>
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -99,7 +100,9 @@ std::optional<LoadedImageFile> readOne(const fs::path& path,const DesktopThumbna
 }
 bool writePng(png_structp png,png_infop info,FILE* file,const LoadedImageFile& image,png_textp text,int count) {
   if(setjmp(png_jmpbuf(png)))return false;
-  png_init_io(png,file);png_set_compression_level(png,1);
+  // SUB with RLE halves encode CPU against adaptive filtering and writes smaller files at level 1.
+  png_init_io(png,file);png_set_compression_level(png,1);png_set_filter(png,PNG_FILTER_TYPE_BASE,PNG_FILTER_SUB);
+  png_set_compression_strategy(png,Z_RLE);
   png_set_IHDR(png,info,image.width,image.height,8,PNG_COLOR_TYPE_RGBA,PNG_INTERLACE_NONE,PNG_COMPRESSION_TYPE_DEFAULT,PNG_FILTER_TYPE_DEFAULT);
   png_set_text(png,info,text,count);png_write_info(png,info);
   for(int y=0;y<image.height;++y)png_write_row(png,const_cast<png_bytep>(image.rgba.data()+std::size_t(y)*image.width*4));

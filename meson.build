@@ -75,7 +75,7 @@ community_sources = files(
 community_header = custom_target('community-shaders', input: community_sources, output: 'community_shaders.h',
   command: [find_program('python3'), files('scripts/embed_shaders.py'), '@OUTPUT@', '@INPUT@'])
 native = static_library('ballpaper-native', 'src/runtime.cpp', 'src/decoder.cpp', 'src/desktop_thumbnails.cpp', 'src/thumbnail_warmer.cpp', 'src/background_targets.cpp', 'src/greeter_publish.cpp', 'src/desktop_launcher.cpp', 'src/transition.cpp', 'src/custom_transition.cpp', 'src/selection_effect.cpp', 'src/studio_transition.cpp', 'src/particle_swarm.cpp', studio_header, 'src/community_transition.cpp', community_header,
-  dependencies: [noctalia_ui_dep, dependency('libwebp'), dependency('libturbojpeg', version: '>=2.0'), dependency('libpng'), common_dep])
+  dependencies: [noctalia_ui_dep, dependency('libwebp'), dependency('libturbojpeg', version: '>=2.0'), dependency('libpng'), dependency('zlib'), common_dep])
 native_dep = declare_dependency(link_with: native,
   dependencies: [noctalia_ui_dep, dependency('libwebp'), dependency('libturbojpeg', version: '>=2.0'), dependency('libpng'), common_dep])
 

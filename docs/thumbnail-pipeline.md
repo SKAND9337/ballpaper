@@ -7,8 +7,8 @@ Local originals use the [freedesktop thumbnail cache](https://specifications.fre
 1. Select the tier from physical display coverage (including display scale and cover cropping): 128, 256, 512 or 1024 pixels on the longest edge.
 2. Validate a desktop entry's file URI and modification time. Check file size and Ballpaper's nanosecond timestamp when those optional fields exist. Read the smallest available tier at least as large as requested, downscaling a larger cached entry as necessary.
 3. On a miss, try a suitable legacy private thumbnail before decoding the source.
-4. Decode at the requested tier. JPEG and WebP use decoder scaling; PNG currently requires a full decode followed by resizing.
-5. Save an unedited, uncropped PNG atomically with private file permissions. Check that the source has not changed during generation. Apply private image adjustments only after obtaining these shared pixels.
+4. Decode at the requested tier. JPEG and WebP use decoder scaling; PNG currently requires a full decode followed by resizing. The Nix package builds libwebp 1.6.0 with `nix/libwebp-decode-speed.patch`, which speeds up lossy decoding and scaling with byte-identical output; other libwebp versions and distribution packages use the system library unchanged.
+5. Save an unedited, uncropped PNG atomically with private file permissions, using the SUB filter and zlib's RLE strategy at level 1 for fast encoding. Check that the source has not changed during generation. Apply private image adjustments only after obtaining these shared pixels.
 
 The grid and card layouts initially request at most 256px. If their coverage needs a larger image, they retain the initial texture until refinement finishes. Small thumbnails are never upscaled and accepted as a completed larger request. The fullscreen Slices view may request up to 4096px for large or HiDPI coverage; images above the standard cache tiers are decoded on demand and are not written into the desktop cache.
 

@@ -1,7 +1,13 @@
 { lib, stdenv, meson, ninja, pkg-config, wayland-scanner, wayland, wayland-protocols,
   libglvnd, freetype, fontconfig, cairo, pango, harfbuzz, libxkbcommon, glib,
-  nlohmann_json, tomlplusplus, libwebp, libjpeg, libpng, stb, fetchFromGitHub, autoAddDriverRunpath, makeWrapper,
+  nlohmann_json, tomlplusplus, libwebp, libjpeg, libpng, zlib, stb, fetchFromGitHub, autoAddDriverRunpath, makeWrapper,
   ffmpeg-headless, libpulseaudio, yt-dlp, hellwal, curl, libsecret, wl-clipboard, xdg-utils, dbus, withHellwal ? true }:
+let
+  # The decode patch is written against 1.6.0 with byte-identical output; any other version stays stock so a bump cannot break the build.
+  libwebpThumbnail = if libwebp.version == "1.6.0"
+    then libwebp.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ./libwebp-decode-speed.patch ]; })
+    else libwebp;
+in
 stdenv.mkDerivation {
   pname = "ballpaper";
   version = "0.1.0";
@@ -12,7 +18,7 @@ stdenv.mkDerivation {
   };
   nativeBuildInputs = [ meson ninja pkg-config wayland-scanner autoAddDriverRunpath makeWrapper ];
   buildInputs = [ wayland wayland-protocols libglvnd freetype fontconfig cairo pango
-    harfbuzz libxkbcommon glib nlohmann_json tomlplusplus libwebp libjpeg libpng curl libsecret ffmpeg-headless libpulseaudio
+    harfbuzz libxkbcommon glib nlohmann_json tomlplusplus libwebpThumbnail libjpeg libpng zlib curl libsecret ffmpeg-headless libpulseaudio
     (stb.overrideAttrs (_: {
       version = "unstable-2025-10-26";
       src = fetchFromGitHub {

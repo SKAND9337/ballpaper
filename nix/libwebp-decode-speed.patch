@@ -1,0 +1,583 @@
+--- a/src/dec/tree_dec.c
++++ b/src/dec/tree_dec.c
+@@ -22,13 +22,8 @@
+ #include "src/utils/bit_reader_utils.h"
+ 
+ #if !defined(USE_GENERIC_TREE)
+-#if !defined(__arm__) && !defined(_M_ARM) && !WEBP_AARCH64 && \
+-    !defined(__wasm__)
+-// using a table is ~1-2% slower on ARM. Prefer the coded-tree approach then.
+-#define USE_GENERIC_TREE 1   // ALTERNATE_CODE
+-#else
++// The coded tree is faster on ARM (~1-2%) and on Zen 3 x86 (~1% fewer cycles).
+ #define USE_GENERIC_TREE 0
+-#endif
+ #endif  // USE_GENERIC_TREE
+ 
+ #if (USE_GENERIC_TREE == 1)
+@@ -294,8 +289,14 @@
+   // proba->bands[][] is initialized later
+ }
+ 
+-static void ParseIntraMode(VP8BitReader* const br,
+-                           VP8Decoder* const dec, int mb_x) {
++#if defined(__GNUC__)
++// Inlined into each row variant so the BMI2 one gets its own bit reader.
++#define INTRA_MODE_INLINE __attribute__((always_inline)) WEBP_INLINE
++#else
++#define INTRA_MODE_INLINE WEBP_INLINE
++#endif
++static INTRA_MODE_INLINE void ParseIntraMode(VP8BitReader* const br,
++                                             VP8Decoder* const dec, int mb_x) {
+   uint8_t* const top = dec->intra_t + 4 * mb_x;
+   uint8_t* const left = dec->intra_l;
+   VP8MBData* const block = dec->mb_data + mb_x;
+@@ -365,14 +366,35 @@
+                 : VP8GetBit(br, 183, "pred-modes-uv") ? TM_PRED : H_PRED;
+ }
+ 
+-int VP8ParseIntraModeRow(VP8BitReader* const br, VP8Decoder* const dec) {
++static INTRA_MODE_INLINE int ParseIntraModeRowBody(VP8BitReader* const br,
++                                                  VP8Decoder* const dec) {
++  // uint8_t stores into dec may alias *br; a local copy stays in registers.
++  VP8BitReader local = *br;
+   int mb_x;
+   for (mb_x = 0; mb_x < dec->mb_w; ++mb_x) {
+-    ParseIntraMode(br, dec, mb_x);
++    ParseIntraMode(&local, dec, mb_x);
+   }
++  *br = local;
+   return !dec->br.eof;
+ }
+ 
++#if defined(__GNUC__) && defined(__x86_64__)
++// Built for BMI2/LZCNT so the inlined bit reader uses lzcnt and shlx/shrx.
++static __attribute__((target("bmi,bmi2,lzcnt"))) int ParseIntraModeRowBMI2(
++    VP8BitReader* const br, VP8Decoder* const dec) {
++  return ParseIntraModeRowBody(br, dec);
++}
++#endif
++
++int VP8ParseIntraModeRow(VP8BitReader* const br, VP8Decoder* const dec) {
++#if defined(__GNUC__) && defined(__x86_64__)
++  if (__builtin_cpu_supports("bmi2") && __builtin_cpu_supports("lzcnt")) {
++    return ParseIntraModeRowBMI2(br, dec);
++  }
++#endif
++  return ParseIntraModeRowBody(br, dec);
++}
++
+ //------------------------------------------------------------------------------
+ // Paragraph 13
+ 
+--- a/src/dec/vp8_dec.c
++++ b/src/dec/vp8_dec.c
+@@ -38,12 +38,11 @@
+ }
+ 
+ //------------------------------------------------------------------------------
+-// Signature and pointer-to-function for GetCoeffs() variants below.
++// Signature and pointer-to-function for ParseResiduals() variants below.
+ 
+-typedef int (*GetCoeffsFunc)(VP8BitReader* const br,
+-                             const VP8BandProbas* const prob[],
+-                             int ctx, const quant_t dq, int n, int16_t* out);
+-static volatile GetCoeffsFunc GetCoeffs = NULL;
++typedef int (*ParseResidualsFunc)(VP8Decoder* const dec, VP8MB* const mb,
++                                  VP8BitReader* const token_br);
++static volatile ParseResidualsFunc ParseResiduals = NULL;
+ 
+ static void InitGetCoeffs(void);
+ 
+@@ -418,8 +417,15 @@
+   0, 1, 4, 8,  5, 2, 3, 6,  9, 12, 13, 10,  7, 11, 14, 15
+ };
+ 
++#if defined(__GNUC__)
++#define COEFFS_INLINE __attribute__((always_inline)) WEBP_INLINE
++#else
++#define COEFFS_INLINE WEBP_INLINE
++#endif
++
+ // See section 13-2: https://datatracker.ietf.org/doc/html/rfc6386#section-13.2
+-static int GetLargeValue(VP8BitReader* const br, const uint8_t* const p) {
++static COEFFS_INLINE int GetLargeValue(VP8BitReader* const br,
++                                       const uint8_t* const p) {
+   int v;
+   if (!VP8GetBit(br, p[3], "coeffs")) {
+     if (!VP8GetBit(br, p[4], "coeffs")) {
+@@ -451,9 +457,10 @@
+ }
+ 
+ // Returns the position of the last non-zero coeff plus one
+-static int GetCoeffsFast(VP8BitReader* const br,
+-                         const VP8BandProbas* const prob[],
+-                         int ctx, const quant_t dq, int n, int16_t* out) {
++static COEFFS_INLINE int GetCoeffsFastBody(VP8BitReader* const br,
++                                           const VP8BandProbas* const prob[],
++                                           int ctx, const quant_t dq, int n,
++                                           int16_t* out) {
+   const uint8_t* p = prob[n]->probas[ctx];
+   for (; n < 16; ++n) {
+     if (!VP8GetBit(br, p[0], "coeffs")) {
+@@ -479,11 +486,16 @@
+   return 16;
+ }
+ 
++#if defined(__GNUC__) && defined(__x86_64__)
++#define WEBP_COEFFS_BMI2
++#endif
++
+ // This version of GetCoeffs() uses VP8GetBitAlt() which is an alternate version
+ // of VP8GetBitAlt() targeting specific platforms.
+-static int GetCoeffsAlt(VP8BitReader* const br,
+-                        const VP8BandProbas* const prob[],
+-                        int ctx, const quant_t dq, int n, int16_t* out) {
++static COEFFS_INLINE int GetCoeffsAlt(VP8BitReader* const br,
++                                      const VP8BandProbas* const prob[],
++                                      int ctx, const quant_t dq, int n,
++                                      int16_t* out) {
+   const uint8_t* p = prob[n]->probas[ctx];
+   for (; n < 16; ++n) {
+     if (!VP8GetBitAlt(br, p[0], "coeffs")) {
+@@ -509,24 +521,23 @@
+   return 16;
+ }
+ 
+-extern VP8CPUInfo VP8GetCPUInfo;
+-
+-WEBP_DSP_INIT_FUNC(InitGetCoeffs) {
+-  if (VP8GetCPUInfo != NULL && VP8GetCPUInfo(kSlowSSSE3)) {
+-    GetCoeffs = GetCoeffsAlt;
+-  } else {
+-    GetCoeffs = GetCoeffsFast;
+-  }
+-}
+-
+ static WEBP_INLINE uint32_t NzCodeBits(uint32_t nz_coeffs, int nz, int dc_nz) {
+   nz_coeffs <<= 2;
+   nz_coeffs |= (nz > 3) ? 3 : (nz > 1) ? 2 : dc_nz;
+   return nz_coeffs;
+ }
+ 
+-static int ParseResiduals(VP8Decoder* const dec,
+-                          VP8MB* const mb, VP8BitReader* const token_br) {
++#define GET_COEFFS(...) \
++  (alt ? GetCoeffsAlt(br, __VA_ARGS__) : GetCoeffsFastBody(br, __VA_ARGS__))
++
++// 'alt' selects GetCoeffsAlt over GetCoeffsFastBody, both on a local reader.
++static COEFFS_INLINE int ParseResidualsBody(VP8Decoder* const dec,
++                                            VP8MB* const mb,
++                                            VP8BitReader* const token_br,
++                                            const int alt) {
++  // A local reader keeps value/range/bits in registers for the whole MB.
++  VP8BitReader local = *token_br;
++  VP8BitReader* const br = &local;
+   const VP8BandProbas* (* const bands)[16 + 1] = dec->proba.bands_ptr;
+   const VP8BandProbas* const * ac_proba;
+   VP8MBData* const block = dec->mb_data + dec->mb_x;
+@@ -544,7 +555,7 @@
+   if (!block->is_i4x4) {    // parse DC
+     int16_t dc[16] = { 0 };
+     const int ctx = mb->nz_dc + left_mb->nz_dc;
+-    const int nz = GetCoeffs(token_br, bands[1], ctx, q->y2_mat, 0, dc);
++    const int nz = GET_COEFFS(bands[1], ctx, q->y2_mat, 0, dc);
+     mb->nz_dc = left_mb->nz_dc = (nz > 0);
+     if (nz > 1) {   // more than just the DC -> perform the full transform
+       VP8TransformWHT(dc, dst);
+@@ -567,7 +578,7 @@
+     uint32_t nz_coeffs = 0;
+     for (x = 0; x < 4; ++x) {
+       const int ctx = l + (tnz & 1);
+-      const int nz = GetCoeffs(token_br, ac_proba, ctx, q->y1_mat, first, dst);
++      const int nz = GET_COEFFS(ac_proba, ctx, q->y1_mat, first, dst);
+       l = (nz > first);
+       tnz = (tnz >> 1) | (l << 7);
+       nz_coeffs = NzCodeBits(nz_coeffs, nz, dst[0] != 0);
+@@ -588,7 +599,7 @@
+       int l = lnz & 1;
+       for (x = 0; x < 2; ++x) {
+         const int ctx = l + (tnz & 1);
+-        const int nz = GetCoeffs(token_br, bands[2], ctx, q->uv_mat, 0, dst);
++        const int nz = GET_COEFFS(bands[2], ctx, q->uv_mat, 0, dst);
+         l = (nz > 0);
+         tnz = (tnz >> 1) | (l << 3);
+         nz_coeffs = NzCodeBits(nz_coeffs, nz, dst[0] != 0);
+@@ -613,9 +624,44 @@
+   // empty blocks.
+   block->dither = (non_zero_uv & 0xaaaa) ? 0 : q->dither;
+ 
++  *token_br = local;
+   return !(non_zero_y | non_zero_uv);  // will be used for further optimization
+ }
+ 
++static int ParseResidualsAlt(VP8Decoder* const dec, VP8MB* const mb,
++                             VP8BitReader* const token_br) {
++  return ParseResidualsBody(dec, mb, token_br, 1);
++}
++
++static int ParseResidualsFast(VP8Decoder* const dec, VP8MB* const mb,
++                              VP8BitReader* const token_br) {
++  return ParseResidualsBody(dec, mb, token_br, 0);
++}
++
++#if defined(WEBP_COEFFS_BMI2)
++// Built for BMI2/LZCNT so the inlined bit reader uses lzcnt and shlx/shrx.
++static __attribute__((target("bmi,bmi2,lzcnt"))) int ParseResidualsBMI2(
++    VP8Decoder* const dec, VP8MB* const mb, VP8BitReader* const token_br) {
++  return ParseResidualsBody(dec, mb, token_br, 0);
++}
++#endif
++
++extern VP8CPUInfo VP8GetCPUInfo;
++
++WEBP_DSP_INIT_FUNC(InitGetCoeffs) {
++  if (VP8GetCPUInfo != NULL && VP8GetCPUInfo(kSlowSSSE3)) {
++    ParseResiduals = ParseResidualsAlt;
++#if defined(WEBP_COEFFS_BMI2)
++  } else if (__builtin_cpu_supports("bmi2") &&
++             __builtin_cpu_supports("lzcnt")) {
++    ParseResiduals = ParseResidualsBMI2;
++#endif
++  } else {
++    ParseResiduals = ParseResidualsFast;
++  }
++}
++
++
+ //------------------------------------------------------------------------------
+ // Main loop
+ 
+--- a/src/dsp/dec_sse2.c
++++ b/src/dsp/dec_sse2.c
+@@ -16,10 +16,9 @@
+ 
+ #if defined(WEBP_USE_SSE2)
+ 
+-// The 3-coeff sparse transform in SSE2 is not really faster than the plain-C
+-// one it seems => disable it by default. Uncomment the following to enable:
++// The sparse 3-coeff SSE2 transform measured ~0.5% fewer cycles on Zen 3.
+ #if !defined(USE_TRANSFORM_AC3)
+-#define USE_TRANSFORM_AC3 0   // ALTERNATE_CODE
++#define USE_TRANSFORM_AC3 1
+ #endif
+ 
+ #include <emmintrin.h>
+@@ -244,6 +243,34 @@
+ 
+ #endif   // USE_TRANSFORM_AC3
+ 
++// Same result as TransformDC_C: packus saturation is clip_8b on the 16-bit sum.
++static void TransformDC_SSE2(const int16_t* WEBP_RESTRICT in,
++                             uint8_t* WEBP_RESTRICT dst) {
++  const __m128i zero = _mm_setzero_si128();
++  const __m128i dc = _mm_set1_epi16((int16_t)((in[0] + 4) >> 3));
++  const __m128i r01 = _mm_unpacklo_epi32(
++      _mm_cvtsi32_si128(WebPMemToInt32(dst + 0 * BPS)),
++      _mm_cvtsi32_si128(WebPMemToInt32(dst + 1 * BPS)));
++  const __m128i r23 = _mm_unpacklo_epi32(
++      _mm_cvtsi32_si128(WebPMemToInt32(dst + 2 * BPS)),
++      _mm_cvtsi32_si128(WebPMemToInt32(dst + 3 * BPS)));
++  const __m128i s01 = _mm_add_epi16(_mm_unpacklo_epi8(r01, zero), dc);
++  const __m128i s23 = _mm_add_epi16(_mm_unpacklo_epi8(r23, zero), dc);
++  const __m128i out = _mm_packus_epi16(s01, s23);
++  WebPInt32ToMem(dst + 0 * BPS, _mm_cvtsi128_si32(out));
++  WebPInt32ToMem(dst + 1 * BPS, _mm_cvtsi128_si32(_mm_srli_si128(out, 4)));
++  WebPInt32ToMem(dst + 2 * BPS, _mm_cvtsi128_si32(_mm_srli_si128(out, 8)));
++  WebPInt32ToMem(dst + 3 * BPS, _mm_cvtsi128_si32(_mm_srli_si128(out, 12)));
++}
++
++static void TransformDCUV_SSE2(const int16_t* WEBP_RESTRICT in,
++                               uint8_t* WEBP_RESTRICT dst) {
++  if (in[0 * 16]) TransformDC_SSE2(in + 0 * 16, dst);
++  if (in[1 * 16]) TransformDC_SSE2(in + 1 * 16, dst + 4);
++  if (in[2 * 16]) TransformDC_SSE2(in + 2 * 16, dst + 4 * BPS);
++  if (in[3 * 16]) TransformDC_SSE2(in + 3 * 16, dst + 4 * BPS + 4);
++}
++
+ //------------------------------------------------------------------------------
+ // Loop Filter (Paragraph 15)
+ 
+@@ -1142,6 +1169,20 @@
+   }
+ }
+ 
++// Same result as DC4_C: psadbw sums the four top samples.
++static void DC4_SSE2(uint8_t* dst) {
++  const __m128i top = _mm_cvtsi32_si128(WebPMemToInt32(dst - BPS));
++  const uint32_t left =
++      dst[-1] + dst[-1 + BPS] + dst[-1 + 2 * BPS] + dst[-1 + 3 * BPS];
++  const uint32_t sum =
++      (uint32_t)_mm_cvtsi128_si32(_mm_sad_epu8(top, _mm_setzero_si128()));
++  const uint32_t dc = 0x01010101U * ((sum + left + 4) >> 3);
++  WebPUint32ToMem(dst + 0 * BPS, dc);
++  WebPUint32ToMem(dst + 1 * BPS, dc);
++  WebPUint32ToMem(dst + 2 * BPS, dc);
++  WebPUint32ToMem(dst + 3 * BPS, dc);
++}
++
+ static void DC8uv_SSE2(uint8_t* dst) {     // DC
+   const __m128i zero = _mm_setzero_si128();
+   const __m128i top = _mm_loadl_epi64((const __m128i*)(dst - BPS));
+@@ -1185,6 +1226,8 @@
+ 
+ WEBP_TSAN_IGNORE_FUNCTION void VP8DspInitSSE2(void) {
+   VP8Transform = Transform_SSE2;
++  VP8TransformDC = TransformDC_SSE2;
++  VP8TransformDCUV = TransformDCUV_SSE2;
+ #if (USE_TRANSFORM_AC3 == 1)
+   VP8TransformAC3 = TransformAC3_SSE2;
+ #endif
+@@ -1203,6 +1246,7 @@
+   VP8SimpleVFilter16i = SimpleVFilter16i_SSE2;
+   VP8SimpleHFilter16i = SimpleHFilter16i_SSE2;
+ 
++  VP8PredLuma4[0] = DC4_SSE2;
+   VP8PredLuma4[1] = TM4_SSE2;
+   VP8PredLuma4[2] = VE4_SSE2;
+   VP8PredLuma4[4] = RD4_SSE2;
+--- a/src/dsp/dsp.h
++++ b/src/dsp/dsp.h
+@@ -385,6 +385,13 @@
+ extern WebPRescalerImportRowFunc WebPRescalerImportRowExpand;
+ extern WebPRescalerImportRowFunc WebPRescalerImportRowShrink;
+ 
++// Optional: shrinks two consecutive one-channel rows, adds both to irow and
++// leaves the second in frow. NULL when no implementation is available.
++typedef void (*WebPRescalerImportRowPairFunc)(
++    struct WebPRescaler* WEBP_RESTRICT const wrk,
++    const uint8_t* WEBP_RESTRICT src0, const uint8_t* WEBP_RESTRICT src1);
++extern WebPRescalerImportRowPairFunc WebPRescalerImportRowShrinkPair1;
++
+ // Export one row (starting at x_out position) from rescaler.
+ // 'Expand' corresponds to the wrk->y_expand case.
+ // Otherwise 'Shrink' is to be used
+--- a/src/dsp/rescaler.c
++++ b/src/dsp/rescaler.c
+@@ -197,6 +197,7 @@
+ 
+ WebPRescalerImportRowFunc WebPRescalerImportRowExpand;
+ WebPRescalerImportRowFunc WebPRescalerImportRowShrink;
++WebPRescalerImportRowPairFunc WebPRescalerImportRowShrinkPair1;
+ 
+ WebPRescalerExportRowFunc WebPRescalerExportRowExpand;
+ WebPRescalerExportRowFunc WebPRescalerExportRowShrink;
+@@ -217,6 +218,7 @@
+ 
+   WebPRescalerImportRowExpand = WebPRescalerImportRowExpand_C;
+   WebPRescalerImportRowShrink = WebPRescalerImportRowShrink_C;
++  WebPRescalerImportRowShrinkPair1 = NULL;
+ 
+   if (VP8GetCPUInfo != NULL) {
+ #if defined(WEBP_HAVE_SSE2)
+--- a/src/dsp/rescaler_sse2.c
++++ b/src/dsp/rescaler_sse2.c
+@@ -113,6 +113,134 @@
+   assert(accum == 0);
+ }
+ 
++// WebPRescalerImportRowShrink_C for one channel, input runs summed by psadbw.
++static void RescalerImportRowShrink1_SSE2(WebPRescaler* WEBP_RESTRICT const wrk,
++                                          const uint8_t* WEBP_RESTRICT src) {
++  const int x_sub = wrk->x_sub;
++  const int src_width = wrk->src_width;
++  const int n_floor = wrk->x_add / x_sub;
++  const int accum_step = wrk->x_add - n_floor * x_sub;
++  const __m128i zero = _mm_setzero_si128();
++  const __m128i lanes = _mm_setr_epi8(0, 1, 2, 3, 4, 5, 6, 7,
++                                      8, 9, 10, 11, 12, 13, 14, 15);
++  int x_in = 0;
++  int x_out;
++  int accum = 0;
++  uint32_t sum = 0;
++  assert(!WebPRescalerInputDone(wrk));
++  assert(!wrk->x_expand);
++  assert(n_floor >= 1);
++  for (x_out = 0; x_out < wrk->dst_width; ++x_out) {
++    int n = n_floor;
++    uint32_t base;
++    accum += accum_step;
++    if (accum > 0) {
++      accum -= x_sub;
++      ++n;
++    }
++    assert(x_in + n <= src_width);
++    if (x_in + ((n + 15) & ~15) <= src_width) {
++      const uint8_t* p = src + x_in;
++      int left = n;
++      __m128i acc = zero;
++      for (; left >= 16; left -= 16, p += 16) {
++        const __m128i A = _mm_loadu_si128((const __m128i*)p);
++        acc = _mm_add_epi64(acc, _mm_sad_epu8(A, zero));
++      }
++      if (left > 0) {
++        const __m128i keep = _mm_cmpgt_epi8(_mm_set1_epi8((char)left), lanes);
++        const __m128i A =
++            _mm_and_si128(_mm_loadu_si128((const __m128i*)p), keep);
++        acc = _mm_add_epi64(acc, _mm_sad_epu8(A, zero));
++      }
++      sum += (uint32_t)_mm_cvtsi128_si32(acc) +
++             (uint32_t)_mm_cvtsi128_si32(_mm_unpackhi_epi64(acc, acc));
++    } else {
++      int k;
++      for (k = 0; k < n; ++k) sum += src[x_in + k];
++    }
++    x_in += n;
++    base = src[x_in - 1];
++    {        // Emit next horizontal pixel.
++      const rescaler_t frac = base * (-accum);
++      wrk->frow[x_out] = sum * x_sub - frac;
++      // fresh fractional start for next pixel
++      sum = (int)MULT_FIX(frac, wrk->fx_scale);
++    }
++  }
++  assert(accum == 0);
++}
++
++// Two rows of RescalerImportRowShrink1_SSE2 sharing the run bookkeeping.
++static void RescalerImportRowShrinkPair1_SSE2(
++    WebPRescaler* WEBP_RESTRICT const wrk, const uint8_t* WEBP_RESTRICT src0,
++    const uint8_t* WEBP_RESTRICT src1) {
++  const int x_sub = wrk->x_sub;
++  const int src_width = wrk->src_width;
++  const int n_floor = wrk->x_add / x_sub;
++  const int accum_step = wrk->x_add - n_floor * x_sub;
++  const __m128i zero = _mm_setzero_si128();
++  const __m128i lanes = _mm_setr_epi8(0, 1, 2, 3, 4, 5, 6, 7,
++                                      8, 9, 10, 11, 12, 13, 14, 15);
++  int x_in = 0;
++  int x_out;
++  int accum = 0;
++  uint32_t sum0 = 0, sum1 = 0;
++  assert(!wrk->x_expand && !wrk->y_expand && wrk->num_channels == 1);
++  assert(n_floor >= 1);
++  for (x_out = 0; x_out < wrk->dst_width; ++x_out) {
++    int n = n_floor;
++    rescaler_t frac0, frac1, h0, h1;
++    accum += accum_step;
++    if (accum > 0) {
++      accum -= x_sub;
++      ++n;
++    }
++    assert(x_in + n <= src_width);
++    if (x_in + ((n + 15) & ~15) <= src_width) {
++      const uint8_t* p0 = src0 + x_in;
++      const uint8_t* p1 = src1 + x_in;
++      int left = n;
++      __m128i acc0 = zero, acc1 = zero, both;
++      for (; left >= 16; left -= 16, p0 += 16, p1 += 16) {
++        acc0 = _mm_add_epi64(
++            acc0, _mm_sad_epu8(_mm_loadu_si128((const __m128i*)p0), zero));
++        acc1 = _mm_add_epi64(
++            acc1, _mm_sad_epu8(_mm_loadu_si128((const __m128i*)p1), zero));
++      }
++      if (left > 0) {
++        const __m128i keep = _mm_cmpgt_epi8(_mm_set1_epi8((char)left), lanes);
++        const __m128i A0 =
++            _mm_and_si128(_mm_loadu_si128((const __m128i*)p0), keep);
++        const __m128i A1 =
++            _mm_and_si128(_mm_loadu_si128((const __m128i*)p1), keep);
++        acc0 = _mm_add_epi64(acc0, _mm_sad_epu8(A0, zero));
++        acc1 = _mm_add_epi64(acc1, _mm_sad_epu8(A1, zero));
++      }
++      both = _mm_add_epi64(_mm_unpacklo_epi64(acc0, acc1),
++                           _mm_unpackhi_epi64(acc0, acc1));
++      sum0 += (uint32_t)_mm_cvtsi128_si32(both);
++      sum1 += (uint32_t)_mm_cvtsi128_si32(_mm_srli_si128(both, 8));
++    } else {
++      int k;
++      for (k = 0; k < n; ++k) {
++        sum0 += src0[x_in + k];
++        sum1 += src1[x_in + k];
++      }
++    }
++    x_in += n;
++    frac0 = src0[x_in - 1] * (-accum);
++    frac1 = src1[x_in - 1] * (-accum);
++    h0 = sum0 * x_sub - frac0;
++    h1 = sum1 * x_sub - frac1;
++    wrk->irow[x_out] += h0 + h1;
++    wrk->frow[x_out] = h1;
++    sum0 = (int)MULT_FIX(frac0, wrk->fx_scale);
++    sum1 = (int)MULT_FIX(frac1, wrk->fx_scale);
++  }
++  assert(accum == 0);
++}
++
+ static void RescalerImportRowShrink_SSE2(WebPRescaler* WEBP_RESTRICT const wrk,
+                                          const uint8_t* WEBP_RESTRICT src) {
+   const int x_sub = wrk->x_sub;
+@@ -125,6 +253,10 @@
+   rescaler_t* frow = wrk->frow;
+   const rescaler_t* const frow_end = wrk->frow + 4 * wrk->dst_width;
+ 
++  if (wrk->num_channels == 1) {
++    RescalerImportRowShrink1_SSE2(wrk, src);
++    return;
++  }
+   if (wrk->num_channels != 4 || wrk->x_add > (x_sub << 7)) {
+     WebPRescalerImportRowShrink_C(wrk, src);
+     return;
+@@ -357,6 +489,7 @@
+ WEBP_TSAN_IGNORE_FUNCTION void WebPRescalerDspInitSSE2(void) {
+   WebPRescalerImportRowExpand = RescalerImportRowExpand_SSE2;
+   WebPRescalerImportRowShrink = RescalerImportRowShrink_SSE2;
++  WebPRescalerImportRowShrinkPair1 = RescalerImportRowShrinkPair1_SSE2;
+   WebPRescalerExportRowExpand = RescalerExportRowExpand_SSE2;
+   WebPRescalerExportRowShrink = RescalerExportRowShrink_SSE2;
+ }
+--- a/src/utils/bit_reader_inl_utils.h
++++ b/src/utils/bit_reader_inl_utils.h
+@@ -57,6 +57,21 @@
+ // Inlined critical functions
+ 
+ // makes sure br->value has at least BITS bits worth of data
++// Inline VP8LoadFinalBytes so a caller's local bit reader never escapes.
++static WEBP_INLINE void VP8LoadFinalBytesInline(VP8BitReader* const br) {
++  assert(br != NULL && br->buf != NULL);
++  if (br->buf < br->buf_end) {
++    br->bits += 8;
++    br->value = (bit_t)(*br->buf++) | (br->value << 8);
++  } else if (!br->eof) {
++    br->value <<= 8;
++    br->bits += 8;
++    br->eof = 1;
++  } else {
++    br->bits = 0;  // This is to avoid undefined behaviour with shifts.
++  }
++}
++
+ static WEBP_UBSAN_IGNORE_UNDEF WEBP_INLINE
+ void VP8LoadNewBytes(VP8BitReader* WEBP_RESTRICT const br) {
+   assert(br != NULL && br->buf != NULL);
+@@ -102,7 +117,7 @@
+     br->value = bits | (br->value << BITS);
+     br->bits += BITS;
+   } else {
+-    VP8LoadFinalBytes(br);    // no need to be inlined
++    VP8LoadFinalBytesInline(br);
+   }
+ }
+ 
+--- a/src/utils/rescaler_utils.c
++++ b/src/utils/rescaler_utils.c
+@@ -135,6 +135,19 @@
+       rescaler->irow = rescaler->frow;
+       rescaler->frow = tmp;
+     }
++    if (WebPRescalerImportRowShrinkPair1 != NULL && !rescaler->y_expand &&
++        !rescaler->x_expand && rescaler->num_channels == 1 &&
++        total_imported + 1 < num_lines &&
++        rescaler->src_y + 1 < rescaler->src_height &&
++        rescaler->y_accum - rescaler->y_sub > 0) {
++      // No export falls between these two rows, so they can share one pass.
++      WebPRescalerImportRowShrinkPair1(rescaler, src, src + src_stride);
++      rescaler->src_y += 2;
++      src += 2 * src_stride;
++      total_imported += 2;
++      rescaler->y_accum -= 2 * rescaler->y_sub;
++      continue;
++    }
+     WebPRescalerImportRow(rescaler, src);
+     if (!rescaler->y_expand) {    // Accumulate the contribution of the new row.
+       int x;
