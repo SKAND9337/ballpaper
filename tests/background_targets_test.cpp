@@ -1,12 +1,14 @@
 #include "background_targets.h"
 #include "background_schedule.h"
 #include "decoder.h"
+#include "event_hooks.h"
 #include "greeter_publish.h"
 #include <cairo.h>
 #include <png.h>
 #include <fstream>
 #include <iostream>
 #include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 using namespace ballpaper;
 void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
@@ -34,7 +36,46 @@ void adjustedLockImage(const fs::path& root) {
   fails([&]{exportAdjustedImage(source,output,{});});
   check(bytes(source)==original && loadImageAdjustments(source)==settings,"Export modified the source or edits");
 }
+void hookBurst(const fs::path& root) {
+  // Use this executable as a gate-controlled ballpaperctl, with the real Child supervisor.
+  fs::create_symlink(fs::read_symlink("/proc/self/exe"),root/"ballpaperctl");
+  setenv("PATH",root.c_str(),1);
+  setLockScreenWallpaperHook(true);
+  EventHooks hooks;
+  const auto gate=root/"release",log=root/"calls";
+  const auto wait=[&](auto done) {
+    for(int n=0;n<500;++n) {
+      hooks.tick();
+      if(done())return;
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    throw std::runtime_error("Timed out waiting for wallpaper hook");
+  };
+  const auto emit=[&](const std::string& name){hooks.emit("wallpaper","DP-1",{{"path",(root/name).string()}});};
+  emit("first");
+  wait([&]{return bytes(log)=="first\n";});
+  for(int i=0;i<12;++i)emit(std::to_string(i));
+  emit("last");
+  check(hooks.status()["running"]==1 && hooks.status()["lockscreen_pending"]==true,"Burst launched duplicate workers");
+  std::ofstream(gate).close();
+  wait([&]{return hooks.status()["running"]==0;});
+  check(bytes(log)=="first\nlast\n" && hooks.status()["error"]=="","Failed to coalesce lock updates");
+  fs::remove(gate);
+  emit("again");
+  wait([&]{return bytes(log).ends_with("again\n");});
+  emit("cancelled");
+  setLockScreenWallpaperHook(false);
+  std::ofstream(gate).close();
+  wait([&]{return hooks.status()["running"]==0;});
+  check(bytes(log).ends_with("again\n"),"Disabled hook applied a pending update");
+}
 int main(int argc,char** argv) {
+  if(argc==5 && std::string(argv[1])=="backgrounds" && std::string(argv[2])=="set" && std::string(argv[3])=="lockscreen") {
+    const fs::path path=argv[4];
+    std::ofstream(path.parent_path()/"calls",std::ios::app)<<path.filename().string()<<'\n';
+    while(!fs::exists(path.parent_path()/"release"))std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    return 0;
+  }
   if(argc==2 && std::string(argv[1])=="--fail-refresh")return 2;
   if(argc==6 && std::string(argv[1])=="--capture-refresh") {
     std::ofstream(argv[2])<<Json({argv[3],argv[4],argv[5]}).dump();return 0;
@@ -43,6 +84,7 @@ int main(int argc,char** argv) {
   const fs::path root=dir;
   struct Cleanup {fs::path path;~Cleanup(){fs::remove_all(path);}} cleanup{root};
   try {
+    setenv("XDG_RUNTIME_DIR",root.c_str(),1);
     setenv("XDG_STATE_HOME",(root/"state").c_str(),1);setenv("XDG_CONFIG_HOME",(root/"config").c_str(),1);
     setenv("XDG_CACHE_HOME",(root/"cache").c_str(),1);
     const auto source=root/"image ' $ strange.png";
@@ -75,7 +117,7 @@ int main(int argc,char** argv) {
     check(!fs::equivalent(copied,source),"Lock image must not alias the source");
     const auto truncatedSource=root/"truncated.png";
     std::ofstream(truncatedSource,std::ios::binary)<<bytes(source).substr(0,48);
-    check(!copyLockScreenPng(truncatedSource,root/"staged.png"),"Copied an incomplete PNG");
+    fails([&]{copyLockScreenPng(truncatedSource,root/"staged.png");});
     check(!fs::exists(root/"staged.png"),"Rejected copy left a partial file");
     saveImageAdjustments(source,{120});
     const auto result=setBackgroundImage(source,"lockscreen",alive);
@@ -148,6 +190,7 @@ int main(int argc,char** argv) {
     fs::remove(destination/"greeter.png");fs::create_symlink(source,destination/"greeter.png");
     fails([&]{publishGreeterPng(image,destination,getuid());});
     configureBackgroundTarget("lockscreen",false);fails([&]{requireBackgroundTarget("lockscreen");});
+    hookBurst(root);
     std::cout<<"Portable background export and greeter publication checks passed\n";return 0;
   }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

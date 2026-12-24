@@ -110,13 +110,18 @@ rendered pixels on two headless displays for Slices and Wall.
 switch, shared shuffle and random timing on two monitors, restart persistence,
 manual choices, pause/stop/resume, independent mode and compact controls.
 
-## Measuring experimental lock screen exports
+## Measuring lock screen exports
 
 Compare two Meson release builds with the same compiler, inputs and saved
 settings. Give the test a temporary home and private XDG configuration, cache,
 state and runtime directories. Use `ballpaperctl backgrounds export lockscreen FILE`
 to measure the export without running a wallpaper hook or refreshing a locker.
 The command replaces the lock screen PNG in the selected state directory.
+
+Run `meson test -C build background-exports background-targets` to check
+damaged PNG streams, the large-image compression fallback, competing CLI
+commands and rapid wallpaper changes. The large-image test generates an
+8000 × 6000 image with identical rows that Sub filtering compresses poorly.
 
 For a direct copy, compare the exported bytes with an unadjusted static PNG.
 For a full export, save the following TOML with
