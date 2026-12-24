@@ -17,6 +17,8 @@ edit or verify another application's configuration. An exported image alone does
 not connect a locker or greeter. Legacy enabled targets without a consumer
 selection must be configured through this flow before further updates.
 
+![Lock and Login with the Lock screen tab selected and setup required before choosing an image](../website/assets/screenshots/lock-login.webp)
+
 After enabling exports, select **Choose from Library** on the setup page or
 in **Lock & Login**. The heading shows which screen you are choosing for.
 Search your local Library, filter by favourites or switch between regular

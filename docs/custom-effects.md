@@ -1,9 +1,11 @@
 # Custom effects
 
-Open **Effects → Import effect…**, paste the path to a JSON effect package or
+Open **Transitions → My effects → Import effect…**, paste the path to a JSON effect package or
 `.glsl` file, then choose **Import & preview**. Ballpaper compiles the shader
 before adding it. A failed import displays the compiler's message and leaves
 My effects unchanged.
+
+![The My effects tab in Transitions with import and search controls above the effect cards](../website/assets/screenshots/transitions.webp)
 
 Importing does not change your desktop default. Preview the result, adjust its
 duration and direction, then **Save** to use it for future wallpaper changes.

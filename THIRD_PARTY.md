@@ -128,6 +128,10 @@ for YouTube discovery and downloads. Nix pins package versions through `flake.lo
 Wallhaven API results and downloaded artwork have their own authors and rights;
 source URLs are retained beside downloads. libcurl supplies HTTPS transport.
 
+See the [wallpaper credits](website/assets/screenshots/CREDITS.md) for the
+Wallhaven sources shown in the documentation and website screenshots.
+Ballpaper's MIT licence does not cover this artwork.
+
 ## Background-effect protocol
 
 Client bindings for `ext-background-effect-v1` are generated from the installed

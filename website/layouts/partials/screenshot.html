@@ -1,0 +1,5 @@
+{{- $image := resources.Get .path -}}
+{{- if not $image }}{{ errorf "Missing screenshot %q" .path }}{{ end -}}
+<a class="screenshot" href="{{ $image.RelPermalink }}" title="View full size">
+  <img loading="lazy" src="{{ $image.RelPermalink }}" width="{{ $image.Width }}" height="{{ $image.Height }}" alt="{{ .alt }}">
+</a>

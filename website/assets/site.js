@@ -34,3 +34,26 @@ if (search) {
     }
   });
 }
+
+const gallery = document.querySelector('.gallery');
+if (gallery) {
+  const preview = gallery.querySelector('.gallery-preview');
+  const image = preview.querySelector('img');
+  const caption = gallery.querySelector('figcaption span');
+  const fullSize = gallery.querySelector('figcaption a');
+  const views = gallery.querySelectorAll('.gallery-views a');
+  let current = views[0];
+  current.setAttribute('aria-current', 'true');
+  for (const view of views) {
+    view.addEventListener('click', event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      current.removeAttribute('aria-current');
+      current = view;
+      current.setAttribute('aria-current', 'true');
+      preview.href = fullSize.href = image.src = view.href;
+      image.alt = view.dataset.description;
+      caption.textContent = view.title;
+    });
+  }
+}

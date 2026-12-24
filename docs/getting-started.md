@@ -16,11 +16,16 @@ launch only. Press **Ctrl+F** to search by name.
 
 ## Browse and apply
 
+The Library opens in **Wall** view the first time you run Ballpaper. The outline
+marks the selected wallpaper. Above the grid, use **All displays** to target
+one display and **Fit** to adjust scaling.
+
+![Wall view with the fjord selected in the bottom row and wallpaper controls below the grid](../website/assets/screenshots/view-wall.webp)
+
 Click a wallpaper to apply it. To browse first, use the arrow keys, **Z/X**, or the
-wheel. Use **Preview** or **Space** to see the whole image, and **Back** or
-**Escape** to return to the gallery. Choose **Set wallpaper** or press **Enter**
-to apply the selected wallpaper. Use the
-**All displays** menu to target one display and the **Fit** menu to adjust scaling.
+wheel. Choose **Preview** below the grid or press **Space** to see the whole
+image. Use **Back** or **Escape** to return to the gallery. Choose
+**Set wallpaper** or press **Enter** to apply the selected wallpaper.
 
 Right-click a wallpaper for **Details**, **Download** and **Favourite & keep**
 (Wallhaven), or the local favourite action. **Menu** or **Shift+F10** opens the
@@ -42,7 +47,7 @@ Open **Video Wallpaper** to choose audio and battery behaviour. Drag the battery
 slider or enter a whole percentage and press **Enter**. A limit of 0 disables
 the threshold.
 
-The library starts in Wall view. Open the **View** menu to choose another layout.
+Open the layout menu above the grid (initially labelled **Wall**) to change views.
 The nine layouts are Slices, Depth, Wall, Hex, Sandy, Hand, Collection, Fan and
 Globe. Press **1–9** to select a layout or **G/Tab** to cycle. Your selected wallpaper,
 search and display target stay selected when you switch.
@@ -58,13 +63,15 @@ Closing the picker leaves the wallpaper daemon running.
 
 ```sh
 ballpaper --layer
-ballpaper --layer --view fan
+ballpaper --layer --view hand
 ```
 
 The layer shows wallpaper cards over your desktop. Click or press Enter to apply
 and close; Escape cancels. Add `--output DP-1` to choose a particular output.
 Bind `ballpaper --layer` to a shortcut in your compositor for quick access.
 Pressing the shortcut again while the picker is open leaves that picker in place.
+
+![The Hand layout spreads wallpaper cards over the desktop without the Library toolbar](../website/assets/screenshots/layer-hand.webp)
 
 ## Make it yours
 
@@ -89,6 +96,9 @@ fullscreen picker and Library to one, or **Customise** to change how it looks. T
 editor keeps a live preview beside three tabs: **Layout** (drag the preview to
 change position, height, size or angle, or use the sliders), **Appearance**
 (corners and borders) and **Animation**.
+
+![Picker Styles with all nine layouts and the Globe card marked In use](../website/assets/screenshots/picker-styles.webp)
+
 Depth, Sandy, Hand and Collection have a **Selected wallpaper** card in **Layout**.
 **Selected size** offers **Same as other cards**, **Custom size** or **Fixed shape**.
 Cards keep their proportions unless **Separate width & height** is selected.
@@ -217,6 +227,8 @@ minutes and seconds, and use **On** or **Off** to start or stop a timer. Open
 **Workspaces** to assign a bucket or choose a fixed image for each Umbriel workspace. Assignments
 follow workspace moves between displays. Use named workspaces, including globally
 named numbers, for assignments that persist across compositor restarts.
+
+![Automation showing the timer for All wallpapers and the swap transition settings](../website/assets/screenshots/automation.webp)
 
 See the [complete bucket guide](../README.md#buckets-workspaces-and-automatic-rotation)
 for workspace identity, commands and timer details.

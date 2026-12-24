@@ -83,6 +83,8 @@ holding. The service installs the same image beneath it before windows return.
 Legacy `selection_effect` and `selection_duration_ms` fields are ignored and
 omitted on the next save.
 
+![Slices animation editor with a live preview and separate departure, expansion and hold settings](../website/assets/screenshots/slices-animation.webp)
+
 Wallpaper transitions play behind application windows for automatic rotation.
 Library and Wallhaven selections play their own saved transition above the app,
 then reveal your windows. Choose it through **Transition settings…** in the Library;

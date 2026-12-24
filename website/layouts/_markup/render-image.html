@@ -1,0 +1,6 @@
+{{- $path := strings.TrimPrefix "website/assets/" (strings.TrimPrefix "../" .Destination) -}}
+{{- if strings.HasPrefix $path "screenshots/" -}}
+  {{- partial "screenshot.html" (dict "path" $path "alt" .PlainText) -}}
+{{- else -}}
+  <img src="{{ .Destination | safeURL }}" alt="{{ .PlainText }}"{{ with .Title }} title="{{ . }}"{{ end }}>
+{{- end -}}

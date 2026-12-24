@@ -7,6 +7,10 @@ there is no compositor fork, Noctalia service or replacement session to launch.
 
 This is a working development preview.
 
+![Ballpaper Library in Slices view with a fjord selected between narrow wallpaper previews](website/assets/screenshots/view-slices.webp)
+
+[Compare all nine layouts](https://ballpaper.dev/#layouts) · [Wallpaper credits](website/assets/screenshots/CREDITS.md)
+
 The `feat/skwd-wall-parity` branch adds library metadata and smart filters,
 conditional schedules, display history/locks, Bing and YouTube discovery, image
 effect stacks, saved palettes, playback policies, workspace providers and look
@@ -85,19 +89,22 @@ favourite. In **Additional Settings**, edit tags and notes and use **Shift+Enter
 to add a line to notes.
 
 The library starts with **Wall** unless you have saved another view. It has nine
-interchangeable views:
+interchangeable views. Use the number keys below to try them with the same
+wallpaper selected.
 
-| View | Layout |
-| --- | --- |
-| Slices | Expanding slice carousel; uses the configured slice angle |
-| Depth | Perspective stack with distance and opacity falloff |
-| Wall | Scrolling rectangular grid |
-| Hex | Scrolling honeycomb with hexagonal hit areas |
-| Sandy | Wallpaper cards orbiting a ring of sand particles |
-| Hand | Overlapping cards fanned around the selection |
-| Collection | Tilted, layered wallpaper spread |
-| Fan | Tapered wallpaper cards radiating from a shared focal point |
-| Globe (prototype) | Wallpapers on a sphere you can spin in any direction and zoom |
+| Key | View | Layout |
+| --- | --- | --- |
+| 1 | Slices | Expanding slice carousel with an adjustable angle |
+| 2 | Depth | Perspective stack with distance and opacity falloff |
+| 3 | Wall | Scrolling rectangular grid |
+| 4 | Hex | Scrolling honeycomb with hexagonal hit areas |
+| 5 | Sandy | Wallpaper cards orbiting a ring of sand particles |
+| 6 | Hand | Overlapping cards fanned around the selection |
+| 7 | Collection | Tilted, layered wallpaper spread |
+| 8 | Fan | Tapered wallpaper cards radiating from a shared focal point |
+| 9 | Globe (prototype) | Wallpapers on a sphere you can spin in any direction and zoom |
+
+![Wall view with a grid of local wallpapers and the selected fjord outlined in the bottom row](website/assets/screenshots/view-wall.webp)
 
 Choose from the **View** menu, use **1–9**, or press **G/Tab** to cycle. Switching keeps the
 selected wallpaper, search and display target. The last view is saved in
@@ -176,6 +183,8 @@ applies and closes; Escape cancels. The layer has no toolbar, badges or labels.
 Only one layer picker opens per session. Running `ballpaper --layer` again while
 it is open leaves the existing picker in place; close it before changing launch options.
 
+![Hand layout in the fullscreen picker with overlapping wallpaper cards above the desktop](website/assets/screenshots/layer-hand.webp)
+
 The library marks the style **In use**. **Use** on another card switches the
 fullscreen picker and the Library to it straight away, replacing any style the
 current bucket had of its own. **Customise** (or **1–9**) opens its editor, where
@@ -196,6 +205,8 @@ real fullscreen picker without switching.
 - **Appearance** has corners and borders.
 - **Animation** plays the picker's closing animation in the preview; **Replay** or
   **Space** runs it again.
+
+![Fan layout editor with a live preview beside the controls for the fan centre, aim and opening](website/assets/screenshots/fan-layout.webp)
 
 Every setting has a short description, and an arrow that returns it to its default
 once changed. **Reset** restores the whole style, on every tab, and **Revert**
@@ -318,6 +329,8 @@ it; one moon per row can be active, and rows combine. **Backspace** clears every
 moon. The wheel or a drag along a row slides moons that do not fit. Keywords are
 read from embedded XMP and `.xmp` sidecars and are never written back.
 
+![Globe in the Library with the blue moon selected to filter wallpapers by colour](website/assets/screenshots/view-globe-colour-filter.webp)
+
 **Fan** is layout **8** (`ballpaper --layer --view fan`). Every wallpaper is a
 radial sector of the same circle. Widths, taper and reach are automatic, so there
 are no independent angles or widths to match. The default 360° spread fills the
@@ -427,6 +440,8 @@ resuming them rejoins the shared selection. **Next now** advances the shared
 selection for all unpaused displays. A manual apply to all displays restarts the
 shared wait; an explicit single-display apply lasts until the next shared change.
 
+![Automation in the Rotation tab with bucket timers above the swap transition controls](website/assets/screenshots/automation.webp)
+
 Each card under **Bucket Timers** uses either **Every**, a fixed wait in seconds, or
 **Randomised time**, a range, chosen from the **Shuffle Rules** dropdown. Random timing
 draws a new wait between the minimum and maximum after each wallpaper change.
@@ -512,6 +527,8 @@ From the fullscreen slice selector, F3 closes the layer and opens App Settings.
 F2 opens Picker Styles. Glass buttons are translucent,
 with rounded rims and crisp text. Switch **Button finish** to **Flat** if preferred.
 The chosen option in a group fills with the palette's secondary colour in either finish.
+
+![App Settings with glass and transparency controls above the colour source and online sources](website/assets/screenshots/app-settings.webp)
 
 **Background opacity** controls the panel tint over the desktop. Ballpaper does
 not draw an image behind its controls. Old app backdrop settings are ignored;
@@ -656,6 +673,8 @@ running preview immediately. **Previous/Next** or Left/Right browse the library,
 wrapping at its ends; **Play/Pause** or Space controls automatic cycling. Pause
 also freezes an active transition; manual browsing still plays one transition.
 Unreadable images are skipped. A single image remains still.
+
+![Preview and timing tab with a wallpaper preview below the transition controls](website/assets/screenshots/transitions-preview-timing.webp)
 
 The effect library also includes three **skwd Studio** transitions from the
 [reference animation](https://github.com/user-attachments/assets/5c082aa5-d946-4b7d-b613-488ee1afcb64):
@@ -862,7 +881,12 @@ and [backend configuration](https://flatpak.github.io/xdg-desktop-portal/docs/co
 See [Portable themes](PORTABLE_THEMES.md) for the complete editor, model,
 import/export, migration and verification guide.
 
-To copy your Noctalia wallpaper themes, open **Colours → Palette → Import / save →
+Open **Theme colours → Palette → Desktop** to compare light and dark versions
+of the palette against your wallpaper. Use **Choose colours** to try another theme.
+
+![Theme colours showing light and dark desktop previews side by side over the fjord](website/assets/screenshots/theme-colours.webp)
+
+To copy your Noctalia wallpaper themes, open **Theme colours → Palette → Import / save →
 Import Noctalia wallpaper themes**. This imports saved themes and their wallpaper
 associations once; it does not require Noctalia to be running. You can also reach
 this from **Theme updates → Import Noctalia themes…**.
@@ -902,10 +926,12 @@ Theme errors do not undo successful wallpaper changes.
 
 ### Adjusting an image to your theme
 
-Select a still image and open **Colours → Image**, or press **I** in the library.
+Select a still image and open **Theme colours → Image adjustments**, or press **I** in the Library.
 The dedicated image page previews hue, saturation, brightness and contrast edits.
 **Show original** compares against the source; **Reset adjustments** previews a
 neutral edit and **Revert** returns to the saved settings.
+
+![Image adjustments with the selected wallpaper above the colour and brightness sliders](website/assets/screenshots/theme-colours-adjustments.webp)
 
 **Match a theme accent** shifts the image's dominant hue towards the selected
 primary, secondary or tertiary colour and estimates saturation and brightness.

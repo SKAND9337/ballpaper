@@ -26,12 +26,26 @@ layout still need separate review.
 Edit guides in `docs/` and register them in `data/navigation.toml`. The content
 adapter reads the original Markdown without copying it. The detailed usage page
 comes from the repository README. `docs/VM_TESTING.md` and `docs/INFRASTRUCTURE.md`
-are contributor references, not published guide pages. The homepage illustration
-is abstract CSS artwork, not a product screenshot.
+are contributor references, not published guide pages.
+
+## Screenshots
+
+Keep one copy of each screenshot in `website/assets/screenshots/`. Use a normal
+Markdown image with a repository-relative path from the README or start the path
+with `../website/assets/screenshots/` from a guide. The Hugo image render hook
+publishes the same image with a full-size link and lazy loading. The homepage
+gallery in `layouts/partials/picker-gallery.html` generates its thumbnails from
+the nine `view-*.webp` layout captures. Without JavaScript each thumbnail links
+directly to the full screenshot.
+
+The current captures are 2560×1440 WebP files. Keep the [wallpaper credits](assets/screenshots/CREDITS.md)
+with the images and check artwork permissions before publishing.
+
+## Search and assets
 
 Search loads the static index on demand and runs locally. All guides, navigation
-and the home page work without JavaScript. Site assets are fingerprinted and
-self-hosted except for the configured analytics script; a meta CSP allows that
+and the home page work without JavaScript. Hugo fingerprints the CSS and JavaScript.
+Assets are self-hosted except for the configured analytics script. A meta CSP allows that
 host for script loading and analytics requests. GitHub Pages does not
 provide configurable response headers, so the meta CSP cannot enforce
 `frame-ancestors` or replace server-level headers.

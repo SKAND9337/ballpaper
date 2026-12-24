@@ -1,0 +1,32 @@
+{{ $views := slice
+  (dict "name" "Slices" "alt" "A wide slice of a fjord flanked by narrow strips of neighbouring wallpapers")
+  (dict "name" "Depth" "alt" "The selected wallpaper in front of two receding stacks of images")
+  (dict "name" "Wall" "alt" "A grid of square thumbnails with the fjord selected in the bottom row")
+  (dict "name" "Hex" "alt" "Wallpapers arranged in a honeycomb")
+  (dict "name" "Sandy" "alt" "Wallpaper cards in a ring with the selected image at the front")
+  (dict "name" "Hand" "alt" "Overlapping cards fanned out along the bottom of the Library")
+  (dict "name" "Collection" "alt" "The fjord on top of a spread of tilted wallpaper cards")
+  (dict "name" "Fan" "alt" "Wedges of different wallpapers meeting at the bottom of the window")
+  (dict "name" "Globe" "alt" "Wallpaper tiles covering a sphere with colour filters above it")
+}}
+<figure class="gallery" id="layouts">
+  {{ $initial := index $views 0 }}
+  {{ $first := resources.Get (printf "screenshots/view-%s.webp" (lower $initial.name)) }}
+  <a class="gallery-preview" href="{{ $first.RelPermalink }}">
+    <img src="{{ $first.RelPermalink }}" width="{{ $first.Width }}" height="{{ $first.Height }}" alt="{{ $initial.alt }}" fetchpriority="high">
+  </a>
+  <div class="gallery-views" role="group" aria-label="Library layouts">
+    {{ range $view := $views }}
+      {{ $image := resources.Get (printf "screenshots/view-%s.webp" (lower $view.name)) }}
+      {{ $thumb := $image.Resize "160x jpg q82" }}
+      {{ $label := cond (eq $view.name "Globe") "Globe (prototype)" $view.name }}
+      <a href="{{ $image.RelPermalink }}" title="{{ $label }}" data-description="{{ $view.alt }}">
+        <img src="{{ $thumb.RelPermalink }}" width="{{ $thumb.Width }}" height="{{ $thumb.Height }}" alt="{{ $label }}">
+      </a>
+    {{ end }}
+  </div>
+  <figcaption>
+    <span aria-live="polite">{{ $initial.name }}</span>
+    <a href="{{ $first.RelPermalink }}">View full size</a>
+  </figcaption>
+</figure>
