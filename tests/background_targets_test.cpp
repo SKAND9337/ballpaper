@@ -46,6 +46,13 @@ int main(int argc,char** argv) {
     check(!backgroundTargetsStatus()["lockscreen"]["automatic"],"Manual enable started automatic updates");
     configureBackgroundAutomation("lockscreen",true);
     check(backgroundTargetsStatus()["lockscreen"]["automatic"],"Automatic opt-in failed");
+    const auto copied=exportBackgroundImage(source,"lockscreen",alive);
+    check(bytes(copied)==bytes(source),"Unadjusted lock image was re-encoded");
+    check(!fs::equivalent(copied,source),"Lock image must not alias the source");
+    const auto truncatedSource=root/"truncated.png";
+    std::ofstream(truncatedSource,std::ios::binary)<<bytes(source).substr(0,48);
+    check(!copyLockScreenPng(truncatedSource,root/"staged.png"),"Copied an incomplete PNG");
+    check(!fs::exists(root/"staged.png"),"Rejected copy left a partial file");
     saveImageAdjustments(source,{120});
     const auto result=setBackgroundImage(source,"lockscreen",alive);
     const fs::path image=result["image"].get<std::string>();
@@ -59,6 +66,7 @@ int main(int argc,char** argv) {
     alive=false;fails([&]{setBackgroundImage(source,"lockscreen",alive);});alive=true;
     check(bytes(image)==previous,"Cancellation changed lock wallpaper");
     exportBackgroundImage(source,"lockscreen",alive,false);
+    check(bytes(image)==bytes(source),"Unadjusted export changed the original PNG");
     loaded=decoder.loadFile(image.string(),0,false);
     check(loaded && loaded->rgba[0]>240 && loaded->rgba[1]<10,"Portal export inherited saved image edits");
     const auto executable=fs::read_symlink("/proc/self/exe").string();

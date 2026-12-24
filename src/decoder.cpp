@@ -26,6 +26,8 @@
 #include <webp/decode.h>
 #include <webp/encode.h>
 #include <turbojpeg.h>
+#include <png.h>
+#include <zlib.h>
 // noctalia_theme_dep exports no include path: adding its root would make render/core/*.h ambiguous
 // with noctalia-ui's headers of the same names, which live in a different namespace.
 #include "../vendor/noctalia-theme/theme/raster.h"
@@ -401,6 +403,41 @@ std::uintmax_t thumbnailCacheBytes(int targetSize) {
   for(const auto& item:fs::directory_iterator(directory,error))
     if(item.path().extension()==".png"){const auto size=item.file_size(error);if(!error)bytes+=size;}
   return bytes;
+}
+bool copyLockScreenPng(const fs::path& source,const fs::path& staging) {
+  if(lower(source.extension().string())!=".png")return false;
+  std::ifstream input(source,std::ios::binary|std::ios::ate);
+  const auto size=input.tellg();
+  if(size<45 || size>static_cast<std::streamoff>(maxFile))return false;
+  std::string bytes(static_cast<std::size_t>(size),'\0');
+  input.seekg(0);
+  if(!input.read(bytes.data(),size))return false;
+  const auto* data=reinterpret_cast<const std::uint8_t*>(bytes.data());
+  if(!isPng(data,bytes.size()) || exifOrientation(data,bytes.size())!=ImageOrientation::Normal)return false;
+  int width=0,height=0,channels=0;
+  if(!stbi_info_from_memory(data,static_cast<int>(bytes.size()),&width,&height,&channels)
+      || width<=0 || height<=0 || width>32768 || height>32768
+      || static_cast<std::size_t>(width)>maxImagePixels/static_cast<std::size_t>(height))return false;
+
+  // Check the compressed bytes we will actually write. Animated PNGs still
+  // need a poster frame, and malformed files go through the regular decoder.
+  bool pixels=false;
+  for(std::size_t pos=8;bytes.size()-pos>=12;) {
+    const auto length=png_get_uint_32(data+pos);
+    if(length>bytes.size()-pos-12)return false;
+    const auto* type=data+pos+4;
+    if(crc32(0,type,length+4)!=png_get_uint_32(type+4+length))return false;
+    const auto chunk=std::string_view(bytes).substr(pos+4,4);
+    if(chunk=="acTL")return false;
+    if(chunk=="IDAT" && length)pixels=true;
+    pos+=length+12;
+    if(chunk=="IEND") {
+      if(!pixels || length || pos!=bytes.size())return false;
+      writeFileAtomic(staging,bytes);
+      return true;
+    }
+  }
+  return false;
 }
 void exportAdjustedImage(const fs::path& source,const fs::path& destination,const ImageAdjustments& settings) {
   if(lower(destination.extension().string())!=".png")throw std::runtime_error("Export destination must end in .png");

@@ -129,7 +129,12 @@ PreparedBackground::PreparedBackground(const fs::path& source,const std::string&
   if(!mkdtemp(temp.data()))throw std::runtime_error("Cannot stage background image");
   directory=temp;
   try {
-    exportAdjustedImage(source,directory/"image.png",adjustments?loadImageAdjustments(source):ImageAdjustments{});
+    const auto edits=adjustments?loadImageAdjustments(source):ImageAdjustments{};
+    const auto staged=directory/"image.png";
+    // Preserve the original bytes only for private lock images. Public login
+    // images must still be rendered without the source's metadata.
+    if(target!="lockscreen" || edits!=ImageAdjustments{} || !copyLockScreenPng(source,staged))
+      exportAdjustedImage(source,staged,edits);
     if(!alive)throw std::runtime_error("Background export cancelled");
   }catch(...){std::error_code error;fs::remove_all(directory,error);throw;}
 }

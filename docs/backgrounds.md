@@ -53,6 +53,10 @@ undo the configuration copied during setup. Locking and login remain enabled.
 The explicit CLI `export` command can still prepare a private image while updates
 are disabled; it does not publish or refresh a consumer.
 
+Ballpaper copies unadjusted static PNGs directly to the private lock screen
+when they need no orientation correction. This also preserves embedded metadata.
+The **Current image** preview refreshes when the exported file changes.
+
 Still images retain their saved Ballpaper image adjustments. Videos and animated
 images use a static poster frame. These exports do not reproduce desktop transition
 effects or video playback. The consuming application controls display placement
