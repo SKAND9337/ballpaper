@@ -21,8 +21,6 @@
 #define STBI_ONLY_JPEG
 #define STBI_MAX_DIMENSIONS 32768
 #include <stb/stb_image.h>
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include <stb/stb_image_write.h>
 #include <webp/decode.h>
 #include <webp/encode.h>
 #include <turbojpeg.h>
@@ -419,8 +417,8 @@ bool copyLockScreenPng(const fs::path& source,const fs::path& staging) {
       || width<=0 || height<=0 || width>32768 || height>32768
       || static_cast<std::size_t>(width)>maxImagePixels/static_cast<std::size_t>(height))return false;
 
-  // Check the compressed bytes we will actually write. Animated PNGs still
-  // need a poster frame, and malformed files go through the regular decoder.
+  // Check chunk boundaries and CRCs on the bytes we will copy. A valid CRC
+  // cannot guarantee decodable pixels. Animated PNGs need a poster frame.
   bool pixels=false;
   for(std::size_t pos=8;bytes.size()-pos>=12;) {
     const auto length=png_get_uint_32(data+pos);
@@ -439,6 +437,48 @@ bool copyLockScreenPng(const fs::path& source,const fs::path& staging) {
   }
   return false;
 }
+namespace {
+void writePngBytes(png_structp png,png_bytep data,png_size_t size) {
+  const int fd=*static_cast<int*>(png_get_io_ptr(png));
+  while(size) {
+    const auto count=write(fd,data,size);
+    if(count<0 && errno==EINTR)continue;
+    if(count<=0)png_longjmp(png,1);
+    data+=count;size-=count;
+  }
+}
+bool opaqueImage(const LoadedImageFile& image) {
+  for(std::size_t i=3;i<image.rgba.size();i+=4)if(image.rgba[i]!=255)return false;
+  return true;
+}
+bool writeExportPng(int fd,const LoadedImageFile& image) {
+  // Keep libpng's error jump inside this function, with all owners set up before setjmp.
+  struct Writer {
+    png_structp png=png_create_write_struct(PNG_LIBPNG_VER_STRING,nullptr,nullptr,nullptr);
+    png_infop info=png?png_create_info_struct(png):nullptr;
+    ~Writer(){if(png)png_destroy_write_struct(&png,&info);}
+  } writer;
+  const auto png=writer.png;
+  if(!png || !writer.info)return false;
+  if(setjmp(png_jmpbuf(png)))return false;
+  // The descriptor is unbuffered. Do not let libpng's stdio flush treat it as a FILE*.
+  png_set_write_fn(png,&fd,writePngBytes,[](png_structp){});
+  // One horizontal difference filter and RLE avoid adaptive filter trials and
+  // expensive match searches. Stream rows without a second full-image buffer.
+  png_set_filter(png,PNG_FILTER_TYPE_BASE,PNG_FILTER_SUB);
+  png_set_compression_level(png,Z_BEST_SPEED);
+  png_set_compression_strategy(png,Z_RLE);
+  png_set_compression_buffer_size(png,65536);
+  const bool opaque=opaqueImage(image);
+  png_set_IHDR(png,writer.info,image.width,image.height,8,opaque?PNG_COLOR_TYPE_RGB:PNG_COLOR_TYPE_RGBA,
+               PNG_INTERLACE_NONE,PNG_COMPRESSION_TYPE_DEFAULT,PNG_FILTER_TYPE_DEFAULT);
+  png_write_info(png,writer.info);
+  if(opaque)png_set_filler(png,0,PNG_FILLER_AFTER);
+  for(int y=0;y<image.height;++y)png_write_row(png,image.rgba.data()+std::size_t(y)*image.width*4);
+  png_write_end(png,writer.info);
+  return true;
+}
+}
 void exportAdjustedImage(const fs::path& source,const fs::path& destination,const ImageAdjustments& settings) {
   if(lower(destination.extension().string())!=".png")throw std::runtime_error("Export destination must end in .png");
   if(fs::exists(destination))throw std::runtime_error("Export destination already exists");
@@ -447,12 +487,8 @@ void exportAdjustedImage(const fs::path& source,const fs::path& destination,cons
   const auto parent=fs::absolute(destination).parent_path();fs::create_directories(parent);
   std::string temporary=(parent/".ballpaper-export-XXXXXX").string();const int fd=mkstemp(temporary.data());
   if(fd<0)throw std::runtime_error("Cannot create exported image");
-  struct File {int fd;std::string path;bool okay=true;~File(){close(fd);unlink(path.c_str());}} file{fd,temporary};
-  const auto callback=+[](void* context,void* bytes,int size){
-    auto& file=*static_cast<File*>(context);const auto* data=static_cast<const char*>(bytes);int offset=0;
-    while(offset<size){const auto count=write(file.fd,data+offset,size-offset);if(count<0 && errno==EINTR)continue;if(count<=0){file.okay=false;return;}offset+=count;}
-  };
-  if(!stbi_write_png_to_func(callback,&file,image->width,image->height,4,image->rgba.data(),image->width*4) || !file.okay || fsync(fd)!=0)throw std::runtime_error("Cannot write exported PNG");
+  struct File {int fd;const std::string& path;~File(){close(fd);unlink(path.c_str());}} file{fd,temporary};
+  if(!writeExportPng(fd,*image) || fsync(fd)!=0)throw std::runtime_error("Cannot write exported PNG");
   // link() is an atomic no-replace publication in the destination directory.
   if(link(temporary.c_str(),fs::absolute(destination).c_str())!=0)throw std::runtime_error("Could not publish PNG; destination may already exist");
 }

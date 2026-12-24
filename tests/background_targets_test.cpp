@@ -3,6 +3,7 @@
 #include "decoder.h"
 #include "greeter_publish.h"
 #include <cairo.h>
+#include <png.h>
 #include <fstream>
 #include <iostream>
 #include <sys/stat.h>
@@ -11,6 +12,28 @@ using namespace ballpaper;
 void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 template<class F> void fails(F task){bool failed=false;try{task();}catch(const std::exception&){failed=true;}check(failed,"Expected failure");}
 std::string bytes(const fs::path& path){std::ifstream in(path,std::ios::binary);return {std::istreambuf_iterator<char>(in),{}};}
+void adjustedLockImage(const fs::path& root) {
+  const auto source=root/"alpha.png";
+  png_image fixture{};fixture.version=PNG_IMAGE_VERSION;
+  fixture.width=17;fixture.height=9;fixture.format=PNG_FORMAT_RGBA;
+  std::vector<std::uint8_t> pixels(PNG_IMAGE_SIZE(fixture),255);
+  for(std::size_t i=0;i<pixels.size();i+=4) {
+    pixels[i]=i%251;pixels[i+1]=(i*7)%255;pixels[i+2]=(i*11)%253;
+  }
+  pixels[pixels.size()-5]=0;pixels.back()=127;
+  check(png_image_write_to_file(&fixture,source.c_str(),0,pixels.data(),0,nullptr),"Cannot write alpha fixture");
+  const auto original=bytes(source);
+  const ImageAdjustments settings{37,118,93,107,{{"warm",22},{"blur",40},{"vignette",35}}};
+  saveImageAdjustments(source,settings);
+  adjustImagePixels(pixels,settings,fixture.width,fixture.height);
+  std::atomic_bool alive=true;
+  const auto output=exportBackgroundImage(source,"lockscreen",alive);
+  const auto loaded=RasterDecoder{}.loadFile(output.string(),0,false);
+  check(loaded && loaded->width==17 && loaded->height==9 && loaded->rgba==pixels,
+        "Lock export changed saved effects, RGB or alpha");
+  fails([&]{exportAdjustedImage(source,output,{});});
+  check(bytes(source)==original && loadImageAdjustments(source)==settings,"Export modified the source or edits");
+}
 int main(int argc,char** argv) {
   if(argc==2 && std::string(argv[1])=="--fail-refresh")return 2;
   if(argc==6 && std::string(argv[1])=="--capture-refresh") {
@@ -46,6 +69,7 @@ int main(int argc,char** argv) {
     check(!backgroundTargetsStatus()["lockscreen"]["automatic"],"Manual enable started automatic updates");
     configureBackgroundAutomation("lockscreen",true);
     check(backgroundTargetsStatus()["lockscreen"]["automatic"],"Automatic opt-in failed");
+    adjustedLockImage(root);
     const auto copied=exportBackgroundImage(source,"lockscreen",alive);
     check(bytes(copied)==bytes(source),"Unadjusted lock image was re-encoded");
     check(!fs::equivalent(copied,source),"Lock image must not alias the source");

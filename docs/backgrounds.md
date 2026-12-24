@@ -53,15 +53,40 @@ undo the configuration copied during setup. Locking and login remain enabled.
 The explicit CLI `export` command can still prepare a private image while updates
 are disabled; it does not publish or refresh a consumer.
 
-Ballpaper copies unadjusted static PNGs directly to the private lock screen
-when they need no orientation correction. This also preserves embedded metadata.
-The **Current image** preview refreshes when the exported file changes.
+## Experimental PNG exports
 
-Still images retain their saved Ballpaper image adjustments. Videos and animated
-images use a static poster frame. These exports do not reproduce desktop transition
-effects or video playback. The consuming application controls display placement
-and fit. Changing an image does not restart a locker, greeter, or desktop session.
-Running consumers may cache an image until their next launch.
+**This feature is very experimental.** A damaged PNG can pass the direct copy
+checks and replace a working lock screen image. If your locker cannot display
+the new image, choose a known good wallpaper and export it again.
+
+Ballpaper looks up saved edits using a 64-bit FNV-1a hash of the image's
+canonical absolute path. The hash identifies a file under
+`$XDG_CONFIG_HOME/ballpaper/image-adjustments/` (normally
+`~/.config/ballpaper/image-adjustments/`). Ballpaper checks the source path in
+that file and reads the saved values. It does not hash the image pixels.
+
+- **Direct copy.** For a private lock screen, Ballpaper can copy an upright,
+  static PNG byte for byte, including its metadata. This requires default
+  adjustments (hue 0°, saturation, brightness and contrast 100%, no effects).
+  Saving a reset restores eligibility even if the settings file still exists.
+- **Full export.** Any saved adjustment away from the defaults or any effect
+  makes Ballpaper render the full-resolution image and encode a lossless PNG.
+  Images needing orientation correction, other formats and all public login
+  images also use this path. The encoder preserves transparency and omits
+  the alpha channel only when every pixel is opaque.
+
+The copy checks cover the PNG signature, dimensions, chunk boundaries and
+checksums. They skip decoding the compressed pixels, so a valid checksum can
+still hide invalid image data. Full exports decode the pixels before publishing.
+
+Save edits before selecting a wallpaper for the lock screen. **Export PNG**
+in the editor uses the current draft. Wallpaper portal requests intentionally
+ignore saved edits. Videos and animated images use a static poster frame.
+Desktop transitions and video playback do not carry over.
+
+The **Current image** preview refreshes when the exported file changes.
+The locker or greeter controls placement and fit and may cache the image until
+its next launch. Changing an image does not restart a locker, greeter or desktop session.
 
 ## Automatic screen updates
 

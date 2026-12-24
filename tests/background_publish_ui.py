@@ -257,6 +257,13 @@ argv = ["ballpaperctl", "backgrounds", "set", "lockscreen", "{path}"]'''
     started=time.monotonic()
     wait_for(lambda:preview_matches((200,100,20)),'Current image did not refresh after restart')
     print('Lock preview refresh after export (ms):',round((time.monotonic()-started)*1000))
+    # The first image now has saved edits, so the hook must render it instead of copying it.
+    edits=ARTIFACTS/'edits.toml'
+    write_data(edits,dict(effects=[dict(kind='invert',amount=100)]))
+    ctl('image','effects',str(image),str(edits))
+    ctl('apply',image)
+    wait_for(lambda:preview_matches((215,145,85)),'Lock preview ignored saved effects')
+    assert lock.read_bytes()!=original and image.read_bytes()==original
     click(927,323)
     assert not hooks.exists()
     assert not marker.exists() and app.poll() is None
